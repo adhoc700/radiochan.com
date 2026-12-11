@@ -8,12 +8,12 @@
   <link rel="icon" type="image/png" href="/assets/icon-192.png">
   <link rel="apple-touch-icon" href="/assets/icon-192.png">
   <script>if (!/^\/(room|channel)\/[a-z0-9]{3,12}\/?$/.test(location.pathname)) location.replace("/channels/");</script>
-  <link rel="stylesheet" href="/assets/style.css?v=26">
+  <link rel="stylesheet" href="/assets/style.css?v=27">
 </head>
 <body>
   <div id="app" class="app">
     <header class="top">
-      <a href="/channels/" class="logo-link"><i data-icon="radio" data-size="22"></i><span class="logo">radio<span>chan</span></span></a>
+      <a href="/channels/" class="logo-link" id="logo-link"><i data-icon="radio" data-size="22"></i><span class="logo">radio<span>chan</span></span></a>
       <div class="room-head">
         <span class="fm" id="room-fm"></span><h1 id="room-title"></h1>
       </div>
@@ -22,7 +22,9 @@
         <button id="voice-btn" class="btn ghost slim" title="Sound settings" aria-haspopup="dialog"><i data-icon="sliders" data-size="15"></i> <span class="lbl">sound</span></button>
         <button id="channel-btn" class="btn ghost slim" title="Channel settings" hidden><i data-icon="gear" data-size="15"></i> <span class="lbl">channel</span></button>
         <button id="code-btn" class="btn ghost slim" title="Copy channel link"><i data-icon="link" data-size="15"></i> <span class="copy-label">copy link</span><span class="code-text" id="room-code" hidden></span></button>
-        <button id="leave-room" class="btn ghost slim"><i data-icon="leave" data-size="15"></i> <span class="lbl">leave channel</span></button>
+        <button id="browse-btn" class="btn ghost slim" title="Browse channels while this one keeps playing"><i data-icon="grid" data-size="15"></i> <span class="lbl">browse channels</span></button>
+        <button id="leave-room" class="btn slim leave-red" title="Leave channel"><i data-icon="leave" data-size="15"></i> <span class="lbl">leave channel</span></button>
+        <span class="online browse-only"><span class="dot"></span><span data-online>0</span> online</span>
       </div>
     </header>
 
@@ -75,7 +77,40 @@
       </aside>
     </main>
 
+    <div id="browse" class="browse" hidden>
+      <div class="home-main">
+        <section id="rooms">
+          <div class="section-head"><div class="head-left"><h2 id="channels-count">channels</h2><a href="/channels/?create=1" class="btn slim start-btn"><i data-icon="plus" data-size="14"></i> start a channel</a></div><label class="room-search"><i data-icon="search" data-size="15"></i><input id="room-search" type="search" placeholder="search by frequency, title or host" autocomplete="off" aria-label="Search channels"></label><div id="cat-tabs" class="tabs"></div></div>
+          <div id="sort-tabs" class="sort-tabs" aria-label="Order"></div>
+          <div id="rooms-list" class="rooms-grid"></div>
+        </section>
+      </div>
+    </div>
   </div>
+
+  <div id="mini" class="mini" hidden>
+    <button type="button" id="mini-open" class="mini-main" aria-label="Back to the channel">
+      <span id="mini-cast" class="mini-cast"></span>
+      <span class="mini-text"><span class="mini-title"><span id="mini-fm" class="rc-fm"></span><span id="mini-name"></span></span><span id="mini-sub" class="mini-sub"></span></span>
+    </button>
+    <button type="button" id="mini-mute" class="icon-btn mini-btn" aria-label="Mute" hidden></button>
+    <button type="button" id="mini-expand" class="icon-btn mini-btn" aria-label="Back to the channel" title="back to the channel"><i data-icon="expand" data-size="17"></i></button>
+    <button type="button" id="mini-leave" class="icon-btn mini-btn leave-red" aria-label="Leave channel" title="leave channel"><i data-icon="leave" data-size="17"></i></button>
+  </div>
+
+  <dialog id="profile-dialog" class="dialog">
+    <form id="profile-form" method="dialog" autocomplete="off">
+      <h2>profile</h2>
+      <label for="profile-name">Display name</label>
+      <input id="profile-name" maxlength="20" required>
+      <p class="muted" style="font-size:.85rem">kept in this browser and used in every channel. your flag comes from your connection and can't be changed</p>
+      <p id="profile-error" class="error" hidden></p>
+      <div class="row">
+        <button value="cancel" formnovalidate class="btn ghost">Cancel</button>
+        <button value="save" class="btn primary"><i data-icon="check"></i> Save</button>
+      </div>
+    </form>
+  </dialog>
 
   <div id="join-view" class="tunein" hidden>
     <div class="card">
@@ -144,9 +179,9 @@
   <div id="audio-sink" hidden></div>
 
   <script src="/assets/config.js?v=16"></script>
-  <script src="/assets/common.js?v=26"></script>
+  <script src="/assets/common.js?v=27"></script>
   <script src="/assets/emoji.js?v=1"></script>
   <script src="/assets/voice.js?v=23"></script>
-  <script src="/assets/app.js?v=26"></script>
+  <script src="/assets/app.js?v=27"></script>
 </body>
 </html>
