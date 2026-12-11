@@ -58,7 +58,7 @@
   const TARGET = -19.5;   // speech-gated level target before the compressor
   const FRAME_MS = 10;
   const LOOKAHEAD_MS = 1.5;
-  const CEILING = 0.89;   // -1 dBFS
+  const CEILING = 0.8;    // -2 dBFS, leaves room for the codec's overshoot
 
   class Polish {
     constructor(fs) {
@@ -206,6 +206,105 @@
 
   root.RadiochanPolish = Polish;
 
+  // ---------- anonymous voice ----------
+  // A phase vocoder that moves the pitch and the vocal-tract shape (formants)
+  // by separate amounts, so the result is a different natural-sounding person
+  // and not a sped-up or slowed-down copy. The spectral envelope is taken from
+  // the cepstrum, the pitch is moved on the flattened spectrum, then a warped
+  // envelope is put back. Costs one 2048-sample window of delay (43 ms).
+  const N = 2048, HOP = 512, HALF = N / 2, OS = N / HOP, LIFT = 56;
+  const COS = new Float64Array(HALF), SIN = new Float64Array(HALF), REV = new Uint16Array(N), WIN = new Float64Array(N);
+  for (let i = 0; i < HALF; i++) { COS[i] = Math.cos((2 * Math.PI * i) / N); SIN[i] = Math.sin((2 * Math.PI * i) / N); }
+  for (let i = 0; i < N; i++) { let r = 0; for (let b = 0; b < 11; b++) r |= ((i >> b) & 1) << (10 - b); REV[i] = r; WIN[i] = 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / N); }
+  function fft(re, im, inv) {
+    for (let i = 0; i < N; i++) { const j = REV[i]; if (j > i) { let t = re[i]; re[i] = re[j]; re[j] = t; t = im[i]; im[i] = im[j]; im[j] = t; } }
+    for (let size = 2; size <= N; size <<= 1) {
+      const h = size >> 1, step = N / size;
+      for (let i = 0; i < N; i += size) {
+        for (let j = 0, k = 0; j < h; j++, k += step) {
+          const wr = COS[k], wi = inv ? SIN[k] : -SIN[k];
+          const a = i + j, b = a + h;
+          const tr = re[b] * wr - im[b] * wi, ti = re[b] * wi + im[b] * wr;
+          re[b] = re[a] - tr; im[b] = im[a] - ti; re[a] += tr; im[a] += ti;
+        }
+      }
+    }
+  }
+
+  class Changer {
+    constructor(fs) {
+      this.fs = fs; this.pitch = 1; this.formant = 1;
+      this.inBuf = new Float32Array(N); this.outAcc = new Float64Array(N + HOP); this.outBuf = new Float32Array(HOP);
+      this.pos = 0;
+      this.re = new Float64Array(N); this.im = new Float64Array(N);
+      this.cr = new Float64Array(N); this.ci = new Float64Array(N);
+      this.mag = new Float64Array(HALF + 1); this.frq = new Float64Array(HALF + 1); this.env = new Float64Array(HALF + 1);
+      this.sMag = new Float64Array(HALF + 1); this.sFrq = new Float64Array(HALF + 1);
+      this.last = new Float64Array(HALF + 1); this.sum = new Float64Array(HALF + 1);
+    }
+    frame() {
+      const { re, im, cr, ci, mag, frq, env, sMag, sFrq, last, sum } = this;
+      const bin = this.fs / N, expct = (2 * Math.PI * HOP) / N;
+      for (let i = 0; i < N; i++) { re[i] = this.inBuf[i] * WIN[i]; im[i] = 0; }
+      fft(re, im, false);
+      for (let k = 0; k <= HALF; k++) {
+        const m = Math.hypot(re[k], im[k]), ph = Math.atan2(im[k], re[k]);
+        let d = ph - last[k] - k * expct;
+        last[k] = ph;
+        let q = (d / Math.PI) | 0;
+        if (q >= 0) q += q & 1; else q -= q & 1;
+        d -= Math.PI * q;
+        mag[k] = m;
+        frq[k] = k * bin + ((OS * d) / (2 * Math.PI)) * bin;
+      }
+      // spectral envelope: low-quefrency part of the cepstrum
+      for (let k = 0; k <= HALF; k++) { cr[k] = Math.log(mag[k] + 1e-7); ci[k] = 0; }
+      for (let k = 1; k < HALF; k++) { cr[N - k] = cr[k]; ci[N - k] = 0; }
+      fft(cr, ci, true);
+      for (let i = 0; i < N; i++) { cr[i] /= N; ci[i] = 0; if (i > LIFT && i < N - LIFT) cr[i] = 0; }
+      fft(cr, ci, false);
+      for (let k = 0; k <= HALF; k++) env[k] = cr[k];
+      // move the pitch on the flattened spectrum
+      sMag.fill(0); sFrq.fill(0);
+      const p = this.pitch, f = this.formant;
+      for (let k = 0; k <= HALF; k++) {
+        const j = Math.round(k * p);
+        if (j > HALF) break;
+        const flat = mag[k] * Math.exp(-env[k]);
+        if (flat > sMag[j]) sFrq[j] = frq[k] * p;
+        sMag[j] += flat;
+      }
+      // put a warped envelope back (the new vocal tract)
+      for (let k = 0; k <= HALF; k++) {
+        const x = k / f, i0 = x | 0;
+        const e = i0 >= HALF ? env[HALF] - (x - HALF) * 0.02 : env[i0] + (env[i0 + 1] - env[i0]) * (x - i0);
+        const m = sMag[k] * Math.exp(e);
+        let d = sFrq[k] - k * bin;
+        d = (2 * Math.PI * (d / bin)) / OS + k * expct;
+        sum[k] += d;
+        if (sum[k] > 1e6) sum[k] %= 2 * Math.PI;
+        re[k] = m * Math.cos(sum[k]); im[k] = m * Math.sin(sum[k]);
+      }
+      for (let k = HALF + 1; k < N; k++) { re[k] = 0; im[k] = 0; }
+      fft(re, im, true);
+      const acc = this.outAcc, g = 2 / (HALF * OS) * (4 / 3);
+      for (let i = 0; i < N; i++) acc[i] += WIN[i] * re[i] * g;
+      for (let i = 0; i < HOP; i++) this.outBuf[i] = acc[i];
+      acc.copyWithin(0, HOP);
+      acc.fill(0, N);
+      this.inBuf.copyWithin(0, HOP);
+    }
+    process(buf) {
+      for (let s = 0; s < buf.length; s++) {
+        this.inBuf[N - HOP + this.pos] = buf[s];
+        buf[s] = this.outBuf[this.pos];
+        if (++this.pos >= HOP) { this.pos = 0; this.frame(); }
+      }
+    }
+  }
+
+  root.RadiochanChanger = Changer;
+
   if (typeof registerProcessor === "function") {
     registerProcessor("radiochan-polish", class extends AudioWorkletProcessor {
       constructor() {
@@ -216,12 +315,22 @@
           if (m.meter) { last = m.meter; if (++tick % 5) return; }
           this.port.postMessage(m);
         };
-        this.port.onmessage = (e) => { if (e.data && e.data.opts) Object.assign(this.p.opts, e.data.opts); };
+        this.ch = null;
+        this.port.onmessage = (e) => {
+          const d = e.data || {};
+          if (d.opts) Object.assign(this.p.opts, d.opts);
+          if ("anon" in d) {
+            if (!d.anon) this.ch = null;
+            else { this.ch = this.ch || new Changer(sampleRate); this.ch.pitch = d.anon.pitch; this.ch.formant = d.anon.formant; }
+          }
+        };
       }
       process(inputs, outputs) {
         const i = inputs[0] && inputs[0][0], o = outputs[0] && outputs[0][0];
         if (!o) return true;
-        if (i) { o.set(i); this.p.process(o); } else { o.fill(0); this.p.process(o); }
+        if (i) o.set(i); else o.fill(0);
+        if (this.ch) this.ch.process(o);
+        this.p.process(o);
         return true;
       }
     });
