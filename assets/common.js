@@ -30,7 +30,7 @@
     alert: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M12 8v4"/><path d="M12 16h.01"/>',
     x: '<path d="M18 6L6 18"/><path d="M6 6l12 12"/>',
     ban: '<circle cx="12" cy="12" r="10"/><path d="M4.93 4.93l14.14 14.14"/>',
-    volume: '<path d="M11 5L6 9H2v6h4l5 4z"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>',
+    volume: '<path d="M3.5 10.2a2 2 0 0 1 2-2h1.9l3.9-3.1a1.1 1.1 0 0 1 1.8.86v12.08a1.1 1.1 0 0 1-1.8.86L7.4 15.8H5.5a2 2 0 0 1-2-2z"/><path d="M16.2 9.2a4 4 0 0 1 0 5.6"/><path d="M18.9 6.6a7.6 7.6 0 0 1 0 10.8"/>',
     radio: '<circle cx="12" cy="12" r="2"/><path d="M16.24 7.76a6 6 0 0 1 0 8.49"/><path d="M7.76 16.24a6 6 0 0 1 0-8.49"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/><path d="M4.93 19.07a10 10 0 0 1 0-14.14"/>',
     check: '<path d="M20 6L9 17l-5-5"/>',
     reply: '<path d="M9 17l-5-5 5-5"/><path d="M20 18v-2a4 4 0 0 0-4-4H4"/>',
@@ -218,7 +218,13 @@
     code.className = "room-code";
     code.append(icon("link", 14), document.createTextNode(` ${r.code}`));
     meta.appendChild(code);
-    a.append(top, t, cast, meta);
+    const info = document.createElement("div");
+    info.className = "rc-info";
+    info.append(top, t, meta);
+    const join = document.createElement("span");
+    join.className = "btn primary rc-join";
+    join.append(icon("volume", 17), document.createTextNode(" tune in"));
+    a.append(info, cast, join);
     return a;
   }
   // Channel list with category filter tabs.
