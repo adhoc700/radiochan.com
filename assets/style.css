@@ -513,3 +513,4 @@ input::placeholder, textarea::placeholder { text-transform: lowercase; }
 .channel-info .info-item[hidden] + .info-item::before { content: none; }
 .top-right .btn.slim { color: var(--muted); }
 .top-right .btn.slim:hover { color: var(--text); }
+.hero p { max-width: 640px; text-wrap: balance; }
