@@ -34,6 +34,13 @@
     radio: '<circle cx="12" cy="12" r="2"/><path d="M16.24 7.76a6 6 0 0 1 0 8.49"/><path d="M7.76 16.24a6 6 0 0 1 0-8.49"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/><path d="M4.93 19.07a10 10 0 0 1 0-14.14"/>',
     kick: '<circle cx="10" cy="8" r="3.5"/><path d="M3.5 20a6.5 6.5 0 0 1 13 0"/><path d="M17.5 8.5l4 4"/><path d="M21.5 8.5l-4 4"/>',
     lock: '<rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8.5 10.5V7.5a3.5 3.5 0 0 1 7 0v3"/>',
+    hangup: '<path d="M3.2 14.6c4.9-4.9 12.7-4.9 17.6 0l-1.7 2.4a1.2 1.2 0 0 1-1.6.3l-2.5-1.5a1.2 1.2 0 0 1-.6-1.1l.1-1.5a9.6 9.6 0 0 0-5 0l.1 1.5a1.2 1.2 0 0 1-.6 1.1l-2.5 1.5a1.2 1.2 0 0 1-1.6-.3z"/>',
+    chatOff: '<path d="M5 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-7l-4.5 3.5V17H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z"/><path d="M9.5 8.5l5 5"/><path d="M14.5 8.5l-5 5"/>',
+    star: '<path d="M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.8z"/>',
+    key: '<circle cx="8" cy="15" r="4"/><path d="M11 12l8.5-8.5"/><path d="M16 7l2.5 2.5"/>',
+    gear: '<circle cx="12" cy="12" r="3"/><path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M18.4 5.6l-1.8 1.8M7.4 16.6l-1.8 1.8"/>',
+    power: '<path d="M12 3.5v8"/><path d="M7 6.5a7 7 0 1 0 10 0"/>',
+    rec: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3.2" fill="currentColor" stroke="none"/>',
     check: '<path d="M20 6L9 17l-5-5"/>',
     sliders: '<path d="M4 6h9"/><path d="M17 6h3"/><circle cx="15" cy="6" r="2"/><path d="M4 12h3"/><path d="M11 12h9"/><circle cx="9" cy="12" r="2"/><path d="M4 18h10"/><path d="M18 18h2"/><circle cx="16" cy="18" r="2"/>',
     chat: '<path d="M5 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-7l-4.5 3.5V17H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z"/>',
@@ -199,15 +206,19 @@
     const cast = document.createElement("div");
     cast.className = "room-cast";
     const ppl = r.people || [];
-    const host = ppl.find((p) => p.host);
-    const others = ppl.filter((p) => p !== host && p.stage);
-    if (host) {
+    const host = ppl.find((p) => p.owner) || ppl.find((p) => p.host);
+    const cohosts = ppl.filter((p) => p.host && p !== host).slice(0, 2);
+    const others = ppl.filter((p) => p !== host && !cohosts.includes(p) && p.stage);
+    for (const hp of host ? [host, ...cohosts] : []) {
       const h = document.createElement("div");
       h.className = "cast-host";
       const who = document.createElement("div");
       who.className = "cast-who";
-      who.append(nameLine(host));
-      h.append(avatar(host.name, "cast-pfp big"), who);
+      const role = document.createElement("span");
+      role.className = "cast-role";
+      role.textContent = hp === host ? "host" : "co-host";
+      who.append(nameLine(hp), role);
+      h.append(avatar(hp.name, "cast-pfp big"), who);
       cast.appendChild(h);
     }
     if (others.length) {
