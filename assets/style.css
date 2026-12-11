@@ -971,3 +971,33 @@ body.browsing .app { display: block; height: auto; min-height: 100%; }
 .info-ping[data-bars="2"] i:nth-child(-n+2),
 .info-ping[data-bars="3"] i { background: #3ecf6e; box-shadow: 0 0 6px rgba(62,207,110,.45); }
 .channel-info .info-item:nth-child(6) { animation-delay: -4.2s; }
+
+/* ---------- v29: twemoji artwork, footer, terms ---------- */
+img.emoji { height: 1.2em; width: 1.2em; margin: 0 .06em; vertical-align: -.24em; display: inline-block; user-select: none; }
+.react .emo img.emoji { height: 1.05rem; width: 1.05rem; margin: 0; vertical-align: -.2em; }
+.emoji-grid button.emo { display: grid; place-items: center; }
+.emoji-grid button.emo img.emoji { width: 72%; height: 72%; margin: 0; vertical-align: 0; }
+.float-emo img.emoji { width: 1em; height: 1em; margin: 0; vertical-align: 0; display: block; }
+.quote img.emoji { height: 1.05em; width: 1.05em; }
+
+.site-foot { max-width: 1040px; margin: 3.5rem auto 0; padding: 1.4rem 1.2rem 2.2rem; display: flex; flex-wrap: wrap; gap: .5rem 1.4rem; align-items: center; justify-content: center; font-size: .78rem; color: var(--muted); text-align: center; }
+.site-foot a { color: var(--muted); text-decoration: none; }
+.site-foot a:hover { color: var(--text); }
+.site-foot .age { color: #ff9c9f; font-weight: 600; }
+.browse .site-foot { margin-top: 2rem; padding-bottom: 0; }
+.terms-note { font-size: .74rem; color: var(--muted); margin: .9rem 0 0; text-align: center; line-height: 1.45; }
+.terms-note a { color: #ff9c9f; text-decoration: none; }
+.terms-note a:hover { text-decoration: underline; }
+
+.legal { max-width: 720px; margin: 0 auto; padding: 2.4rem 1.2rem 1rem; line-height: 1.65; text-transform: none; }
+.legal h1 { font-size: 2rem; letter-spacing: -.03em; margin: 0 0 .3rem; text-transform: lowercase; }
+.legal .updated { color: var(--muted); font-size: .85rem; margin: 0 0 1.6rem; }
+.legal h2 { font-size: 1.05rem; margin: 2rem 0 .5rem; text-transform: lowercase; }
+.legal p, .legal li { color: #d5cfd2; font-size: .95rem; }
+.legal ul { padding-left: 1.2rem; }
+.legal .box { border: 1px solid rgba(200,29,37,.55); background: rgba(164,22,26,.1); border-radius: 14px; padding: 1rem 1.15rem; margin: 0 0 1.4rem; }
+.legal .box p { margin: .2rem 0; color: #fff; }
+.legal .caps { text-transform: uppercase; font-size: .86rem; letter-spacing: .01em; }
+.legal a { color: #ff9c9f; }
+.link-btn { all: unset; display: block; margin: .7rem auto 0; font-size: .78rem; color: var(--muted); cursor: pointer; text-transform: lowercase; } .link-btn:hover { color: var(--text); } #name-field[hidden], .link-btn[hidden] { display: none; } #join-label { text-transform: none; }
+.tunein.closed #join-form, .tunein.closed .terms-note, .tunein.closed #host-note, .tunein.closed .sub { display: none !important; } .tunein.closed #closed-go { margin-top: 1.1rem; text-decoration: none; } .tunein.closed .error { color: var(--muted); }

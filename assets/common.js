@@ -87,6 +87,40 @@
     return img;
   }
 
+  // ---------- emoji: Twemoji artwork, hosted here, same on every device ----------
+  const EMOJI_RE = /(?:[\u{1F1E6}-\u{1F1FF}]{2}|[0-9#*]\uFE0F?\u20E3|\p{Extended_Pictographic}(?:\uFE0F|\p{Emoji_Modifier}|\u200D\p{Extended_Pictographic})*)/gu;
+  function emojiFile(em) {
+    const cps = [...em].map((c) => c.codePointAt(0).toString(16));
+    return (cps.includes("200d") ? cps : cps.filter((c) => c !== "fe0f")).join("-");
+  }
+  function emojiImg(em) {
+    const img = document.createElement("img");
+    img.className = "emoji";
+    img.alt = em;
+    img.draggable = false;
+    img.loading = "lazy";
+    img.decoding = "async";
+    // if this one has no artwork, fall back to the plain character
+    img.onerror = () => {
+      const alt = `/assets/twemoji/${[...em].map((c) => c.codePointAt(0).toString(16)).filter((c) => c !== "fe0f").join("-")}.svg`;
+      if (!img.dataset.retry && !img.src.endsWith(alt)) { img.dataset.retry = "1"; img.src = alt; }
+      else img.replaceWith(document.createTextNode(em));
+    };
+    img.src = `/assets/twemoji/${emojiFile(em)}.svg`;
+    return img;
+  }
+  // Append text to el, with every emoji in it drawn as artwork.
+  function emojify(el, text) {
+    let last = 0;
+    for (const m of String(text).matchAll(EMOJI_RE)) {
+      if (m.index > last) el.appendChild(document.createTextNode(text.slice(last, m.index)));
+      el.appendChild(emojiImg(m[0]));
+      last = m.index + m[0].length;
+    }
+    if (last < text.length) el.appendChild(document.createTextNode(text.slice(last)));
+    return el;
+  }
+
   // ---------- avatars ----------
   function hue(s) {
     let h = 0;
@@ -403,7 +437,7 @@
     return data;
   }
 
-  window.RC = { WS, HTTP, uptime, fmBadge, catChip, CATEGORIES, icon, hydrateIcons, flagEl, countryName, FLAGS, avatar, nameLine, onLobby, renderRooms, createRoom, roll };
+  window.RC = { WS, HTTP, uptime, fmBadge, catChip, CATEGORIES, icon, hydrateIcons, flagEl, countryName, FLAGS, avatar, nameLine, onLobby, renderRooms, createRoom, roll, emojiImg, emojify, EMOJI_RE };
   hydrateIcons();
   connectLobby();
 })();

@@ -8,7 +8,7 @@
   <link rel="icon" type="image/png" href="/assets/icon-192.png">
   <link rel="apple-touch-icon" href="/assets/icon-192.png">
   <script>if (!/^\/(room|channel)\/[a-z0-9]{3,12}\/?$/.test(location.pathname)) location.replace("/channels/");</script>
-  <link rel="stylesheet" href="/assets/style.css?v=28">
+  <link rel="stylesheet" href="/assets/style.css?v=29">
 </head>
 <body>
   <div id="app" class="app">
@@ -86,6 +86,7 @@
           <div id="sort-tabs" class="sort-tabs" aria-label="Order"></div>
           <div id="rooms-list" class="rooms-grid"></div>
         </section>
+        <footer class="site-foot"><span>© 2026 radiochan</span><span class="age">18+ only</span><a href="/terms/" target="_blank" rel="noopener">terms of service</a><span>not moderated, use at your own risk</span></footer>
       </div>
     </div>
   </div>
@@ -120,12 +121,17 @@
       <h2 id="join-title"><span class="fm" id="join-fm" hidden></span> <span id="join-name">joining channel</span></h2>
       <p class="sub"><i data-icon="link" data-size="15"></i><span id="join-code"></span></p>
       <form id="join-form" autocomplete="off">
-        <label for="name">Display name</label>
-        <div class="flag-row"><span id="flag-preview" title=""></span><input id="name" maxlength="20" placeholder="pick any name" required></div>
-        <button type="submit" id="join-btn" class="btn primary big block" style="margin-top:1.1rem"><i data-icon="volume"></i> Tune in</button>
+        <div id="name-field">
+          <label for="name">Display name</label>
+          <div class="flag-row"><span id="flag-preview" title=""></span><input id="name" maxlength="20" placeholder="pick any name" required></div>
+        </div>
+        <button type="submit" id="join-btn" class="btn primary big block" style="margin-top:1.1rem"><i data-icon="volume"></i> <span id="join-label">Tune in</span></button>
+        <button type="button" id="name-change" class="link-btn" hidden>change name</button>
       </form>
+      <p class="terms-note">by tuning in you confirm you are 18 or older and agree to the <a href="/terms/" target="_blank" rel="noopener">terms of service</a>. channels are not moderated</p>
       <p id="host-note" class="muted" style="font-size:.85rem" hidden>You created this channel, so you'll join as its host.</p>
       <p id="join-error" class="error" hidden></p>
+      <a id="closed-go" class="btn primary big block" href="/channels/" hidden><i data-icon="grid"></i> browse channels</a>
     </div>
   </div>
 
@@ -181,9 +187,9 @@
   <div id="audio-sink" hidden></div>
 
   <script src="/assets/config.js?v=16"></script>
-  <script src="/assets/common.js?v=28"></script>
+  <script src="/assets/common.js?v=29"></script>
   <script src="/assets/emoji.js?v=1"></script>
   <script src="/assets/voice.js?v=23"></script>
-  <script src="/assets/app.js?v=28"></script>
+  <script src="/assets/app.js?v=29"></script>
 </body>
 </html>

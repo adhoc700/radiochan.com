@@ -189,6 +189,17 @@
 
   // ---------- join form ----------
   $("name").value = localStorage.getItem("rc_name") || "";
+  // Once a name is saved, the popup is just one tap (the browser needs a tap
+  // before it will play sound) and the name is only asked for again on request.
+  function paintNameField(forceOpen) {
+    const saved = localStorage.getItem("rc_name") || "";
+    const known = !!saved && !forceOpen;
+    $("name-field").hidden = known;
+    $("name-change").hidden = !known;
+    $("join-label").textContent = known ? `Tune in as ${saved}` : "Tune in";
+  }
+  paintNameField();
+  $("name-change").addEventListener("click", () => { paintNameField(true); $("name").focus(); $("name").select(); });
   // Flag comes from the connection's country and can't be changed.
   function previewFlag() {
     const p = $("flag-preview");
@@ -201,7 +212,8 @@
     if (me) return;
     $("join-view").hidden = false;
     $("tunein-btn").hidden = true;
-    setTimeout(() => $("name").focus(), 30);
+    paintNameField();
+    setTimeout(() => ($("name-field").hidden ? $("join-btn") : $("name")).focus(), 30);
   }
   function closeTuneIn() {
     $("join-view").hidden = true;
@@ -230,6 +242,7 @@
   }
 
   function showJoinError(text) {
+    paintNameField(true); // the saved name may be what was refused
     $("join-error").textContent = text;
     $("join-error").hidden = false;
   }
@@ -260,6 +273,10 @@
         $("join-fm").hidden = true;
         showJoinError(closeReason || "this channel doesn't exist anymore. channels close once everyone leaves, so start a new one from the channels page");
         $("join-btn").disabled = true;
+        // nothing to tune in to: no name field, just the way back
+        $("join-view").classList.add("closed");
+        $("closed-go").hidden = false;
+        if (browsing) showBrowse(false);
         return;
       }
       if (me) sysMsg("connection lost, reconnecting…");
@@ -758,7 +775,7 @@
   const EMO = window.RC_EMOJI || { cats: [], list: [] };
   const EMO_BY_NAME = new Map();
   for (const e of EMO.list) for (const n of e[1].split(" ")) EMO_BY_NAME.set(n, e[0]);
-  const EMOJI_RE = /\p{Extended_Pictographic}(?:️|\p{Emoji_Modifier}|‍\p{Extended_Pictographic})*/gu;
+  const EMOJI_RE = RC.EMOJI_RE;
   const withEmoji = (text) => text.replace(/:([a-z0-9_+-]{1,40}):/gi, (m, n) => EMO_BY_NAME.get(n.toLowerCase()) || m);
 
   function trimChat() {
@@ -868,7 +885,8 @@
       q.type = "button";
       q.className = "quote";
       const src = parent && !parent.deleted ? withEmoji(parent.text || "") : c.replySnippet || "";
-      q.append(icon("reply", 12), document.createTextNode(` ${parent ? parent.name : c.replyName || "someone"}${src ? ": " + src.slice(0, 90) : parent && parent.deleted ? ": message deleted" : ""}`));
+      q.append(icon("reply", 12));
+      RC.emojify(q, ` ${parent ? parent.name : c.replyName || "someone"}${src ? ": " + [...src].slice(0, 90).join("") : parent && parent.deleted ? ": message deleted" : ""}`);
       q.addEventListener("click", (e) => { e.stopPropagation(); jumpTo(c.replyTo); });
       body.appendChild(q);
     }
@@ -886,7 +904,7 @@
         const b = document.createElement("button");
         b.type = "button";
         b.className = "react" + (who2.includes(devKey) ? " mine" : "");
-        const e1 = document.createElement("span"); e1.className = "emo"; e1.textContent = em;
+        const e1 = document.createElement("span"); e1.className = "emo"; e1.appendChild(RC.emojiImg(em));
         const n1 = document.createElement("span"); n1.textContent = who2.length;
         b.append(e1, n1);
         b.addEventListener("click", (e) => { e.stopPropagation(); if (!me) return openTuneIn(); send({ t: "react", id: c.id, emoji: em }); });
@@ -930,14 +948,14 @@
     const re = new RegExp(`@(${names.join("|")})`, "gi");
     let last = 0;
     for (const m of text.matchAll(re)) {
-      if (m.index > last) el.appendChild(document.createTextNode(text.slice(last, m.index)));
+      if (m.index > last) RC.emojify(el, text.slice(last, m.index));
       const s = document.createElement("span");
       s.className = "mention";
       s.textContent = m[0];
       el.appendChild(s);
       last = m.index + m[0].length;
     }
-    if (last < text.length) el.appendChild(document.createTextNode(text.slice(last)));
+    if (last < text.length) RC.emojify(el, text.slice(last));
   }
 
   // ---------- pinned message ----------
@@ -992,7 +1010,7 @@
       const b = document.createElement("button");
       b.type = "button";
       b.className = "emo";
-      b.textContent = em;
+      b.appendChild(RC.emojiImg(em));
       b.title = ":" + names.split(" ")[0] + ":";
       b.dataset.e = em;
       grid.appendChild(b);
@@ -1063,7 +1081,8 @@
     floatBudget.push(now); mine.push(now); floatBy.set(from, mine);
     const el = document.createElement("span");
     el.className = "float-emo";
-    el.textContent = em;
+    el.appendChild(RC.emojiImg(em));
+    el.firstChild.loading = "eager";
     el.style.left = ((lane + 0.5) / LANES) * 100 + "%";
     el.style.setProperty("--sway", (Math.random() * 28 - 14).toFixed(0) + "px");
     el.style.setProperty("--dur", (5.2 + Math.random() * 1.6).toFixed(2) + "s");
