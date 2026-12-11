@@ -424,6 +424,9 @@
         if (c) { c.deleted = true; c.text = ""; delete c.enc; delete c.reactions; c.mentions = []; queueChatRender(); }
         break;
       }
+      case "typing":
+        onTyping(m.id);
+        break;
       case "pin":
         setPin(m.pin);
         setPoll(m.poll);
@@ -456,6 +459,7 @@
         amOwner = m.owner;
         amMod = !!m.mod;
         devKey = m.devKey || "";
+        if (audioCtx && audioCtx.state === "running") uiSound("tunein");
         setPin(m.pin || null);
         setPoll(m.poll || null); setTimer(m.timer || null);
         curFm = m.fm || curFm;
@@ -483,6 +487,7 @@
         break;
       case "chat":
         chatMsg(m.msg);
+        typing.delete(m.msg.from); paintTyping();
         if (m.msg.enc && e2ee) openChat(m.msg, true);
         if ((m.msg.mentions || []).includes(me)) playPing();
         break;
@@ -831,6 +836,7 @@
 
 
   $("code-btn").addEventListener("click", async () => {
+    uiSound("copy");
     try { await navigator.clipboard.writeText(LINK); toast("channel link copied"); }
     catch { toast(LINK); }
   });
@@ -979,7 +985,12 @@
     const stick = !c.deleted && stickerOf(c.text);
     if (c.enc && c.text === "") t.textContent = e2ee ? "…" : "encrypted message";
     else if (stick) { t.classList.add("sticker-line"); t.appendChild(stickerImg(stick)); }
-    else renderRich(t, withEmoji(c.text));
+    else {
+      const shown = withEmoji(c.text);
+      const one = shown.trim().match(RC.EMOJI_RE);
+      if (one && one.length === 1 && one[0] === shown.trim()) t.classList.add("jumbo");
+      renderRich(t, shown);
+    }
     body.appendChild(t);
 
     const rx = c.reactions ? Object.entries(c.reactions) : [];
@@ -1161,10 +1172,18 @@
     bar.classList.toggle("open", pinOpen);
     const txt = $("pin-text");
     txt.textContent = "";
-    const b = document.createElement("b");
-    b.textContent = pin.name + " ";
-    txt.appendChild(b);
-    const span = document.createElement("span");
+    const pu = users.find((u) => u.id === pin.from);
+    const old = bar.querySelector(".pfp"); if (old) old.remove();
+    txt.before(avatar(pin.name, "chat-pfp pin-pfp", pu ? pu.pic : pin.pic));
+    const who = document.createElement("div");
+    who.className = "pin-who";
+    const f = flagEl(pin.flag); if (f) who.appendChild(f);
+    const b = document.createElement("b"); b.textContent = pin.name; who.appendChild(b);
+    const tag = document.createElement("span"); tag.className = "pin-tag"; tag.append(icon("pin", 11), document.createTextNode(" pinned"));
+    who.appendChild(tag);
+    txt.appendChild(who);
+    const span = document.createElement("div");
+    span.className = "pin-body";
     if (pin.enc && !pin.text) span.textContent = e2ee ? "…" : "encrypted message";
     else if (stickerOf(pin.text)) { const im = stickerImg(stickerOf(pin.text)); im.classList.add("small"); span.appendChild(im); }
     else renderRich(span, withEmoji(pin.text || ""));
@@ -1322,6 +1341,47 @@
 
   // Soft two-tone chime made on the fly (no audio file), fading out slowly.
   let lastPingSound = 0;
+  // ---------- small sounds for the round buttons: soft bells, each its own shape ----------
+  function uiSound(kind) {
+    let c;
+    try {
+      audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+      c = audioCtx;
+      if (c.state === "suspended") c.resume();
+    } catch { return; }
+    const t0 = c.currentTime + 0.006;
+    const out = c.createGain();
+    out.gain.value = 0.1;
+    const lp = c.createBiquadFilter();
+    lp.type = "lowpass"; lp.frequency.value = 5200;
+    out.connect(lp); lp.connect(c.destination);
+    const note = (f, at, dur, vol = 1, type = "sine", glide = 0) => {
+      const o = c.createOscillator(), g = c.createGain();
+      o.type = type;
+      o.frequency.setValueAtTime(f, t0 + at);
+      if (glide) o.frequency.exponentialRampToValueAtTime(glide, t0 + at + dur * 0.6);
+      g.gain.setValueAtTime(0.0001, t0 + at);
+      g.gain.exponentialRampToValueAtTime(vol, t0 + at + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + at + dur);
+      o.connect(g); g.connect(out);
+      o.start(t0 + at); o.stop(t0 + at + dur + 0.05);
+    };
+    // a bell is a tone with two quiet, quicker overtones
+    const bell = (f, at, dur, vol = 1) => { note(f, at, dur, vol); note(f * 2.01, at, dur * 0.5, vol * 0.22); note(f * 3, at, dur * 0.25, vol * 0.07); };
+    switch (kind) {
+      case "unmute": bell(587.33, 0, 0.35); bell(880, 0.07, 0.55); break;
+      case "mute": bell(880, 0, 0.22, 0.8); bell(587.33, 0.06, 0.42, 0.8); break;
+      case "copy": bell(1318.5, 0, 0.16, 0.7); bell(1975.5, 0.055, 0.38, 0.6); break;
+      case "leave": bell(659.25, 0, 0.3, 0.8); bell(523.25, 0.09, 0.3, 0.8); bell(392, 0.18, 0.65, 0.8); break;
+      case "join": bell(392, 0, 0.3, 0.8); bell(523.25, 0.08, 0.3, 0.8); bell(783.99, 0.16, 0.75, 0.9); break;
+      case "handUp": note(440, 0, 0.28, 0.8, "triangle", 880); bell(1174.7, 0.13, 0.45, 0.4); break;
+      case "handDown": note(880, 0, 0.26, 0.7, "triangle", 440); break;
+      case "tick": note(1480, 0, 0.07, 0.5); break;
+      // tuning in: a slow, warm chord opening upward
+      case "tunein": bell(261.63, 0, 1.1, 0.7); bell(392, 0.1, 1.1, 0.6); bell(523.25, 0.2, 1.2, 0.6); bell(659.25, 0.3, 1.5, 0.55); bell(987.77, 0.44, 1.8, 0.3); break;
+    }
+  }
+
   function playPing() {
     const now = Date.now();
     if (now - lastPingSound < 6000 || !audioCtx) return;
@@ -1460,8 +1520,67 @@
     inp.style.height = h + "px";
     inp.classList.toggle("multi", h > 48);
     inp.style.overflowY = inp.scrollHeight > 132 ? "auto" : "hidden";
+    paintMirror();
   }
-  $("chat-input").addEventListener("input", () => { colonSwap(); sugIdx = 0; updateSuggest(); growInput(); });
+  // ---------- who is typing: their pictures bunched up, like a little crowd ----------
+  const typing = new Map();
+  let typingSent = 0;
+  function onTyping(id) { typing.set(id, Date.now() + 5000); paintTyping(); }
+  function paintTyping() {
+    const now = Date.now();
+    for (const [id, until] of typing) if (until < now) typing.delete(id);
+    const who = [...typing.keys()].map((id) => users.find((u) => u.id === id)).filter(Boolean);
+    const el = $("typing");
+    el.hidden = !who.length;
+    const key = who.map((u) => u.id + u.name + (u.pic || "")).join();
+    if (el.dataset.k === key) return;
+    el.dataset.k = key;
+    el.textContent = "";
+    if (!who.length) return;
+    const pf = document.createElement("span"); pf.className = "typing-pfps";
+    for (const u of who.slice(0, 4)) pf.appendChild(avatar(u.name, "typing-pfp", u.pic));
+    const tx = document.createElement("span"); tx.className = "typing-text";
+    const n = who.map((u) => u.name);
+    tx.textContent = n.length === 1 ? `${n[0]} is typing` : n.length === 2 ? `${n[0]} and ${n[1]} are typing` : n.length === 3 ? `${n[0]}, ${n[1]} and ${n[2]} are typing` : "several people are typing";
+    const dots = document.createElement("span"); dots.className = "typing-dots"; dots.append(document.createElement("i"), document.createElement("i"), document.createElement("i"));
+    el.append(pf, tx, dots);
+  }
+  setInterval(paintTyping, 1000);
+  function tellTyping() {
+    const v = $("chat-input").value;
+    if (!me || !v.trim() || v.startsWith("/") || Date.now() - typingSent < 2500) return;
+    typingSent = Date.now();
+    send({ t: "typing" });
+  }
+
+  // ---------- the chat box shows bold, italic and the rest as you type them ----------
+  function mirrorRich(el, text, depth = 0) {
+    let best = null, cls = "";
+    if (depth < 4) for (const [re, tg] of MD) {
+      const m = re.exec(text);
+      if (m && (!best || m.index < best.index)) { best = m; cls = tg; }
+    }
+    if (!best) { el.appendChild(document.createTextNode(text)); return; }
+    if (best.index) el.appendChild(document.createTextNode(text.slice(0, best.index)));
+    const k = (best[0].length - best[1].length) / 2;
+    const mark = (s) => { const x = document.createElement("span"); x.className = "md-mark"; x.textContent = s; return x; };
+    const n = document.createElement("span");
+    n.className = "md-" + cls;
+    mirrorRich(n, best[1], depth + 1);
+    el.append(mark(best[0].slice(0, k)), n, mark(best[0].slice(-k)));
+    const rest = text.slice(best.index + best[0].length);
+    if (rest) mirrorRich(el, rest, depth);
+  }
+  function paintMirror() {
+    const mi = $("chat-mirror"), inp = $("chat-input");
+    mi.textContent = "";
+    mirrorRich(mi, inp.value);
+    mi.appendChild(document.createTextNode("\u200b"));
+    mi.scrollTop = inp.scrollTop;
+  }
+  $("chat-input").addEventListener("scroll", () => { $("chat-mirror").scrollTop = $("chat-input").scrollTop; });
+
+  $("chat-input").addEventListener("input", () => { colonSwap(); sugIdx = 0; updateSuggest(); growInput(); tellTyping(); });
   $("chat-input").addEventListener("blur", () => setTimeout(() => (suggest.hidden = true), 100));
   $("chat-input").addEventListener("keydown", (e) => {
     if (!suggest.hidden) {
@@ -1488,7 +1607,9 @@
     name.textContent = "/" + c.name;
     bar.appendChild(name);
     c.args.forEach((a, i) => {
-      const inp = document.createElement("input");
+      const inp = document.createElement("textarea");
+      inp.rows = 1;
+      inp.addEventListener("input", () => { inp.style.height = "auto"; inp.style.height = inp.scrollHeight + 2 + "px"; });
       inp.className = "cmd-arg" + (a.grow ? " grow" : "");
       inp.placeholder = a.ph;
       inp.maxLength = a.max;
@@ -1500,7 +1621,7 @@
       inp.addEventListener("keydown", (e) => {
         if (e.key === "Enter") { e.preventDefault(); submitCmd(); }
         else if (e.key === "Escape" || (e.key === "Backspace" && i === 0 && !inp.value)) { e.preventDefault(); endCmd(true); }
-        else if (e.key === "Backspace" && !inp.value && i > 0) { e.preventDefault(); bar.querySelectorAll("input")[i - 1].focus(); }
+        else if (e.key === "Backspace" && !inp.value && i > 0) { e.preventDefault(); bar.querySelectorAll(".cmd-arg")[i - 1].focus(); }
       });
       bar.appendChild(inp);
     });
@@ -1509,16 +1630,16 @@
     x.addEventListener("click", () => endCmd(true));
     bar.appendChild(x);
     bar.hidden = false;
-    $("chat-input").hidden = true;
+
     $("emoji-btn").hidden = true; $("sticker-btn").hidden = true;
     $("chat-form").classList.add("cmd");
-    const first = [...bar.querySelectorAll("input")].find((el) => !el.value) || bar.querySelector("input");
+    const first = [...bar.querySelectorAll(".cmd-arg")].find((el) => !el.value) || bar.querySelector(".cmd-arg");
     first.focus();
   }
   function endCmd(focus) {
     cmdOn = null;
     $("cmd-bar").hidden = true;
-    $("chat-input").hidden = false;
+
     $("emoji-btn").hidden = false; $("sticker-btn").hidden = false;
     $("chat-form").classList.remove("cmd");
     if (focus) $("chat-input").focus();
@@ -1527,7 +1648,7 @@
     const c = cmdOn;
     if (!c) return;
     const v = {};
-    for (const el of $("cmd-bar").querySelectorAll("input")) {
+    for (const el of $("cmd-bar").querySelectorAll(".cmd-arg")) {
       v[el.dataset.key] = el.value.trim();
       const a = c.args.find((x) => x.key === el.dataset.key);
       if (a.req && !v[a.key]) { el.focus(); el.classList.remove("shake"); void el.offsetWidth; el.classList.add("shake"); return; }
@@ -1624,7 +1745,7 @@
       setTimeout(() => ta.focus(), 0);
       return;
     }
-    if (text) RC.emojify(body, text);
+    if (text) renderRich(body, withEmoji(text));
     else { const i = document.createElement("i"); i.textContent = "no description set"; body.appendChild(i); body.classList.add("empty"); }
     card.appendChild(body);
     if (amHost) {
@@ -1794,15 +1915,17 @@
   // ---------- controls ----------
   $("hand-btn").addEventListener("click", () => {
     const mine = myUser();
+    uiSound(mine && mine.hand ? "handDown" : "handUp");
     send({ t: "hand", up: !(mine && mine.hand) });
   });
-  $("stage-btn").addEventListener("click", () => send({ t: "joinStage" }));
-  $("leave-stage-btn").addEventListener("click", () => send({ t: "leaveStage" }));
+  $("stage-btn").addEventListener("click", () => { uiSound("join"); send({ t: "joinStage" }); });
+  $("leave-stage-btn").addEventListener("click", () => { uiSound("leave"); send({ t: "leaveStage" }); });
 
   // Muting fully releases the microphone (the browser's mic indicator turns
   // off); unmuting asks for it again and swaps it into the same connection.
   $("mute-btn").addEventListener("click", async () => {
     selfMuted = !selfMuted;
+    uiSound(selfMuted ? "mute" : "unmute");
     send({ t: "selfMute", muted: selfMuted });
     render();
     if (selfMuted) return releaseMic();
@@ -2527,7 +2650,7 @@
       log.scrollTop = log.scrollHeight;
     } else if (document.activeElement === $("chat-input")) $("chat-input").blur();
   }
-  $("chat-toggle").addEventListener("click", (e) => { e.stopPropagation(); closeMenu(); openSound(false); setChat(!document.body.classList.contains("chat-open")); });
+  $("chat-toggle").addEventListener("click", (e) => { e.stopPropagation(); uiSound("tick"); closeMenu(); openSound(false); setChat(!document.body.classList.contains("chat-open")); });
   $("chat-close").addEventListener("click", () => setChat(false));
   $("backdrop").addEventListener("click", () => { setChat(false); openSound(false); openChannel(false); closeMenu(); });
   // Keep sheets above the on-screen keyboard.
