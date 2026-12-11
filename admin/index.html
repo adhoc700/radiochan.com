@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="referrer" content="no-referrer">
+  <title>reports · radiochan</title>
+  <link rel="icon" type="image/png" href="/assets/icon-192.png">
+  <link rel="stylesheet" href="/assets/style.css?v=30">
+</head>
+<body>
+  <header class="top">
+    <a href="/channels/" class="logo-link"><i data-icon="radio" data-size="22"></i><span class="logo">radio<span>chan</span></span></a>
+    <div class="top-right"><button id="lock" class="btn ghost slim" hidden><i data-icon="lock" data-size="15"></i> lock</button></div>
+  </header>
+  <main class="legal admin">
+    <h1>reports</h1>
+    <form id="key-form" class="admin-key" autocomplete="off">
+      <p class="updated">this page is for the site's operator. enter the admin key to open the inbox</p>
+      <input id="key" type="password" placeholder="admin key" autocomplete="off" required>
+      <button class="btn primary"><i data-icon="key"></i> open</button>
+      <p id="key-error" class="error" hidden></p>
+    </form>
+    <div id="inbox" hidden>
+      <p class="updated"><span id="count"></span> <button id="refresh" class="btn slim xs" type="button">refresh</button> <button id="clear" class="btn slim xs" type="button">clear all</button></p>
+      <div id="list"></div>
+    </div>
+  </main>
+  <div id="toast" class="toast" hidden></div>
+  <script src="/assets/config.js?v=16"></script>
+  <script src="/assets/common.js?v=30"></script>
+  <script src="/assets/admin.js?v=1"></script>
+</body>
+</html>
