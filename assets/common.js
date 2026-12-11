@@ -44,6 +44,10 @@
     smile: '<circle cx="12" cy="12" r="8.5"/><path d="M8.5 14a4.2 4.2 0 0 0 7 0"/><path d="M9 9.8v.4"/><path d="M15 9.8v.4"/>',
     pin: '<path d="M9 4h6l-1 6 3 3H7l3-3z"/><path d="M12 13v7"/>',
     trash: '<path d="M4.5 7h15"/><path d="M9.5 7V5a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v2"/><path d="M6.5 7l.8 11a2 2 0 0 0 2 1.9h5.4a2 2 0 0 0 2-1.9L17.500 7"/>',
+    search: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>',
+    grid: '<rect x="4" y="4" width="6.5" height="6.5" rx="1.6"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.6"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.6"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.6"/>',
+    user: '<circle cx="12" cy="8.5" r="3.8"/><path d="M4.5 20a7.5 7.5 0 0 1 15 0"/>',
+    expand: '<path d="M14 4h6v6"/><path d="M20 4l-7 7"/><path d="M10 20H4v-6"/><path d="M4 20l7-7"/>',
     check: '<path d="M20 6L9 17l-5-5"/>',
     sliders: '<path d="M4 6h9"/><path d="M17 6h3"/><circle cx="15" cy="6" r="2"/><path d="M4 12h3"/><path d="M11 12h9"/><circle cx="9" cy="12" r="2"/><path d="M4 18h10"/><path d="M18 18h2"/><circle cx="16" cy="18" r="2"/>',
     chat: '<path d="M5 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-7l-4.5 3.5V17H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z"/>',
@@ -119,6 +123,34 @@
     listeners.add(fn);
     if (lastLobby) fn(lastLobby);
   }
+  let skew = 0; // server clock minus this device's clock
+  // A number that rolls to its new value, digit by digit: up when it grows,
+  // down when it shrinks.
+  function roll(el, val) {
+    const s = String(val), old = el.dataset.v;
+    if (old === s) return;
+    el.dataset.v = s;
+    if (old === undefined || matchMedia("(prefers-reduced-motion: reduce)").matches) { el.textContent = s; return; }
+    const up = Number(s) >= Number(old);
+    const pad = old.padStart(s.length, " ");
+    el.textContent = "";
+    [...s].forEach((ch, i) => {
+      const d = document.createElement("span");
+      d.className = "roll-d";
+      if (pad[i] !== ch) {
+        d.classList.add(up ? "up" : "down");
+        const a = document.createElement("span");
+        a.className = "roll-out";
+        a.textContent = pad[i] === " " ? "" : pad[i];
+        const b = document.createElement("span");
+        b.className = "roll-in";
+        b.textContent = ch;
+        b.style.animationDelay = a.style.animationDelay = (s.length - 1 - i) * 40 + "ms";
+        d.append(a, b);
+      } else d.textContent = ch;
+      el.appendChild(d);
+    });
+  }
   function connectLobby(delay = 1000) {
     if (!WS) return;
     let ws;
@@ -130,7 +162,8 @@
       try { m = JSON.parse(ev.data); } catch { return; }
       if (m.t !== "lobby") return;
       lastLobby = m;
-      for (const el of document.querySelectorAll("[data-online]")) el.textContent = m.online;
+      if (m.now) skew = m.now - Date.now();
+      for (const el of document.querySelectorAll("[data-online]")) roll(el, m.online);
       for (const fn of listeners) fn(m);
     };
     ws.onclose = () => {
@@ -171,7 +204,8 @@
   // [ fm · category / title / meta ]   [ host + speakers ]   [ count · tune in ]
   function roomCard(r) {
     const a = document.createElement("a");
-    a.className = "room-card" + (r.listeners > 0 ? " is-live" : "");
+    a.className = "room-card" + (r.listeners > 0 ? " is-live" : "") + (r.isNew ? " is-new" : "");
+    a.dataset.code = r.code;
     a.href = `/channel/${encodeURIComponent(r.code)}/`;
 
     const info = document.createElement("div");
@@ -182,6 +216,7 @@
     fm.className = "rc-fm";
     fm.textContent = r.fm ? `${r.fm} fm` : "fm";
     top.appendChild(fm);
+    if (r.isNew) { const nb = document.createElement("span"); nb.className = "rc-new"; nb.textContent = "new channel"; top.appendChild(nb); }
     const t = document.createElement("div");
     t.className = "room-title";
     t.textContent = r.title;
@@ -244,36 +279,116 @@
     a.append(info, cast, side);
     return a;
   }
-  // Channel list with category filter tabs.
-  function renderRooms(el, filterEl) {
+  // ---------- channel browser: categories, search, order, new channels ----------
+  const SORTS = [
+    ["trending", "trending", "channels that are pulling people in and keeping them"],
+    ["buzzing", "buzzing", "the most talk and chat right now"],
+    ["marathon", "longest running", "on air the longest without a break"],
+    ["gems", "hidden gems", "the quietest rooms first"],
+  ];
+  const ORDER = {
+    trending: (a, b) => (b.trend || 0) - (a.trend || 0) || b.listeners - a.listeners || b.createdAt - a.createdAt,
+    buzzing: (a, b) => (b.activity || 0) - (a.activity || 0) || b.speakers - a.speakers || b.listeners - a.listeners,
+    marathon: (a, b) => (a.liveSince || Infinity) - (b.liveSince || Infinity),
+    gems: (a, b) => a.listeners - b.listeners || b.createdAt - a.createdAt,
+  };
+  const NEW_MS = 180000, NEW_MIN_MS = 45000;
+  // A channel is "new" for three minutes. With more than two new at once the
+  // window shrinks to share the spotlight (never under 45 seconds).
+  function markNew(rooms) {
+    const now = Date.now() + skew;
+    const fresh = rooms.filter((r) => r.createdAt && now - r.createdAt < NEW_MS);
+    const win = fresh.length > 2 ? Math.max(NEW_MIN_MS, (NEW_MS * 2) / fresh.length) : NEW_MS;
+    for (const r of rooms) r.isNew = !!r.createdAt && now - r.createdAt < win;
+  }
+  const norm = (x) => String(x || "").toLowerCase().normalize("NFKD").replace(/[^a-z0-9. ]+/g, " ").replace(/\s+/g, " ").trim();
+  // Search by frequency ("98", "98.3", "983 fm"), title, or a host's or
+  // speaker's name. Every word has to match somewhere. Best matches first.
+  function searchRooms(rooms, raw) {
+    const q = norm(raw).replace(/\bfm\b/g, "").trim();
+    if (!q) return rooms;
+    const digits = q.replace(/[^0-9]/g, "");
+    const freq = /^[0-9. ]+$/.test(q);
+    const words = q.split(" ");
+    const out = [];
+    for (const r of rooms) {
+      const title = norm(r.title), fm = String(r.fm || "");
+      const names = (r.people || []).map((p) => norm(p.name));
+      let score = 0;
+      if (freq && digits) {
+        if (fm.replace(".", "").startsWith(digits) || fm.startsWith(q)) score = 100;
+        else if (title.includes(q)) score = 20;
+      } else {
+        const hay = [title, ...names, norm(r.category), fm].join(" ");
+        const squash = hay.replace(/ /g, "");
+        if (!words.every((w) => hay.includes(w) || squash.includes(w))) continue;
+        score = title.startsWith(q) ? 90 : title.includes(q) ? 70 : names.some((n) => n.startsWith(q)) ? 60 : 40;
+      }
+      if (score) out.push([score, r]);
+    }
+    return out.sort((a, b) => b[0] - a[0]).map((x) => x[1]);
+  }
+  // opts: { search: <input>, sortEl: <div>, current: () => code of the channel this tab is in, onCurrent: fn }
+  function renderRooms(el, filterEl, opts = {}) {
     let filter = "";
+    let sort = "trending";
     let last = null;
+    const seenNew = new Set();
     const draw = () => {
       if (!last) return;
-      el.textContent = "";
       const head = document.getElementById("channels-count");
       if (head) { const n = last.rooms.length; head.textContent = `${n} ${n === 1 ? "channel" : "channels"}`; }
-      const list = last.rooms.filter((r) => !filter || r.category === filter);
+      const q = opts.search ? opts.search.value : "";
+      const rooms = last.rooms.map((r) => ({ ...r }));
+      markNew(rooms);
+      let list = rooms.filter((r) => !filter || r.category === filter);
+      if (q.trim()) list = searchRooms(list, q);
+      else list.sort(ORDER[sort]);
+      // New channels always lead, newest first, whatever the order.
+      list = [...list.filter((r) => r.isNew).sort((a, b) => b.createdAt - a.createdAt), ...list.filter((r) => !r.isNew)];
+      el.textContent = "";
       if (!list.length) {
-        el.innerHTML = '<div class="rooms-empty">no channels live right now, start one and it shows up here</div>';
+        const e = document.createElement("div");
+        e.className = "rooms-empty";
+        e.textContent = q.trim() ? "nothing matches that. try a frequency, a title or a host's name" : "no channels live right now, start one and it shows up here";
+        el.appendChild(e);
         return;
       }
-      list.forEach((r) => el.appendChild(roomCard(r)));
+      const cur = opts.current ? opts.current() : "";
+      list.forEach((r) => {
+        const card = roomCard(r);
+        // the entrance plays once per new channel, not on every refresh
+        if (r.isNew && !seenNew.has(r.code)) { seenNew.add(r.code); card.classList.add("enter"); }
+        if (cur && r.code === cur) {
+          card.classList.add("is-here");
+          const j = card.querySelector(".rc-join");
+          if (j) { j.textContent = ""; j.append(icon("expand", 16), document.createTextNode(" you're here")); }
+          card.addEventListener("click", (e) => { e.preventDefault(); opts.onCurrent && opts.onCurrent(); });
+        }
+        el.appendChild(card);
+      });
     };
-    if (filterEl) {
-      ["", ...CATEGORIES].forEach((c) => {
+    const tabs = (host, items, get, set) => {
+      items.forEach(([val, label, tip]) => {
         const b = document.createElement("button");
-        b.className = "tab" + (c === filter ? " active" : "");
-        b.textContent = c || "all";
+        b.type = "button";
+        b.className = "tab" + (val === get() ? " active" : "");
+        b.textContent = label;
+        if (tip) b.title = tip;
         b.addEventListener("click", () => {
-          filter = c;
-          for (const x of filterEl.children) x.classList.toggle("active", x === b);
+          set(val);
+          for (const x of host.children) x.classList.toggle("active", x === b);
           draw();
         });
-        filterEl.appendChild(b);
+        host.appendChild(b);
       });
-    }
+    };
+    if (filterEl) tabs(filterEl, [["", "all"], ...CATEGORIES.map((c) => [c, c])], () => filter, (v) => { filter = v; });
+    if (opts.sortEl) tabs(opts.sortEl, SORTS, () => sort, (v) => { sort = v; });
+    if (opts.search) opts.search.addEventListener("input", draw);
     onLobby((m) => { last = m; draw(); });
+    setInterval(draw, 15000); // lets the "new" highlight run out on time
+    return draw;
   }
 
   async function createRoom(title, category, priv) {
@@ -288,7 +403,7 @@
     return data;
   }
 
-  window.RC = { WS, HTTP, uptime, fmBadge, catChip, CATEGORIES, icon, hydrateIcons, flagEl, countryName, FLAGS, avatar, nameLine, onLobby, renderRooms, createRoom };
+  window.RC = { WS, HTTP, uptime, fmBadge, catChip, CATEGORIES, icon, hydrateIcons, flagEl, countryName, FLAGS, avatar, nameLine, onLobby, renderRooms, createRoom, roll };
   hydrateIcons();
   connectLobby();
 })();

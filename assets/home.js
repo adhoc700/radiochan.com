@@ -1,7 +1,7 @@
 (() => {
   "use strict";
   const $ = (id) => document.getElementById(id);
-  RC.renderRooms($("rooms-list"), $("cat-tabs"));
+  RC.renderRooms($("rooms-list"), $("cat-tabs"), { search: $("room-search"), sortEl: $("sort-tabs") });
 
   const dlg = $("create-dialog");
   const open = () => { $("create-error").hidden = true; $("room-title").value = ""; dlg.showModal(); };
