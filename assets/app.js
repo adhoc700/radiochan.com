@@ -272,7 +272,7 @@
   else openTuneIn();
 
   function sendJoin() {
-    send({ t: "join", name: localStorage.getItem("rc_name"), deviceId, hostToken });
+    send({ t: "join", name: localStorage.getItem("rc_name"), pic: localStorage.getItem("rc_pic") || "", deviceId, hostToken });
   }
 
   function showJoinError(text) {
@@ -569,16 +569,19 @@
   // ---------- rendering ----------
   function setState(m) {
     users = m.users || [];
+    const pk = users.map((u) => u.id + (u.pic || "")).join();
+    if (pk !== picsKey) { picsKey = pk; queueChatRender(); }
     hostOnline = !!m.hostOnline;
     liveSince = m.liveSince || 0;
     render();
     if (me && (subReady || users.some((u) => u.stage && u.track && u.id !== me))) syncSubscriptions();
   }
 
+  let picsKey = "";
   function person(u) {
     const d = document.createElement("div");
     d.className = "person" + (u.id === me ? " me" : "") + (u.owner ? " is-owner" : "");
-    const p = avatar(u.name, u.owner ? "owner" : "");
+    const p = avatar(u.name, u.owner ? "owner" : "", u.pic);
     p.dataset.uid = u.id;
     if (u.stage && (u.muted || u.hostMuted || !u.track)) {
       const b = document.createElement("span");
@@ -911,7 +914,8 @@
     const row = document.createElement("div");
     row.className = "msg" + (pinged ? " pinged" : "") + (c.deleted ? " gone" : "");
     row.dataset.id = c.id;
-    const pf = avatar(c.name, "chat-pfp");
+    const liveU = users.find((u) => u.id === c.from);
+    const pf = avatar(c.name, "chat-pfp", liveU ? liveU.pic : c.pic);
     pf.dataset.uid = c.from;
     pf.addEventListener("click", (e) => openUserFromChat(c, e));
     const body = document.createElement("div");
@@ -963,7 +967,8 @@
       const q = document.createElement("button");
       q.type = "button";
       q.className = "quote";
-      const src = parent && !parent.deleted ? withEmoji(parent.text || "") : c.replySnippet || "";
+      let src = parent && !parent.deleted ? withEmoji(parent.text || "") : c.replySnippet || "";
+      if (stickerOf(src)) src = "sticker";
       q.append(icon("reply", 12));
       RC.emojify(q, ` ${parent ? parent.name : c.replyName || "someone"}${src ? ": " + [...src].slice(0, 90).join("") : parent && parent.deleted ? ": message deleted" : ""}`);
       q.addEventListener("click", (e) => { e.stopPropagation(); jumpTo(c.replyTo); });
@@ -971,7 +976,9 @@
     }
     const t = document.createElement("div");
     t.className = "text";
+    const stick = !c.deleted && stickerOf(c.text);
     if (c.enc && c.text === "") t.textContent = e2ee ? "…" : "encrypted message";
+    else if (stick) { t.classList.add("sticker-line"); t.appendChild(stickerImg(stick)); }
     else renderRich(t, withEmoji(c.text));
     body.appendChild(t);
 
@@ -1037,6 +1044,113 @@
     if (last < text.length) RC.emojify(el, text.slice(last));
   }
 
+  // ---------- pictures: one library for profile pictures and stickers ----------
+  const PICS = window.RC_PICS || { cats: [], list: [] };
+  const PIC_NAMES = new Set(PICS.list.map((p) => p[0]));
+  const stickerOf = (text) => { const m = /^\[sticker:([a-z0-9-]{1,60})\]$/.exec(text || ""); return m && PIC_NAMES.has(m[1]) ? m[1] : ""; };
+  function stickerImg(name) {
+    const im = document.createElement("img");
+    im.className = "sticker"; im.alt = name.replace(/-/g, " "); im.title = im.alt; im.draggable = false; im.loading = "lazy";
+    im.src = RC.picUrl(name);
+    return im;
+  }
+  // a searchable grid of the library; it only draws what you scroll to
+  function picPanel(onPick) {
+    const wrap = document.createElement("div"); wrap.className = "pic-panel";
+    const search = document.createElement("input");
+    search.type = "search"; search.placeholder = "search pictures"; search.autocomplete = "off"; search.setAttribute("aria-label", "Search pictures");
+    const tabs = document.createElement("div"); tabs.className = "pic-tabs";
+    const grid = document.createElement("div"); grid.className = "pic-grid";
+    wrap.append(search, tabs, grid);
+    let cat = -1, items = [], shown = 0;
+    function more() {
+      const frag = document.createDocumentFragment();
+      for (const [n] of items.slice(shown, shown + 96)) {
+        const b = document.createElement("button");
+        b.type = "button"; b.className = "pic"; b.dataset.n = n; b.title = n.replace(/-/g, " ");
+        const im = document.createElement("img"); im.alt = b.title; im.loading = "lazy"; im.draggable = false; im.src = RC.picUrl(n);
+        b.appendChild(im);
+        frag.appendChild(b);
+      }
+      shown += 96;
+      grid.appendChild(frag);
+    }
+    function build() {
+      const words = search.value.toLowerCase().trim().split(/[\s-]+/).filter(Boolean);
+      items = PICS.list.filter(([n, c]) => (words.length || cat < 0 || c === cat) && words.every((w) => n.includes(w) || PICS.cats[c].startsWith(w)));
+      if (words.length) items.sort((a, b) => (b[0].startsWith(words[0]) - a[0].startsWith(words[0])) || a[0].length - b[0].length);
+      grid.textContent = ""; shown = 0; grid.scrollTop = 0;
+      if (!items.length) { const e = document.createElement("div"); e.className = "pic-empty"; e.textContent = "nothing matches that"; grid.appendChild(e); }
+      else more();
+      for (const t of tabs.children) t.classList.toggle("active", Number(t.dataset.c) === cat && !words.length);
+    }
+    ["all", ...PICS.cats].forEach((name, i) => {
+      const t = document.createElement("button");
+      t.type = "button"; t.className = "pic-tab"; t.dataset.c = i - 1; t.textContent = name;
+      t.addEventListener("click", () => { cat = i - 1; search.value = ""; build(); });
+      tabs.appendChild(t);
+    });
+    search.addEventListener("input", build);
+    search.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); const f = grid.querySelector(".pic"); if (f) f.click(); } });
+    grid.addEventListener("scroll", () => { if (shown < items.length && grid.scrollTop + grid.clientHeight > grid.scrollHeight - 200) more(); });
+    grid.addEventListener("click", (e) => { const b = e.target.closest(".pic"); if (b) onPick(b.dataset.n); });
+    wrap.reset = () => { cat = -1; search.value = ""; build(); };
+    wrap.search = search;
+    return wrap;
+  }
+  // stickers: the same pictures, sent large in chat
+  const stickerPop = document.createElement("div");
+  stickerPop.className = "sticker-pop"; stickerPop.hidden = true;
+  document.body.appendChild(stickerPop);
+  let stickerPanel = null;
+  function closeStickers() { stickerPop.hidden = true; }
+  function sendSticker(name) {
+    closeStickers();
+    if (!me) return openTuneIn();
+    const v = `[sticker:${name}]`;
+    const rid = replyTo ? replyTo.id : undefined;
+    if (isPrivate) { if (e2ee) sealText(v).then((enc) => send({ t: "chat", enc, replyTo: rid })); }
+    else send({ t: "chat", text: v, replyTo: rid });
+    cancelReply();
+  }
+  $("sticker-btn").addEventListener("click", (e) => {
+    e.stopPropagation();
+    if (!stickerPop.hidden) return closeStickers();
+    if (!stickerPanel) { stickerPanel = picPanel(sendSticker); stickerPop.appendChild(stickerPanel); }
+    stickerPanel.reset();
+    closePicker();
+    stickerPop.hidden = false;
+    const r = e.currentTarget.getBoundingClientRect(), w = stickerPop.offsetWidth, h = stickerPop.offsetHeight;
+    stickerPop.style.left = Math.max(8, Math.min(r.left, innerWidth - w - 8)) + "px";
+    stickerPop.style.top = Math.max(8, r.top - h - 8) + "px";
+    if (matchMedia("(hover: hover)").matches) stickerPanel.search.focus();
+  });
+  stickerPop.addEventListener("click", (e) => e.stopPropagation());
+  document.addEventListener("click", closeStickers);
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeStickers(); });
+
+  // ---------- pictures lean away from the pointer ----------
+  let tiltEl = null;
+  function untilt() { if (!tiltEl) return; tiltEl.classList.remove("tilting"); tiltEl.style.removeProperty("--rx"); tiltEl.style.removeProperty("--ry"); tiltEl.style.removeProperty("--tx"); tiltEl.style.removeProperty("--ty"); tiltEl = null; }
+  if (matchMedia("(hover: hover)").matches && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    document.addEventListener("pointermove", (e) => {
+      const p = e.target.closest && e.target.closest(".person .pfp");
+      if (p !== tiltEl) untilt();
+      if (!p) return;
+      tiltEl = p;
+      const r = p.getBoundingClientRect();
+      const dx = Math.max(-1, Math.min(1, (e.clientX - (r.left + r.width / 2)) / (r.width / 2)));
+      const dy = Math.max(-1, Math.min(1, (e.clientY - (r.top + r.height / 2)) / (r.height / 2)));
+      p.classList.add("tilting");
+      // the side under the pointer sinks back and the picture slides a touch the other way
+      p.style.setProperty("--ry", (dx * 20).toFixed(1) + "deg");
+      p.style.setProperty("--rx", (-dy * 20).toFixed(1) + "deg");
+      p.style.setProperty("--tx", (-dx * 3).toFixed(1) + "px");
+      p.style.setProperty("--ty", (-dy * 3).toFixed(1) + "px");
+    }, { passive: true });
+    document.addEventListener("pointerleave", untilt);
+  }
+
   // ---------- pinned message ----------
   // One line by default; tap to open the whole thing, tap again to fold it.
   let pinOpen = false;
@@ -1052,6 +1166,7 @@
     txt.appendChild(b);
     const span = document.createElement("span");
     if (pin.enc && !pin.text) span.textContent = e2ee ? "…" : "encrypted message";
+    else if (stickerOf(pin.text)) { const im = stickerImg(stickerOf(pin.text)); im.classList.add("small"); span.appendChild(im); }
     else renderRich(span, withEmoji(pin.text || ""));
     txt.appendChild(span);
     $("pin-x").hidden = !(amHost || amMod);
@@ -1395,7 +1510,7 @@
     bar.appendChild(x);
     bar.hidden = false;
     $("chat-input").hidden = true;
-    $("emoji-btn").hidden = true;
+    $("emoji-btn").hidden = true; $("sticker-btn").hidden = true;
     $("chat-form").classList.add("cmd");
     const first = [...bar.querySelectorAll("input")].find((el) => !el.value) || bar.querySelector("input");
     first.focus();
@@ -1404,7 +1519,7 @@
     cmdOn = null;
     $("cmd-bar").hidden = true;
     $("chat-input").hidden = false;
-    $("emoji-btn").hidden = false;
+    $("emoji-btn").hidden = false; $("sticker-btn").hidden = false;
     $("chat-form").classList.remove("cmd");
     if (focus) $("chat-input").focus();
   }
@@ -1629,6 +1744,7 @@
     const q = document.createElement("div"); q.className = "rm-quote";
     const txt = live && !live.deleted ? live.text || r.text : r.text;
     if (live && live.deleted) q.textContent = "message deleted";
+    else if (stickerOf(txt)) q.appendChild(stickerImg(stickerOf(txt)));
     else if (txt) RC.emojify(q, txt);
     else q.textContent = "encrypted message";
     q.addEventListener("click", () => jumpTo(r.msgId));
@@ -1707,15 +1823,33 @@
   });
 
   // ---------- profile: the display name lives in this browser ----------
+  let profPic = "", profPanel = null;
+  function paintProfPic() {
+    const box = $("profile-pic");
+    box.textContent = "";
+    box.appendChild(avatar($("profile-name").value || localStorage.getItem("rc_name") || "?", "prof-pfp", profPic));
+    $("profile-nopic").hidden = !profPic;
+  }
+  $("profile-nopic").addEventListener("click", () => { profPic = ""; paintProfPic(); });
+  $("profile-name").addEventListener("input", paintProfPic);
   function openProfile() {
+    profPic = localStorage.getItem("rc_pic") || "";
+    if (!profPanel) { profPanel = picPanel((n) => { profPic = n; paintProfPic(); }); $("profile-pics").appendChild(profPanel); }
+    profPanel.reset();
     $("profile-error").hidden = true;
     $("profile-name").value = localStorage.getItem("rc_name") || "";
+    paintProfPic();
     $("profile-dialog").showModal();
   }
   $("profile-form").addEventListener("submit", (e) => {
     if (e.submitter && e.submitter.value === "cancel") return;
     e.preventDefault();
     const name = $("profile-name").value.trim();
+    if (profPic !== (localStorage.getItem("rc_pic") || "")) {
+      if (profPic) localStorage.setItem("rc_pic", profPic); else localStorage.removeItem("rc_pic");
+      send({ t: "setPic", pic: profPic });
+    }
+    if (name && name === localStorage.getItem("rc_name")) return $("profile-dialog").close();
     if (name) send({ t: "rename", name });
   });
 
@@ -1772,12 +1906,12 @@
     $("mini-name").textContent = nowTitle ? `\u201c${nowTitle}\u201d` : "";
     const stage = users.filter((u) => u.stage).sort((a, b) => (b.host - a.host) || (a.since - b.since));
     const cast = $("mini-cast");
-    const want = stage.map((u) => u.id + ":" + u.name).join("|");
+    const want = stage.map((u) => u.id + ":" + u.name + ":" + (u.pic || "")).join("|");
     if (cast.dataset.k !== want) {
       cast.dataset.k = want;
       cast.textContent = "";
       for (const u of stage) {
-        const a = avatar(u.name, "mini-pfp");
+        const a = avatar(u.name, "mini-pfp", u.pic);
         a.dataset.uid = u.id;
         a.title = u.name;
         cast.appendChild(a);
