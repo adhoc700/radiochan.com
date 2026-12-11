@@ -9,6 +9,9 @@
   const STAGE_MAX = 6;
 
   const params = new URLSearchParams(location.search);
+  const ROOM = (location.pathname.match(/^\/room\/([a-z0-9-]{1,32})/) || [])[1] || "main";
+  if ($("room-name")) $("room-name").textContent = ROOM;
+  document.title = `radiochan · ${ROOM}`;
   let SERVER = (window.RADIOCHAN && window.RADIOCHAN.server) || "";
   // Local testing only: ?server=ws://localhost:8787
   const override = params.get("server");
@@ -76,7 +79,7 @@
   // ---------- websocket ----------
   function connect() {
     leaving = false;
-    ws = new WebSocket(SERVER.replace(/\/$/, "") + "/ws?room=main");
+    ws = new WebSocket(SERVER.replace(/\/$/, "") + "/ws?room=" + encodeURIComponent(ROOM));
     ws.onopen = () => {
       reconnectDelay = 1000;
       send({
@@ -97,7 +100,7 @@
       teardownMedia();
       if (leaving || ev.code === 4001 || ev.code === 4003) return;
       if (!me) {
-        showJoinError("Couldn't reach the room. Try again in a moment.");
+        showJoinError(ev.code === 1006 ? "Couldn't reach the room. It may not exist, or try again in a moment." : "Couldn't reach the room. Try again in a moment.");
         return;
       }
       sysMsg("Connection lost, reconnecting…");
@@ -500,7 +503,14 @@
       await pubPC.setLocalDescription(await pubPC.createOffer());
       const res = await rtc("push", { sdp: { type: "offer", sdp: pubPC.localDescription.sdp }, mid: tr.mid });
       if (!pubPC) return;
-      await pubPC.setRemoteDescription(res.sdp);
+      await pubPC.setRemoteDescription({ type: "answer", sdp: tuneOpus(res.sdp.sdp) });
+      // Speech-quality bitrate keeps voice traffic (and cost) low.
+      try {
+        const sp = tr.sender.getParameters();
+        sp.encodings = sp.encodings && sp.encodings.length ? sp.encodings : [{}];
+        sp.encodings[0].maxBitrate = 32000;
+        await tr.sender.setParameters(sp);
+      } catch (e) { console.warn("bitrate cap failed", e); }
     } catch (err) {
       console.warn("publish failed", err);
       const denied = err && (err.name === "NotAllowedError" || err.name === "NotFoundError");
@@ -508,6 +518,19 @@
       stopPublishing();
       if (denied) send({ t: "leaveStage" });
     }
+  }
+
+  // Ask the browser's Opus encoder to send almost nothing during silence (DTX)
+  // and to target a speech bitrate.
+  function tuneOpus(sdp) {
+    const m = sdp.match(/a=rtpmap:(\d+) opus\/48000/i);
+    if (!m) return sdp;
+    const pt = m[1];
+    return sdp.replace(new RegExp(`a=fmtp:${pt} ([^\r\n]*)`), (line, params) => {
+      let p = params.replace(/;?\s*(usedtx|maxaveragebitrate)=[^;]*/g, "");
+      p += ";usedtx=1;maxaveragebitrate=28000";
+      return `a=fmtp:${pt} ${p.replace(/^;/, "")}`;
+    });
   }
 
   function stopPublishing() {

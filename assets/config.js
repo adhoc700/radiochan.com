@@ -1,4 +1,4 @@
 // Address of the radiochan room server (a Cloudflare Worker).
 window.RADIOCHAN = {
-  server: "",
+  server: "wss://radiochan-server.radiochan.workers.dev",
 };
