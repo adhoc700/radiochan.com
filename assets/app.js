@@ -371,7 +371,7 @@
     const mine = myUser();
     const onStage = !!(mine && mine.stage);
     $("hand-btn").hidden = !me || onStage || amHost;
-    $("hand-btn").querySelector("span:last-child").textContent = mine && mine.hand ? "Lower hand" : "Raise hand";
+    $("hand-btn").querySelector(".dock-label").textContent = mine && mine.hand ? "lower hand" : "raise hand";
     $("hand-btn").classList.toggle("raised", !!(mine && mine.hand));
     $("stage-btn").hidden = !me || onStage || !amHost || stage.length >= STAGE_MAX;
     $("mute-btn").hidden = !onStage;
@@ -379,7 +379,11 @@
     const hm = mine && mine.hostMuted;
     const mb = $("mute-btn");
     mb.textContent = "";
-    mb.append(icon(selfMuted || hm ? "micOff" : "mic"), document.createTextNode(hm ? " Muted by host" : selfMuted ? " Unmute" : " Mute"));
+    const ml = document.createElement("span");
+    ml.className = "dock-label";
+    ml.textContent = hm ? "muted by host" : selfMuted ? "unmute" : "mute";
+    mb.append(icon(selfMuted || hm ? "micOff" : "mic", 22), ml);
+    mb.classList.toggle("live", !selfMuted && !hm);
     mb.disabled = !!hm;
     mb.classList.toggle("on", selfMuted || !!hm);
     $("one-voice-tag").hidden = !oneVoice;
@@ -410,7 +414,7 @@
 
     if (u.id === me) {
       if (u.stage) add("down", "Leave stage", () => send({ t: "leaveStage" }));
-      else if (amHost) add("volume", "Join stage", () => send({ t: "joinStage" }));
+      else if (amHost) add("up", "Join stage", () => send({ t: "joinStage" }));
       else add("hand", u.hand ? "Lower hand" : "Raise hand", () => send({ t: "hand", up: !u.hand }));
     } else {
       const row = document.createElement("div");
@@ -433,13 +437,13 @@
       menu.appendChild(hint);
       const canMod = amHost && !u.owner && (!u.host || amOwner);
       if (canMod) {
-        if (!u.stage) add("up", "Invite to stage", host("invite"));
+        if (!u.stage) add("up", "Bring to stage", host("invite"));
         if (!u.stage && u.hand) add("hand", "Lower their hand", host("lowerHand"));
         if (u.stage && !u.hostMuted) add("micOff", "Mute", host("mute"));
         if (u.stage && u.hostMuted) add("mic", "Unmute", host("unmute"));
-        if (u.stage) add("down", "Move off stage", host("remove"));
+        if (u.stage) add("down", "Take off stage", host("remove"));
         if (amOwner) add("shield", u.host ? "Remove co-host" : "Make co-host", host(u.host ? "uncohost" : "cohost"));
-        add("leave", "Kick from room", host("kick"), true);
+        add("kick", "Kick from channel", host("kick"), true);
         add("ban", "Ban for 7 days", () => { if (confirmInline(`Ban ${u.name} for 7 days?`)) host("ban")(); }, true);
       }
       add("flag", "Report", () => openReport(u), true);

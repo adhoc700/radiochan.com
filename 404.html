@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#0b0a0b">
   <title>radiochan · channel</title>
   <script>if (!/^\/(room|channel)\/[a-z0-9]{3,12}\/?$/.test(location.pathname)) location.replace("/channels/");</script>
-  <link rel="stylesheet" href="/assets/style.css?v=20">
+  <link rel="stylesheet" href="/assets/style.css?v=21">
 </head>
 <body>
   <div id="app" class="app">
@@ -18,7 +18,7 @@
       <div class="top-right">
         <button id="reports-btn" class="btn ghost slim" hidden title="Reports"><i data-icon="alert" data-size="15"></i> <span id="report-count" class="pill">0</span></button>
         <button id="voice-btn" class="btn ghost slim" title="Sound settings" aria-haspopup="dialog"><i data-icon="sliders" data-size="15"></i> <span class="lbl">sound</span></button>
-        <button id="code-btn" class="btn ghost slim" title="Copy channel link"><i data-icon="copy" data-size="15"></i> <span class="copy-label">copy link</span><span class="code-text" id="room-code" hidden></span></button>
+        <button id="code-btn" class="btn ghost slim" title="Copy channel link"><i data-icon="link" data-size="15"></i> <span class="copy-label">copy link</span><span class="code-text" id="room-code" hidden></span></button>
         <button id="leave-room" class="btn ghost slim"><i data-icon="leave" data-size="15"></i> <span class="lbl">leave channel</span></button>
       </div>
     </header>
@@ -38,12 +38,12 @@
           <div id="stage" class="people"></div>
           <div class="controls">
             <button id="tunein-btn" class="btn primary" hidden><i data-icon="volume"></i> tune in</button>
-            <button id="hand-btn" class="btn"><i data-icon="hand"></i> <span>Raise hand</span></button>
-            <button id="stage-btn" class="btn" hidden><i data-icon="volume"></i> join stage</button>
-            <button id="mute-btn" class="btn" hidden><i data-icon="mic"></i> <span>Mute</span></button>
-            <button id="leave-stage-btn" class="btn" hidden><i data-icon="down"></i> leave stage</button>
+            <button id="hand-btn" class="btn dock"><i data-icon="hand" data-size="22"></i><span class="dock-label">raise hand</span></button>
+            <button id="stage-btn" class="btn dock" hidden><i data-icon="up" data-size="22"></i><span class="dock-label">join stage</span></button>
+            <button id="mute-btn" class="btn dock" hidden><i data-icon="mic" data-size="22"></i><span class="dock-label">mute</span></button>
+            <button id="leave-stage-btn" class="btn dock" hidden><i data-icon="down" data-size="22"></i><span class="dock-label">leave stage</span></button>
             <button id="sound-btn" class="btn primary" hidden><i data-icon="volume"></i> tap to turn on sound</button>
-            <button id="chat-toggle" class="btn phone-only" aria-label="Open chat"><i data-icon="chat"></i> <span>chat</span><span id="chat-unread" class="pill" hidden>0</span></button>
+            <button id="chat-toggle" class="btn dock phone-only" aria-label="Open chat"><i data-icon="chat" data-size="22"></i><span class="dock-label">chat</span><span id="chat-unread" class="pill" hidden>0</span></button>
           </div>
           <div id="gap-hint" class="gap-hint" hidden>waiting for a gap. you're turned down while someone else is talking</div>
         </div>
@@ -125,8 +125,8 @@
   <div id="audio-sink" hidden></div>
 
   <script src="/assets/config.js?v=16"></script>
-  <script src="/assets/common.js?v=18"></script>
+  <script src="/assets/common.js?v=21"></script>
   <script src="/assets/voice.js?v=20"></script>
-  <script src="/assets/app.js?v=20"></script>
+  <script src="/assets/app.js?v=21"></script>
 </body>
 </html>
