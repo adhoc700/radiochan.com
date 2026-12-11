@@ -1516,3 +1516,17 @@ body.browsing .toast { bottom: calc(118px + env(safe-area-inset-bottom, 0px)); }
 .theme-picker .pic { aspect-ratio: 16 / 10; }
 .theme-src { position: absolute; right: 0; bottom: .5rem; font-size: .62rem; color: rgba(255,255,255,.45); text-decoration: none; letter-spacing: .03em; }
 .theme-src:hover { color: #fff; }
+
+/* ---------- v53: web pictures are the picker ---------- */
+.theme-picker { margin: .5rem .6rem .5rem; min-width: 0; }
+.theme-picker .pic-panel { min-width: 0; }
+.theme-picker .pic-panel input { width: 100%; box-sizing: border-box; background: var(--bg); }
+.pic-panel { min-width: 0; }
+.pic-panel input { width: 100%; box-sizing: border-box; min-width: 0; }
+.pic-grid { grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: .3rem; }
+#profile-pics .pic-grid { height: 210px; }
+.pic.web { padding: 0; border-radius: 10px; overflow: hidden; background: rgba(255,255,255,.05); }
+.pic.web img { border-radius: 10px; object-fit: cover; }
+.pic.web:hover { transform: scale(1.05); background: rgba(255,255,255,.05); }
+.pic-by { font-size: .62rem; letter-spacing: .04em; color: var(--muted); text-align: right; opacity: .8; }
+.theme-picker .pic-grid { height: 160px; }
