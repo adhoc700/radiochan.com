@@ -229,7 +229,7 @@
       const lbl = document.createElement("span");
       lbl.dataset.since = r.liveSince;
       lbl.textContent = uptime(r.liveSince);
-      up.append(lbl, document.createTextNode(" live"));
+      up.append(lbl);
       meta.appendChild(up);
     }
     if (r.flags && r.flags.length) {
