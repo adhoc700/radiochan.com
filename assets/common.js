@@ -136,7 +136,13 @@
     for (const ch of s) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
     return h % 360;
   }
-  const picUrl = (n) => `/assets/photos/${n}.webp`;
+  // a library photo, or a picture found by search ("ov-<id>"), which is relayed
+  // through the room server so nobody's browser contacts the picture's own site
+  const OV_RE = /^ov-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+  const isOv = (n) => OV_RE.test(n || "");
+  const picUrl = (n, full) => (isOv(n) ? `${HTTP}/img/${n.slice(3)}${full ? "?full=1" : ""}` : `/assets/photos/${n}.webp`);
+  const THEME_IDS = ["curtain", "rome", "nyc"];
+  const themeUrl = (t, small) => (isOv(t) ? picUrl(t, !small) : THEME_IDS.includes(t) ? `/assets/themes/${t}${small ? "-s" : ""}.webp` : "");
   const picOk = (n) => typeof n === "string" && /^[a-z0-9-]{1,60}$/.test(n);
   // "owl-3-z150x40y60" is photo owl-3 zoomed to 150% and centred on 40% / 60%
   const picParts = (p) => { const m = /^(.*?)(?:-z(\d{3})x(\d{1,3})y(\d{1,3}))?$/.exec(p || ""); return { id: m[1], z: m[2] ? Math.max(1, Math.min(3, m[2] / 100)) : 1, x: m[3] ? Math.min(100, +m[3]) : 50, y: m[4] ? Math.min(100, +m[4]) : 50 }; };
@@ -267,7 +273,7 @@
     a.className = "room-card" + (r.listeners > 0 ? " is-live" : "") + (r.isNew ? " is-new" : "");
     a.dataset.code = r.code;
     a.href = `/channel/${encodeURIComponent(r.code)}/`;
-    if (["curtain", "rome", "nyc"].includes(r.theme)) { a.classList.add("has-theme"); a.style.setProperty("--card-img", `url(/assets/themes/${r.theme}-s.webp)`); }
+    if (themeUrl(r.theme, true)) { a.classList.add("has-theme"); a.style.setProperty("--card-img", `url("${themeUrl(r.theme, true)}")`); }
 
     const info = document.createElement("div");
     info.className = "rc-info";
@@ -490,7 +496,7 @@
   // tunes in, and remembered in this browser.
   const tosAccepted = () => localStorage.getItem("rc_tos") === "1";
 
-  window.RC = { tosAccepted, WS, HTTP, uptime, fmBadge, catChip, CATEGORIES, icon, hydrateIcons, picUrl, picOk, picParts, flagEl, countryName, FLAGS, avatar, nameLine, onLobby, renderRooms, createRoom, roll, emojiImg, emojify, EMOJI_RE };
+  window.RC = { tosAccepted, WS, HTTP, uptime, fmBadge, catChip, CATEGORIES, icon, hydrateIcons, picUrl, picOk, picParts, isOv, themeUrl, THEME_IDS, flagEl, countryName, FLAGS, avatar, nameLine, onLobby, renderRooms, createRoom, roll, emojiImg, emojify, EMOJI_RE };
   let keyCtx = null;
   // every other button gets a soft tap; the round stage buttons have their own sounds
   const OWN_SOUND = "#hand-btn, #stage-btn, #leave-stage-btn, #mute-btn, #code-btn, #chat-toggle, #mini-mute";

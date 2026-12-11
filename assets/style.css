@@ -1472,8 +1472,8 @@ body.browsing .toast { bottom: calc(118px + env(safe-area-inset-bottom, 0px)); }
 .msg-acts { position: absolute; top: -.7rem; right: .45rem; margin: 0; padding: 1px 3px; border-radius: 9px; background: #1b1719; border: 1px solid var(--line); box-shadow: 0 4px 14px rgba(0,0,0,.45); pointer-events: none; z-index: 2; }
 .msg:hover .msg-acts, .msg.show-acts .msg-acts, .msg:focus-within .msg-acts { pointer-events: auto; }
 .msg:first-child .msg-acts { top: .1rem; }
-/* system lines sit on the text edge, small and quiet */
-.msg.sys:not(.report-msg):not(.cmds-msg) { padding: .12rem .6rem .12rem calc(.6rem + 34px + .7rem); margin-top: .5rem; font-size: .78rem; line-height: 1.4; }
+/* system lines start where the picture column starts, small and quiet */
+.msg.sys:not(.report-msg):not(.cmds-msg) { padding: .12rem .6rem; margin-top: .5rem; font-size: .78rem; line-height: 1.4; }
 .msg.sys:not(.report-msg):not(.cmds-msg) + .msg.sys:not(.report-msg):not(.cmds-msg) { margin-top: .1rem; }
 .msg.sys.pinged:not(.report-msg):not(.cmds-msg) { padding-top: .3rem; padding-bottom: .3rem; }
 .msg.pinged { padding-top: .4rem; padding-bottom: .4rem; }
@@ -1508,3 +1508,11 @@ body.browsing .toast { bottom: calc(118px + env(safe-area-inset-bottom, 0px)); }
   -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 55%, rgba(0,0,0,.6) 72%, rgba(0,0,0,.2) 86%, transparent 96%);
   mask-image: linear-gradient(to bottom, #000 0%, #000 55%, rgba(0,0,0,.6) 72%, rgba(0,0,0,.2) 86%, transparent 96%);
 }
+
+/* ---------- v52: web picture search, custom theme ---------- */
+.pic-empty.pic-web { padding: .5rem .2rem .1rem; font-size: .68rem; letter-spacing: .04em; }
+.theme-picker { margin: -.2rem 0 .4rem; }
+.theme-picker .pic-grid { height: 200px; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); }
+.theme-picker .pic { aspect-ratio: 16 / 10; }
+.theme-src { position: absolute; right: 0; bottom: .5rem; font-size: .62rem; color: rgba(255,255,255,.45); text-decoration: none; letter-spacing: .03em; }
+.theme-src:hover { color: #fff; }
