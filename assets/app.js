@@ -462,6 +462,7 @@
         if (audioCtx && audioCtx.state === "running") uiSound("tunein");
         setPin(m.pin || null);
         setPoll(m.poll || null); setTimer(m.timer || null);
+        setTimeout(renderDesc, 0);
         curFm = m.fm || curFm;
         setTitle(m.title, m.fm);
         category = m.category || "";
@@ -1742,12 +1743,13 @@
 
   // ---------- channel description: a card at the top of chat that folds to an icon ----------
   const DESC_MAX = 280;
-  let descOpen = null, descEdit = false;
+  let descOpen = null, descEdit = false, descTouched = false;
   function renderDesc() {
     const text = (settings && settings.desc) || "";
     const saved = localStorage.getItem("rc_desc_" + CODE);
     // open by default when there is something to read, folded when there isn't
-    if (descOpen === null) descOpen = saved ? saved === "1" : !!text;
+    // the host starts with it open too, since a new channel has none yet
+    if (!descTouched) descOpen = saved ? saved === "1" : (!!text || amHost);
     const card = $("desc-card"), btn = $("desc-btn");
     btn.classList.toggle("on", descOpen);
     btn.setAttribute("aria-expanded", String(descOpen));
@@ -1787,6 +1789,7 @@
   }
   $("desc-btn").addEventListener("click", () => {
     descOpen = !descOpen;
+    descTouched = true;
     descEdit = false;
     localStorage.setItem("rc_desc_" + CODE, descOpen ? "1" : "0");
     renderDesc();
