@@ -1061,7 +1061,7 @@
   const stickerOf = (text) => { const m = /^\[sticker:([a-z0-9-]{1,60})\]$/.exec(text || ""); return m && PIC_NAMES.has(m[1]) ? m[1] : ""; };
   function stickerImg(name) {
     const im = document.createElement("img");
-    im.className = "sticker"; im.alt = name.replace(/-/g, " "); im.title = im.alt; im.draggable = false; im.loading = "lazy";
+    im.className = "sticker"; im.alt = name.replace(/-\d+$/, "").replace(/-/g, " "); im.title = im.alt; im.draggable = false; im.loading = "lazy";
     im.src = RC.picUrl(name);
     return im;
   }
@@ -1078,7 +1078,7 @@
       const frag = document.createDocumentFragment();
       for (const [n] of items.slice(shown, shown + 96)) {
         const b = document.createElement("button");
-        b.type = "button"; b.className = "pic"; b.dataset.n = n; b.title = n.replace(/-/g, " ");
+        b.type = "button"; b.className = "pic"; b.dataset.n = n; b.title = n.replace(/-\d+$/, "").replace(/-/g, " ");
         const im = document.createElement("img"); im.alt = b.title; im.loading = "lazy"; im.draggable = false; im.src = RC.picUrl(n);
         b.appendChild(im);
         frag.appendChild(b);
@@ -1086,10 +1086,22 @@
       shown += 96;
       grid.appendChild(frag);
     }
+    // "all" deals the photos out one subject at a time so the first screen is a mix
+    let mix = null;
+    function mixed() {
+      if (mix) return mix;
+      const by = new Map();
+      for (const e of PICS.list) { const k = e[0].replace(/-\d+$/, ""); if (!by.has(k)) by.set(k, []); by.get(k).push(e); }
+      mix = [];
+      for (let i = 0, more = true; more; i++) { more = false; for (const l of by.values()) if (l[i]) { mix.push(l[i]); more = true; } }
+      return mix;
+    }
     function build() {
       const words = search.value.toLowerCase().trim().split(/[\s-]+/).filter(Boolean);
-      items = PICS.list.filter(([n, c]) => (words.length || cat < 0 || c === cat) && words.every((w) => n.includes(w) || PICS.cats[c].startsWith(w)));
-      if (words.length) items.sort((a, b) => (b[0].startsWith(words[0]) - a[0].startsWith(words[0])) || a[0].length - b[0].length);
+      items = PICS.list.filter(([n, c, k]) => (words.length || cat < 0 || c === cat) && words.every((w) => k.includes(w) || PICS.cats[c].startsWith(w)));
+      // what the photo is of comes before photos that merely contain it
+      if (words.length) items.sort((a, b) => (b[2].startsWith(words[0]) - a[2].startsWith(words[0])));
+      else if (cat < 0) items = mixed();
       grid.textContent = ""; shown = 0; grid.scrollTop = 0;
       if (!items.length) { const e = document.createElement("div"); e.className = "pic-empty"; e.textContent = "nothing matches that"; grid.appendChild(e); }
       else more();

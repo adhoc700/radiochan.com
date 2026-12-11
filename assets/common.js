@@ -136,7 +136,7 @@
     for (const ch of s) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
     return h % 360;
   }
-  const picUrl = (n) => `/assets/pics/${n}.svg`;
+  const picUrl = (n) => `/assets/photos/${n}.webp`;
   const picOk = (n) => typeof n === "string" && /^[a-z0-9-]{1,60}$/.test(n);
   function avatar(name, cls = "", pic = "") {
     const a = document.createElement("div");
