@@ -153,59 +153,32 @@
   }
 
   // ---------- channel list rendering (home + rooms pages) ----------
+  // One channel in the directory: a full-width row.
+  // [ fm · category / title / meta ]   [ host + speakers ]   [ count · tune in ]
   function roomCard(r) {
     const a = document.createElement("a");
     a.className = "room-card" + (r.listeners > 0 ? " is-live" : "");
     a.href = `/channel/${encodeURIComponent(r.code)}/`;
+
+    const info = document.createElement("div");
+    info.className = "rc-info";
     const top = document.createElement("div");
     top.className = "room-top";
+    if (r.listeners > 0) { const d = document.createElement("span"); d.className = "live-dot"; top.appendChild(d); }
     top.appendChild(fmBadge(r.fm));
     if (r.category) top.appendChild(catChip(r.category));
-    if (r.listeners > 0) {
-      const live = document.createElement("span");
-      live.className = "live-tag";
-      live.textContent = "live";
-      top.appendChild(live);
-    }
     const t = document.createElement("div");
     t.className = "room-title";
     t.textContent = r.title;
     t.title = r.title;
-    // Who's talking: the host large with their name, other speakers small.
-    const cast = document.createElement("div");
-    cast.className = "room-cast";
-    const cast_ = r.people || [];
-    const host = cast_.find((p) => p.host);
-    const others = cast_.filter((p) => p !== host && p.stage);
-    if (host) {
-      const h = document.createElement("div");
-      h.className = "cast-host";
-      h.append(avatar(host.name, "cast-pfp big"), nameLine(host));
-      cast.appendChild(h);
-    }
-    if (others.length) {
-      const row = document.createElement("div");
-      row.className = "cast-others";
-      others.slice(0, 6).forEach((p) => { const av = avatar(p.name, "cast-pfp"); av.title = p.name; row.appendChild(av); });
-      cast.appendChild(row);
-    }
-    if (!host && !others.length) {
-      const q = document.createElement("div");
-      q.className = "cast-quiet";
-      q.textContent = r.listeners ? "no one on stage yet" : "quiet right now";
-      cast.appendChild(q);
-    }
     const meta = document.createElement("div");
     meta.className = "room-meta";
-    const people = document.createElement("span");
-    people.append(icon("users", 15), document.createTextNode(` ${r.listeners}`));
-    meta.append(people);
     if (r.liveSince) {
       const up = document.createElement("span");
       const lbl = document.createElement("span");
       lbl.dataset.since = r.liveSince;
       lbl.textContent = uptime(r.liveSince);
-      up.append(icon("clock", 15), lbl);
+      up.append(icon("clock", 14), lbl);
       meta.appendChild(up);
     }
     if (r.flags && r.flags.length) {
@@ -214,17 +187,44 @@
       r.flags.slice(0, 6).forEach((c) => { const f = flagEl(c); if (f) fl.appendChild(f); });
       meta.appendChild(fl);
     }
-    const code = document.createElement("span");
-    code.className = "room-code";
-    code.append(icon("link", 14), document.createTextNode(` ${r.code}`));
-    meta.appendChild(code);
-    const info = document.createElement("div");
-    info.className = "rc-info";
     info.append(top, t, meta);
+
+    // Who's talking: the host with their name, other speakers as a small stack.
+    const cast = document.createElement("div");
+    cast.className = "room-cast";
+    const ppl = r.people || [];
+    const host = ppl.find((p) => p.host);
+    const others = ppl.filter((p) => p !== host && p.stage);
+    if (host) {
+      const h = document.createElement("div");
+      h.className = "cast-host";
+      const who = document.createElement("div");
+      who.className = "cast-who";
+      const role = document.createElement("span");
+      role.className = "cast-role";
+      role.textContent = "host";
+      who.append(nameLine(host), role);
+      h.append(avatar(host.name, "cast-pfp big"), who);
+      cast.appendChild(h);
+    }
+    if (others.length) {
+      const row = document.createElement("div");
+      row.className = "cast-others";
+      others.slice(0, 5).forEach((p) => { const av = avatar(p.name, "cast-pfp"); av.title = p.name; row.appendChild(av); });
+      cast.appendChild(row);
+    }
+
+    const side = document.createElement("div");
+    side.className = "rc-side";
+    const count = document.createElement("span");
+    count.className = "rc-count";
+    count.append(icon("users", 14), document.createTextNode(` ${r.listeners}`));
     const join = document.createElement("span");
     join.className = "btn primary rc-join";
-    join.append(icon("volume", 17), document.createTextNode(" tune in"));
-    a.append(info, cast, join);
+    join.append(icon("volume", 16), document.createTextNode(" tune in"));
+    side.append(count, join);
+
+    a.append(info, cast, side);
     return a;
   }
   // Channel list with category filter tabs.
@@ -236,7 +236,7 @@
       el.textContent = "";
       const list = last.rooms.filter((r) => !filter || r.category === filter);
       if (!list.length) {
-        el.innerHTML = '<p class="muted">No channels here yet.</p>';
+        el.innerHTML = '<div class="rooms-empty">no channels live right now, start one and it shows up here</div>';
         return;
       }
       list.forEach((r) => el.appendChild(roomCard(r)));
@@ -245,7 +245,7 @@
       ["", ...CATEGORIES].forEach((c) => {
         const b = document.createElement("button");
         b.className = "tab" + (c === filter ? " active" : "");
-        b.textContent = c || "All";
+        b.textContent = c || "all";
         b.addEventListener("click", () => {
           filter = c;
           for (const x of filterEl.children) x.classList.toggle("active", x === b);

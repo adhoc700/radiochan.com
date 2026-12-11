@@ -390,7 +390,7 @@ canvas.viz { position: absolute; pointer-events: none; z-index: 0; }
 
 /* lowercase site chrome; people's names, titles and messages keep their own case */
 body { text-transform: lowercase; }
-input, textarea, select, option, .pfp, .nameline, .msg .who, .msg .quote, .msg.sys, #reply-name, #report-name, .room-title, #room-title, #join-name, .msg-text, .msg .text, .chat-log .body, .mention, .report-item, .room-code, .code-text, #join-code { text-transform: none; }
+input, textarea, select, option, .pfp, .nameline, .msg .who, .msg .quote, #reply-name, #report-name, .room-title, #room-title, #join-name, .msg-text, .msg .text, .chat-log .body, .mention, .report-item, .room-code, .code-text, #join-code { text-transform: none; }
 .pfp.hand-up { box-shadow: inset 0 0 0 1px rgba(255,255,255,.1), 0 0 0 3px var(--bg), 0 0 0 5px #fff, 0 0 18px rgba(255,255,255,.25); }
 button, .btn, .tab { text-transform: lowercase; }
 input::placeholder, textarea::placeholder { text-transform: lowercase; }
@@ -442,4 +442,55 @@ input::placeholder, textarea::placeholder { text-transform: lowercase; }
   .stage-wrap .pfp { width: 84px; height: 84px; font-size: 1.8rem; }
   .stage-wrap .pfp.owner { width: 104px; height: 104px; font-size: 2.2rem; }
   .stage-wrap .person, .stage-wrap .person.is-owner { width: 110px; }
+}
+
+/* round 9: quieter page */
+.sec-head, .sec-head.stage-head { border-bottom: 0; padding-bottom: 0; }
+.talk-dot { display: none !important; }
+.head-left { display: flex; align-items: center; gap: .8rem; }
+.btn.start-btn { height: 30px; font-size: .8rem; background: transparent; border-color: rgba(200,29,37,.55); color: #ffb3b5; }
+.btn.start-btn:hover { background: rgba(164,22,26,.18); color: #fff; border-color: var(--blood-hi); }
+.hero p { margin-bottom: .4rem; }
+.room-card {
+  background:
+    linear-gradient(100deg, rgba(164,22,26,.16) 0%, rgba(164,22,26,.05) 38%, transparent 70%),
+    var(--panel);
+}
+.room-card.is-live {
+  background:
+    linear-gradient(100deg, rgba(200,29,37,.26) 0%, rgba(164,22,26,.08) 42%, transparent 75%),
+    var(--panel);
+}
+
+/* channel rows v3: full width, three columns, one rhythm */
+.rooms-grid { display: flex; flex-direction: column; gap: .6rem; }
+.room-card {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 2rem;
+  width: 100%; min-width: 0; max-width: none; margin: 0; min-height: 112px;
+  padding: 1rem 1.25rem 1rem 1.4rem; border-radius: 16px;
+}
+.room-card:hover { transform: none; border-color: rgba(200,29,37,.7); }
+.rc-info { min-width: 0; display: flex; flex-direction: column; gap: .35rem; }
+.room-card .room-top { gap: .5rem; }
+.room-card .room-title { margin: 0; font-size: 1.05rem; -webkit-line-clamp: 1; }
+.room-card .room-meta { margin: 0; gap: .9rem; font-size: .8rem; }
+.room-card .room-meta:empty { display: none; }
+.live-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--blood-hi); box-shadow: 0 0 8px var(--blood-hi); animation: pulse 1.8s infinite; }
+.room-card .room-cast { flex-direction: row; align-items: center; gap: 1.1rem; padding: 0; flex: none; }
+.room-card .cast-host { flex-direction: row; gap: .7rem; align-items: center; }
+.room-card .pfp.cast-pfp.big { width: 56px; height: 56px; font-size: 1.35rem; box-shadow: inset 0 0 0 1px rgba(255,255,255,.1), 0 0 0 2px var(--panel), 0 0 0 3.5px var(--blood), 0 6px 18px rgba(0,0,0,.45); }
+.cast-who { display: flex; flex-direction: column; align-items: flex-start; gap: .1rem; }
+.cast-who .nameline { justify-content: flex-start; font-size: .9rem; font-weight: 600; }
+.cast-role { font-size: .7rem; color: var(--muted); letter-spacing: .04em; }
+.room-card .cast-others { gap: 0; }
+.room-card .cast-others .pfp { width: 34px; height: 34px; font-size: .85rem; border: 2px solid var(--panel); }
+.room-card .cast-others .pfp + .pfp { margin-left: -9px; }
+.rc-side { display: flex; align-items: center; gap: 1rem; }
+.rc-count { display: inline-flex; align-items: center; gap: .3rem; font-size: .82rem; color: var(--muted); font-variant-numeric: tabular-nums; min-width: 2.6rem; }
+.rc-join { height: 36px; padding: 0 1rem; font-size: .85rem; }
+.rooms-empty { border: 1px dashed var(--line); border-radius: 16px; padding: 2rem; text-align: center; color: var(--muted); }
+@media (max-width: 720px) {
+  .room-card { grid-template-columns: minmax(0, 1fr) auto; gap: .9rem 1rem; }
+  .room-card .room-cast { grid-column: 1; grid-row: 2; }
+  .rc-side { grid-column: 2; grid-row: 1 / span 2; flex-direction: column; gap: .5rem; }
 }
