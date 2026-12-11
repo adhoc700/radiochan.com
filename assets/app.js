@@ -240,7 +240,7 @@
     leaving = false;
     let opened = false;
     ws = new WebSocket(RC.WS + "/ws?room=" + encodeURIComponent(CODE));
-    ws.onopen = () => { opened = true; reconnectDelay = 1000; if (wantJoin) sendJoin(); };
+    ws.onopen = () => { opened = true; reconnectDelay = 1000; if (wantJoin) sendJoin(); setTimeout(sendPing, 400); setTimeout(sendPing, 1500); };
     ws.onmessage = (ev) => {
       let m;
       try { m = JSON.parse(ev.data); } catch { return; }
@@ -269,7 +269,29 @@
   }
   connect();
 
-  setInterval(() => { if (ws && ws.readyState === 1) ws.send('{"t":"ping"}'); }, 25000);
+  // Your own delay to the channel server, from a ping every few seconds
+  // (best of the last five, so one hiccup doesn't make it jump).
+  let pingAt = 0;
+  const pings = [];
+  function sendPing() {
+    if (!ws || ws.readyState !== 1) return;
+    pingAt = performance.now();
+    ws.send('{"t":"ping"}');
+  }
+  function onPong() {
+    if (!pingAt) return;
+    pings.push(performance.now() - pingAt);
+    pingAt = 0;
+    if (pings.length > 5) pings.shift();
+    const ms = Math.max(1, Math.round(Math.min(...pings)));
+    const el = $("info-ping");
+    el.hidden = false;
+    $("ping-ms").textContent = ms;
+    const bars = ms < 90 ? 3 : ms < 220 ? 2 : 1;
+    el.dataset.bars = bars;
+    el.title = `your connection to the channel: ${ms} ms`;
+  }
+  setInterval(sendPing, 8000);
 
   function send(obj) {
     if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj));
@@ -318,6 +340,9 @@
 
   function handle(m) {
     switch (m.t) {
+      case "pong":
+        onPong();
+        break;
       case "settings":
         applySettings(m.settings);
         break;
@@ -1950,6 +1975,45 @@
   }
 
   const DPR = Math.min(window.devicePixelRatio || 1, 2);
+
+  // One sound wave for the whole channel: everyone's voices folded into a
+  // single row of bars, tallest in the middle, resting as a line of dots.
+  const WAVE_N = 25;
+  const waveH = new Float32Array(WAVE_N);
+  function drawWave(levels) {
+    const cv = $("room-wave");
+    if (!cv) return;
+    const W = cv.clientWidth, H = cv.clientHeight;
+    if (!W) return;
+    if (cv.width !== W * DPR) { cv.width = W * DPR; cv.height = H * DPR; }
+    const target = new Float32Array(WAVE_N);
+    let loud = 0;
+    for (const [uid, m] of meters) {
+      const L = levels.get(uid) || 0;
+      if (L <= 0.02 || !m.freq) continue;
+      loud = Math.max(loud, L);
+      m.an.getByteFrequencyData(m.freq);
+      const half = (WAVE_N - 1) / 2;
+      for (let i = 0; i < WAVE_N; i++) {
+        const k = Math.abs(i - half) / half; // 0 in the middle, 1 at the edges
+        const v = m.freq[2 + Math.floor(k * 36)] / 255;
+        target[i] = Math.max(target[i], Math.min(1, v * v * (0.55 + 0.75 * L) * (1 - k * 0.35)));
+      }
+    }
+    const ctx = cv.getContext("2d");
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+    const step = W / WAVE_N, bw = Math.max(2, Math.min(3, step * 0.42));
+    for (let i = 0; i < WAVE_N; i++) {
+      waveH[i] += (target[i] - waveH[i]) * (target[i] > waveH[i] ? 0.5 : 0.14);
+      const h = Math.max(bw, waveH[i] * H);
+      const x = i * step + (step - bw) / 2, y = (H - h) / 2;
+      ctx.fillStyle = waveH[i] > 0.03 ? `hsl(${142 - waveH[i] * 8} 70% ${44 + waveH[i] * 20}%)` : "rgba(255,255,255,.16)";
+      ctx.beginPath();
+      if (ctx.roundRect) ctx.roundRect(x, y, bw, h, bw / 2); else ctx.rect(x, y, bw, h);
+      ctx.fill();
+    }
+  }
   function drawViz(cv, pfp, dot, m, t) {
     const L = m ? m.level : 0;
     const fo = focus.get(cv.dataset.uid);
@@ -1973,41 +2037,9 @@
     const c = W / 2;
     const r = size / 2;
 
-    // ripples: two faint rings drifting outward
-    for (let i = 0; i < 2; i++) {
-      const ph = ((t / 1800) + i / 2) % 1;
-      ctx.beginPath();
-      ctx.arc(c, c, r + 4 + ph * pad * 0.7, 0, Math.PI * 2);
-      ctx.strokeStyle = `rgba(255,255,255,${(1 - ph) * (1 - ph) * 0.14 * L})`;
-      ctx.lineWidth = 1;
-      ctx.stroke();
-    }
-
-    // fine sound-wave ticks around the ring (mirrored spectrum), slowly rotating
-    if (m.freq) {
-      m.an.getByteFrequencyData(m.freq);
-      const N = 44;
-      const bins = 40;
-      const rot = t / 14000;
-      ctx.lineCap = "round";
-      ctx.lineWidth = Math.max(1, size / 90);
-      for (let i = 0; i < N; i++) {
-        const k = i < N / 2 ? i : N - 1 - i;
-        const v = m.freq[2 + Math.floor((k / (N / 2)) * bins)] / 255;
-        const len = 1.5 + v * v * pad * 0.42 * L;
-        const a = rot + (i / N) * Math.PI * 2;
-        const r1 = r + 6;
-        ctx.beginPath();
-        ctx.moveTo(c + Math.cos(a) * r1, c + Math.sin(a) * r1);
-        ctx.lineTo(c + Math.cos(a) * (r1 + len), c + Math.sin(a) * (r1 + len));
-        ctx.strokeStyle = `rgba(255,255,255,${0.12 + 0.45 * L * v})`;
-        ctx.stroke();
-      }
-    }
-
-    // glow ring: deep blood red when soft, warming to bright rose when loud
-    const hue = 356 + L * 8;
-    const light = 42 + L * 26;
+    // speaking ring: soft green, brighter the louder the voice
+    const hue = 142 - L * 6;
+    const light = 40 + L * 18;
     ctx.beginPath();
     ctx.arc(c, c, r + 1.5, 0, Math.PI * 2);
     ctx.strokeStyle = `hsl(${hue % 360} 80% ${light}%)`;
@@ -2022,6 +2054,7 @@
     const levels = new Map();
     for (const [uid, m] of meters) levels.set(uid, measure(uid, m));
     stepFocus(t, levels);
+    if (!browsing) drawWave(levels);
     if (browsing) { stepMini(levels); requestAnimationFrame(vizLoop); return; }
     for (const cv of document.querySelectorAll("canvas.viz")) {
       const pfp = cv.nextElementSibling;
