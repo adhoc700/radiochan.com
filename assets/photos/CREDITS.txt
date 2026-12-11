@@ -1849,3 +1849,8 @@ Channel theme pictures (assets/themes), same source and licence, darkened and re
 curtain: "Closed red curtain at the Coolidge Corner Theatre - landscape" by Ben Becker, https://www.flickr.com/photos/brokentrinkets/3074888459
 rome: "Roman Forum and Colosseum" by Robert Lowe, https://www.flickr.com/photos/rmlowe/4424877349
 nyc: "Manhattan at Night" by Sven Lohmeyer, https://www.flickr.com/photos/schwenno/4820370475
+
+Pictures found with the web search (profile pictures, stickers and custom themes) come from Openverse
+(https://openverse.org), a search of openly licensed pictures. radiochan was made using Openverse and is not
+endorsed or certified by Openverse. Each such picture's author, licence and original are shown at
+https://openverse.org/image/<id>, where <id> is the last part of the picture's address on this site.
