@@ -43,6 +43,7 @@
   let micStream = null;
   let selfMuted = false;
   let publishing = false;
+  let pubSender = null;
 
   // listening
   let subPC = null;
@@ -454,12 +455,39 @@
   });
   $("stage-btn").addEventListener("click", () => send({ t: "joinStage" }));
   $("leave-stage-btn").addEventListener("click", () => send({ t: "leaveStage" }));
-  $("mute-btn").addEventListener("click", () => {
+  // Muting fully releases the microphone (the browser's mic indicator turns
+  // off); unmuting asks for it again and swaps it into the same connection.
+  $("mute-btn").addEventListener("click", async () => {
     selfMuted = !selfMuted;
-    if (micStream) micStream.getAudioTracks().forEach((t) => (t.enabled = !selfMuted));
     send({ t: "selfMute", muted: selfMuted });
     render();
+    if (selfMuted) return releaseMic();
+    if (!pubSender) return;
+    try {
+      micStream = await getMic();
+      if (selfMuted || !pubSender) { releaseMic(); return; }
+      await pubSender.replaceTrack(micStream.getAudioTracks()[0]);
+      watchLevel(me, micStream);
+    } catch (err) {
+      toast("Couldn't turn your mic back on: " + err.message);
+      selfMuted = true;
+      send({ t: "selfMute", muted: true });
+      render();
+    }
   });
+
+  function releaseMic() {
+    if (pubSender) pubSender.replaceTrack(null).catch(() => {});
+    if (micStream) micStream.getTracks().forEach((t) => t.stop());
+    micStream = null;
+    meters.delete(me);
+  }
+
+  function getMic() {
+    return navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+    });
+  }
   $("leave-room").addEventListener("click", () => {
     leaving = true;
     if (ws) ws.close(1000, "bye");
@@ -491,15 +519,14 @@
     if (mine && mine.hostMuted) return;
     publishing = true;
     try {
-      micStream = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-      });
+      micStream = await getMic();
       if (!publishing) { micStream.getTracks().forEach((t) => t.stop()); micStream = null; return; }
       const track = micStream.getAudioTracks()[0];
-      track.enabled = !selfMuted;
       watchLevel(me, micStream);
       pubPC = new RTCPeerConnection({ iceServers: ICE, bundlePolicy: "max-bundle" });
       const tr = pubPC.addTransceiver(track, { direction: "sendonly" });
+      pubSender = tr.sender;
+      if (selfMuted) releaseMic();
       await pubPC.setLocalDescription(await pubPC.createOffer());
       const res = await rtc("push", { sdp: { type: "offer", sdp: pubPC.localDescription.sdp }, mid: tr.mid });
       if (!pubPC) return;
@@ -539,6 +566,7 @@
     micStream = null;
     if (pubPC) pubPC.close();
     pubPC = null;
+    pubSender = null;
     meters.delete(me);
   }
 
