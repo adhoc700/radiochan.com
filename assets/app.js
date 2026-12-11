@@ -123,14 +123,18 @@
       pending.clear();
       teardownMedia();
       if (leaving || ev.code === 4001 || ev.code === 4003) return;
-      if (!opened && !me) {
-        $("join-name").textContent = "Channel not found";
+      if (ev.code === 4004 || (!opened && !me)) {
+        me = null;
+        document.body.classList.remove("tuned");
+        openTuneIn();
+        $("join-name").textContent = "channel closed";
+        $("join-name").classList.remove("quoted");
         $("join-fm").hidden = true;
-        showJoinError("This channel doesn't exist or has closed. Check the link, or start a new one from the channels page.");
+        showJoinError("this channel doesn't exist anymore. channels close once everyone leaves, so start a new one from the channels page");
         $("join-btn").disabled = true;
         return;
       }
-      if (me) sysMsg("Connection lost, reconnecting…");
+      if (me) sysMsg("connection lost, reconnecting…");
       setTimeout(connect, reconnectDelay);
       reconnectDelay = Math.min(reconnectDelay * 2, 15000);
     };
@@ -157,6 +161,7 @@
   function setTitle(t, fm) {
     if (!t) return;
     $("join-name").textContent = t;
+    $("join-name").classList.add("quoted");
     $("room-title").textContent = t;
     $("room-title").title = t;
     const f = fm ? `${fm} FM` : "";
@@ -192,7 +197,7 @@
         $("reports-btn").hidden = !amHost;
         chat.length = 0;
         for (const c of m.chat || []) chat.push(c);
-        sysMsg(amOwner ? "You're the host of this channel. Share the link code to invite people." : "You're in. Raise your hand to ask for a spot on stage.");
+        sysMsg(amOwner ? "you're the host of this channel, share the link to invite people" : "you're in, raise your hand to ask for a spot on stage");
         setState(m);
         startListening();
         break;
@@ -276,12 +281,6 @@
     d.className = "person" + (u.id === me ? " me" : "") + (u.owner ? " is-owner" : "");
     const p = avatar(u.name, u.owner ? "owner" : "");
     p.dataset.uid = u.id;
-    if (u.host) {
-      const c = icon("crown", 20);
-      c.classList.add("crown");
-      c.title = u.owner ? "Room host" : "Co-host";
-      p.appendChild(c);
-    }
     if (u.stage && (u.muted || u.hostMuted || !u.track)) {
       const b = document.createElement("span");
       b.className = "badge muted";
@@ -319,7 +318,7 @@
     if (!stage.length) {
       const e = document.createElement("div");
       e.className = "empty-stage";
-      e.textContent = "No one on stage";
+      e.textContent = "no one on stage";
       st.appendChild(e);
     } else stage.forEach((u) => st.appendChild(person(u)));
 
@@ -328,7 +327,7 @@
     if (!audience.length) {
       const e = document.createElement("div");
       e.className = "muted";
-      e.textContent = "Everyone here is on stage.";
+      e.textContent = "everyone here is on stage";
       au.appendChild(e);
     } else audience.forEach((u) => au.appendChild(person(u)));
     paintSpeaking();
@@ -414,7 +413,7 @@
         if (u.stage && !u.hostMuted) add("micOff", "Mute", host("mute"));
         if (u.stage && u.hostMuted) add("mic", "Unmute", host("unmute"));
         if (u.stage) add("down", "Move off stage", host("remove"));
-        if (amOwner) add("crown", u.host ? "Remove co-host" : "Make co-host", host(u.host ? "uncohost" : "cohost"));
+        if (amOwner) add("shield", u.host ? "Remove co-host" : "Make co-host", host(u.host ? "uncohost" : "cohost"));
         add("leave", "Kick from room", host("kick"), true);
         add("ban", "Ban for 7 days", () => { if (confirmInline(`Ban ${u.name} for 7 days?`)) host("ban")(); }, true);
       }
@@ -538,7 +537,7 @@
     if (c.sys) {
       const d = document.createElement("div");
       d.className = "msg sys" + (pinged ? " pinged" : "");
-      d.textContent = c.text;
+      renderMentions(d, c.text);
       return d;
     }
     const row = document.createElement("div");
@@ -557,7 +556,6 @@
     who.textContent = c.name;
     who.addEventListener("click", (e) => openUserFromChat(c, e));
     head.appendChild(who);
-    if (c.host) head.appendChild(icon("crown", 13));
     const time = document.createElement("span");
     time.className = "time";
     time.textContent = new Date(c.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
@@ -1018,43 +1016,40 @@
     const ctx = cv.getContext("2d");
     ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
     ctx.clearRect(0, 0, W, W);
-    pfp.style.transform = `scale(${1 + L * 0.12})`;
-    dot.style.opacity = L > 0.06 ? Math.min(1, 0.4 + L) : 0;
-    dot.style.transform = `scale(${0.8 + L * 0.6})`;
-    dot.style.background = `hsl(${145 - L * 25} 75% ${50 + L * 12}%)`;
-    dot.style.boxShadow = `0 0 ${6 + L * 14}px hsl(${145 - L * 25} 85% 55% / ${0.5 + L * 0.4})`;
+    // The avatar, its ring and the waves all live in one wrapper and scale together.
+    pfp.parentElement.style.transform = `scale(${1 + L * 0.07})`;
     if (L <= 0) return;
     const c = W / 2;
     const r = size / 2;
 
-    // ripples: thin white rings drifting outward
-    for (let i = 0; i < 3; i++) {
-      const ph = ((t / 1400) + i / 3) % 1;
+    // ripples: two faint rings drifting outward
+    for (let i = 0; i < 2; i++) {
+      const ph = ((t / 1800) + i / 2) % 1;
       ctx.beginPath();
-      ctx.arc(c, c, r + 6 + ph * pad * 0.85, 0, Math.PI * 2);
-      ctx.strokeStyle = `rgba(255,255,255,${(1 - ph) * 0.22 * L})`;
-      ctx.lineWidth = 1.2;
+      ctx.arc(c, c, r + 4 + ph * pad * 0.7, 0, Math.PI * 2);
+      ctx.strokeStyle = `rgba(255,255,255,${(1 - ph) * (1 - ph) * 0.14 * L})`;
+      ctx.lineWidth = 1;
       ctx.stroke();
     }
 
-    // sound-wave bars around the avatar (mirrored spectrum), slowly rotating
+    // fine sound-wave ticks around the ring (mirrored spectrum), slowly rotating
     if (m.freq) {
       m.an.getByteFrequencyData(m.freq);
-      const N = 64;
-      const bins = 48;
-      const rot = t / 9000;
+      const N = 44;
+      const bins = 40;
+      const rot = t / 14000;
       ctx.lineCap = "round";
+      ctx.lineWidth = Math.max(1, size / 90);
       for (let i = 0; i < N; i++) {
         const k = i < N / 2 ? i : N - 1 - i;
         const v = m.freq[2 + Math.floor((k / (N / 2)) * bins)] / 255;
-        const len = 2 + v * v * pad * 0.75 * (0.35 + L * 0.65);
+        const len = 1.5 + v * v * pad * 0.42 * L;
         const a = rot + (i / N) * Math.PI * 2;
-        const r1 = r + 7;
+        const r1 = r + 6;
         ctx.beginPath();
         ctx.moveTo(c + Math.cos(a) * r1, c + Math.sin(a) * r1);
         ctx.lineTo(c + Math.cos(a) * (r1 + len), c + Math.sin(a) * (r1 + len));
-        ctx.strokeStyle = `rgba(255,255,255,${0.25 + 0.55 * L * v + 0.1})`;
-        ctx.lineWidth = Math.max(1.4, size / 52);
+        ctx.strokeStyle = `rgba(255,255,255,${0.12 + 0.45 * L * v})`;
         ctx.stroke();
       }
     }
@@ -1063,11 +1058,11 @@
     const hue = 356 + L * 8;
     const light = 42 + L * 26;
     ctx.beginPath();
-    ctx.arc(c, c, r + 3, 0, Math.PI * 2);
+    ctx.arc(c, c, r + 1.5, 0, Math.PI * 2);
     ctx.strokeStyle = `hsl(${hue % 360} 80% ${light}%)`;
-    ctx.lineWidth = 2.5 + L * 2.5;
+    ctx.lineWidth = 2 + L * 1.5;
     ctx.shadowColor = `hsl(${hue % 360} 90% ${light}% / ${0.6 + L * 0.3})`;
-    ctx.shadowBlur = 10 + L * 26;
+    ctx.shadowBlur = 6 + L * 18;
     ctx.stroke();
     ctx.shadowBlur = 0;
   }
