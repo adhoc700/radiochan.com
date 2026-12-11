@@ -12,7 +12,9 @@
   const AUDIO_KBPS = 64;
 
   const CODE = ((location.pathname.match(/^\/(?:room|channel)\/([a-z0-9]{3,12})/) || [])[1] || "main").toLowerCase();
-  const LINK = `${location.origin}/channel/${CODE}/`;
+  // Private channels: the key is the #k=... part of the invite link.
+  const KEY_B64 = (location.hash.match(/[#&]k=([A-Za-z0-9_-]{43})/) || [])[1] || "";
+  const LINK = `${location.origin}/channel/${CODE}/${KEY_B64 ? "#k=" + KEY_B64 : ""}`;
   $("join-code").textContent = `radiochan.com/channel/${CODE}`;
   $("room-code").textContent = CODE;
 
@@ -64,6 +66,73 @@
   let subChain = Promise.resolve();
   let audioCtx = null;
   const meters = new Map();
+
+  // ---------- end-to-end encryption (private channels) ----------
+  let isPrivate = false;
+  let e2ee = null; // { worker, chatKey }
+  const b64u = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  const unb64u = (str) => Uint8Array.from(atob(str.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+  const canE2ee = () => !!(window.RTCRtpScriptTransform || (window.RTCRtpSender && RTCRtpSender.prototype.createEncodedStreams));
+  async function setupE2ee() {
+    if (e2ee || !KEY_B64) return;
+    const master = await crypto.subtle.importKey("raw", unb64u(KEY_B64), "HKDF", false, ["deriveBits", "deriveKey"]);
+    const info = (t) => ({ name: "HKDF", hash: "SHA-256", salt: new TextEncoder().encode("radiochan " + CODE), info: new TextEncoder().encode(t) });
+    const audio = await crypto.subtle.deriveBits(info("audio"), master, 256);
+    const chatKey = await crypto.subtle.deriveKey(info("chat"), master, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+    const worker = new Worker("/assets/e2ee-worker.js?v=1");
+    worker.postMessage({ t: "key", raw: audio });
+    e2ee = { worker, chatKey };
+  }
+  function pcConfig() {
+    const cfg = { iceServers: ICE, bundlePolicy: "max-bundle" };
+    if (isPrivate && !window.RTCRtpScriptTransform) cfg.encodedInsertableStreams = true;
+    return cfg;
+  }
+  // Attach the cipher to a sender ("enc") or receiver ("dec").
+  function protect(rtp, op) {
+    if (!isPrivate) return;
+    if (!e2ee) throw new Error("encryption isn't ready");
+    if (window.RTCRtpScriptTransform) rtp.transform = new RTCRtpScriptTransform(e2ee.worker, { op });
+    else {
+      const { readable, writable } = rtp.createEncodedStreams();
+      e2ee.worker.postMessage({ t: "stream", op, readable, writable }, [readable, writable]);
+    }
+  }
+  async function sealText(text) {
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, e2ee.chatKey, new TextEncoder().encode(text)));
+    const out = new Uint8Array(12 + ct.length);
+    out.set(iv); out.set(ct, 12);
+    return b64u(out);
+  }
+  // Decrypt a chat entry in place, then fill in what the server couldn't see.
+  async function openChat(c, fresh) {
+    if (!c.enc || c.opened) return;
+    c.opened = true;
+    try {
+      const d = unb64u(c.enc);
+      c.text = new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: d.slice(0, 12) }, e2ee.chatKey, d.slice(12)));
+    } catch { c.text = "(couldn't decrypt this message)"; }
+    const mine = myUser();
+    if (mine && c.from !== me && c.text.toLowerCase().includes("@" + mine.name.toLowerCase())) {
+      c.mentions = [...(c.mentions || []), me];
+      if (fresh) playPing();
+    }
+    for (const o of chat) if (o.replyTo === c.id) o.replySnippet = c.text.slice(0, 80);
+    if (c.replyTo && !c.replySnippet) { const par = chat.find((o) => o.id === c.replyTo); if (par && par.text) c.replySnippet = par.text.slice(0, 80); }
+    queueChatRender();
+  }
+  function onPrivate(m) {
+    isPrivate = !!m.private;
+    $("private-tag").hidden = !isPrivate;
+    if (!isPrivate) return true;
+    let why = "";
+    if (!KEY_B64) why = "this channel is private. open it with the full invite link from someone inside";
+    else if (!canE2ee()) why = "this browser can't do end-to-end encryption, so it can't join a private channel";
+    if (why) { showJoinError(why); $("join-btn").disabled = true; return false; }
+    setupE2ee().then(() => { for (const c of chat) openChat(c, false); });
+    return true;
+  }
 
   // ---------- join form ----------
   $("name").value = localStorage.getItem("rc_name") || "";
@@ -182,11 +251,13 @@
         setTitle(m.title, m.fm);
         category = m.category || "";
         oneVoice = !!m.oneVoice;
+        onPrivate(m);
         if (m.country !== undefined && m.country !== detected) { detected = m.country; previewFlag(); }
         if (!me) {
           // Not tuned in yet: show the channel, but play nothing.
           chat.length = 0;
           for (const c of m.chat || []) chat.push(c);
+          if (e2ee) for (const c of chat) openChat(c, false);
           queueChatRender();
           setState(m);
         }
@@ -205,6 +276,7 @@
         $("reports-btn").hidden = !amHost || !reports.length;
         chat.length = 0;
         for (const c of m.chat || []) chat.push(c);
+        if (e2ee) for (const c of chat) openChat(c, false);
         setState(m);
         startListening();
         break;
@@ -217,6 +289,7 @@
         break;
       case "chat":
         chatMsg(m.msg);
+        if (m.msg.enc && e2ee) openChat(m.msg, true);
         if ((m.msg.mentions || []).includes(me)) playPing();
         break;
       case "rtc": {
@@ -737,7 +810,9 @@
     const v = $("chat-input").value.trim();
     if (!me) return openTuneIn();
     if (!v) return;
-    send({ t: "chat", text: v, replyTo: replyTo ? replyTo.id : undefined });
+    const rid = replyTo ? replyTo.id : undefined;
+    if (isPrivate) { if (e2ee) sealText(v).then((enc) => send({ t: "chat", enc, replyTo: rid })); }
+    else send({ t: "chat", text: v, replyTo: rid });
     $("chat-input").value = "";
     cancelReply();
   });
@@ -869,12 +944,14 @@
       const track = micCap.stream.getAudioTracks()[0];
       try { track.contentHint = "speech"; } catch {}
       watchLevel(me, micCap.stream);
-      pubPC = new RTCPeerConnection({ iceServers: ICE, bundlePolicy: "max-bundle" });
+      if (isPrivate) await setupE2ee();
+      pubPC = new RTCPeerConnection(pcConfig());
       const tr = pubPC.addTransceiver(track, {
         direction: "sendonly",
         sendEncodings: [{ maxBitrate: AUDIO_KBPS * 1000, priority: "high", networkPriority: "high" }],
       });
       pubSender = tr.sender;
+      protect(tr.sender, "enc");
       if (selfMuted) releaseMic();
       await pubPC.setLocalDescription(await pubPC.createOffer());
       const res = await rtc("push", { sdp: { type: "offer", sdp: pubPC.localDescription.sdp }, mid: tr.mid });
@@ -917,8 +994,9 @@
 
   function ensureSub() {
     if (subReady) return subReady;
-    subPC = new RTCPeerConnection({ iceServers: ICE, bundlePolicy: "max-bundle" });
+    subPC = new RTCPeerConnection(pcConfig());
     subPC.ontrack = (ev) => {
+      try { protect(ev.receiver, "dec"); } catch (e) { console.warn("decrypt setup failed", e); return; }
       const name = midToTrack.get(ev.transceiver.mid);
       const p = name && pulled.get(name);
       if (!p) return;

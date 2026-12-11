@@ -262,11 +262,11 @@
     onLobby((m) => { last = m; draw(); });
   }
 
-  async function createRoom(title, category) {
+  async function createRoom(title, category, priv) {
     const res = await fetch(HTTP + "/rooms", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ title, category }),
+      body: JSON.stringify({ title, category, private: !!priv }),
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error || "Couldn't create the room.");
