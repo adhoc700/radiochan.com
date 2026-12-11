@@ -1,0 +1,219 @@
+// Shared bits for every radiochan page: icons, avatars, flags, the live
+// "online now" counter and the room list (both pushed from the lobby socket).
+(() => {
+  "use strict";
+
+  const cfg = window.RADIOCHAN || {};
+  const params = new URLSearchParams(location.search);
+  let WS = cfg.server || "";
+  const override = params.get("server");
+  if (override && /^ws:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(override)) WS = override;
+  WS = WS.replace(/\/$/, "");
+  const HTTP = WS.replace(/^ws/, "http");
+
+  // ---------- icons: 24x24 line icons, drawn with currentColor ----------
+  const P = {
+    mic: '<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M19 10v1a7 7 0 0 1-14 0v-1"/><path d="M12 18v4"/>',
+    micOff: '<path d="M2 2l20 20"/><path d="M15 9.34V5a3 3 0 0 0-5.68-1.33"/><path d="M9 9v2a3 3 0 0 0 5.12 2.12"/><path d="M19 10v1a7 7 0 0 1-1.1 3.76"/><path d="M5 10v1a7 7 0 0 0 11.5 5.36"/><path d="M12 18v4"/>',
+    hand: '<path d="M18 11V6a2 2 0 0 0-4 0"/><path d="M14 10V4a2 2 0 0 0-4 0v2"/><path d="M10 10.5V6a2 2 0 0 0-4 0v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-6-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/>',
+    crown: '<path d="M2 7l4.5 10h11L22 7l-5.5 4L12 4l-4.5 7z"/><path d="M6 20h12"/>',
+    flag: '<path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><path d="M4 22v-7"/>',
+    link: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
+    copy: '<rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
+    leave: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/>',
+    plus: '<path d="M12 5v14"/><path d="M5 12h14"/>',
+    users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
+    send: '<path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4z"/>',
+    up: '<path d="M12 19V5"/><path d="M5 12l7-7 7 7"/>',
+    down: '<path d="M12 5v14"/><path d="M19 12l-7 7-7-7"/>',
+    shield: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>',
+    alert: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M12 8v4"/><path d="M12 16h.01"/>',
+    x: '<path d="M18 6L6 18"/><path d="M6 6l12 12"/>',
+    ban: '<circle cx="12" cy="12" r="10"/><path d="M4.93 4.93l14.14 14.14"/>',
+    volume: '<path d="M11 5L6 9H2v6h4l5 4z"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>',
+    radio: '<circle cx="12" cy="12" r="2"/><path d="M16.24 7.76a6 6 0 0 1 0 8.49"/><path d="M7.76 16.24a6 6 0 0 1 0-8.49"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/><path d="M4.93 19.07a10 10 0 0 1 0-14.14"/>',
+    check: '<path d="M20 6L9 17l-5-5"/>',
+    reply: '<path d="M9 17l-5-5 5-5"/><path d="M20 18v-2a4 4 0 0 0-4-4H4"/>',
+    clock: '<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
+    globe: '<circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>',
+  };
+  function icon(name, size = 18) {
+    const span = document.createElement("span");
+    span.className = "ico";
+    span.innerHTML = `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[name] || ""}</svg>`;
+    return span;
+  }
+  // Replace <i data-icon="name"> placeholders in static HTML.
+  function hydrateIcons(root = document) {
+    for (const el of root.querySelectorAll("i[data-icon]")) {
+      el.replaceWith(icon(el.dataset.icon, +(el.dataset.size || 18)));
+    }
+  }
+
+  // ---------- flags (HD SVG, rounded) ----------
+  const FLAGS = new Set((cfg.flags || "").split(" ").filter(Boolean));
+  const regionNames = (() => {
+    try { return new Intl.DisplayNames([navigator.language || "en"], { type: "region" }); } catch { return null; }
+  })();
+  function countryName(code) {
+    try { return (regionNames && regionNames.of(code.toUpperCase())) || code.toUpperCase(); } catch { return code.toUpperCase(); }
+  }
+  function flagEl(code) {
+    if (!code || !FLAGS.has(code)) return null;
+    const img = document.createElement("img");
+    img.className = "flag";
+    img.src = `/assets/flags/${code}.svg`;
+    img.alt = countryName(code);
+    img.title = countryName(code);
+    img.loading = "lazy";
+    return img;
+  }
+
+  // ---------- avatars ----------
+  function hue(s) {
+    let h = 0;
+    for (const ch of s) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+    return h % 360;
+  }
+  function avatar(name, cls = "") {
+    const a = document.createElement("div");
+    a.className = "pfp " + cls;
+    const h = hue(name);
+    a.style.background = `radial-gradient(120% 120% at 30% 20%, hsl(${h} 30% 34%), hsl(${h} 35% 16%))`;
+    const letter = document.createElement("span");
+    letter.textContent = ([...name][0] || "?").toUpperCase();
+    a.appendChild(letter);
+    return a;
+  }
+  // flag + name line
+  function nameLine(u, suffix = "") {
+    const d = document.createElement("div");
+    d.className = "nameline";
+    const f = flagEl(u.flag);
+    if (f) d.appendChild(f);
+    const n = document.createElement("span");
+    n.className = "uname";
+    n.textContent = u.name + suffix;
+    d.appendChild(n);
+    return d;
+  }
+
+  // ---------- lobby socket: online count + rooms ----------
+  const listeners = new Set();
+  let lastLobby = null;
+  function onLobby(fn) {
+    listeners.add(fn);
+    if (lastLobby) fn(lastLobby);
+  }
+  function connectLobby(delay = 1000) {
+    if (!WS) return;
+    let ws;
+    try { ws = new WebSocket(WS + "/lobby"); } catch { return; }
+    let ping;
+    ws.onopen = () => { ping = setInterval(() => ws.readyState === 1 && ws.send('{"t":"ping"}'), 25000); delay = 1000; };
+    ws.onmessage = (ev) => {
+      let m;
+      try { m = JSON.parse(ev.data); } catch { return; }
+      if (m.t !== "lobby") return;
+      lastLobby = m;
+      for (const el of document.querySelectorAll("[data-online]")) el.textContent = m.online;
+      for (const fn of listeners) fn(m);
+    };
+    ws.onclose = () => {
+      clearInterval(ping);
+      setTimeout(() => connectLobby(Math.min(delay * 2, 20000)), delay);
+    };
+  }
+
+  function uptime(since) {
+    if (!since) return "";
+    let s = Math.max(0, Math.floor((Date.now() - since) / 1000));
+    const h = Math.floor(s / 3600); s -= h * 3600;
+    const m = Math.floor(s / 60); s -= m * 60;
+    return h ? `${h}h ${String(m).padStart(2, "0")}m` : `${m}m ${String(s).padStart(2, "0")}s`;
+  }
+  // Keep every [data-since] label ticking.
+  setInterval(() => {
+    for (const el of document.querySelectorAll("[data-since]")) el.textContent = uptime(+el.dataset.since);
+  }, 1000);
+
+  function fmBadge(fm) {
+    const b = document.createElement("span");
+    b.className = "fm";
+    b.textContent = fm ? `${fm} FM` : "FM";
+    return b;
+  }
+
+  // ---------- channel list rendering (home + rooms pages) ----------
+  function roomCard(r) {
+    const a = document.createElement("a");
+    a.className = "room-card" + (r.listeners > 0 ? " is-live" : "");
+    a.href = `/channel/${encodeURIComponent(r.code)}/`;
+    const top = document.createElement("div");
+    top.className = "room-top";
+    top.appendChild(fmBadge(r.fm));
+    if (r.listeners > 0) {
+      const live = document.createElement("span");
+      live.className = "live-tag";
+      live.textContent = "LIVE";
+      top.appendChild(live);
+    }
+    const t = document.createElement("div");
+    t.className = "room-title";
+    t.textContent = r.title;
+    t.title = r.title;
+    const meta = document.createElement("div");
+    meta.className = "room-meta";
+    const people = document.createElement("span");
+    people.append(icon("users", 15), document.createTextNode(` ${r.listeners}`));
+    const stage = document.createElement("span");
+    stage.append(icon("mic", 15), document.createTextNode(` ${r.speakers} on stage`));
+    meta.append(people, stage);
+    if (r.liveSince) {
+      const up = document.createElement("span");
+      const lbl = document.createElement("span");
+      lbl.dataset.since = r.liveSince;
+      lbl.textContent = uptime(r.liveSince);
+      up.append(icon("clock", 15), lbl);
+      meta.appendChild(up);
+    }
+    if (r.flags && r.flags.length) {
+      const fl = document.createElement("span");
+      fl.className = "flags";
+      r.flags.slice(0, 6).forEach((c) => { const f = flagEl(c); if (f) fl.appendChild(f); });
+      meta.appendChild(fl);
+    }
+    const code = document.createElement("span");
+    code.className = "room-code";
+    code.append(icon("link", 14), document.createTextNode(` ${r.code}`));
+    meta.appendChild(code);
+    a.append(top, t, meta);
+    return a;
+  }
+  function renderRooms(el) {
+    onLobby((m) => {
+      el.textContent = "";
+      if (!m.rooms.length) {
+        el.innerHTML = '<p class="muted">No channels yet.</p>';
+        return;
+      }
+      m.rooms.forEach((r) => el.appendChild(roomCard(r)));
+    });
+  }
+
+  async function createRoom(title) {
+    const res = await fetch(HTTP + "/rooms", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ title }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || "Couldn't create the room.");
+    localStorage.setItem("rc_host_" + data.code, data.hostToken);
+    return data;
+  }
+
+  window.RC = { WS, HTTP, uptime, fmBadge, icon, hydrateIcons, flagEl, countryName, FLAGS, avatar, nameLine, onLobby, renderRooms, createRoom };
+  hydrateIcons();
+  connectLobby();
+})();
