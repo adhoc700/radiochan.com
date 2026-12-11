@@ -957,3 +957,17 @@ body.browsing .app { display: block; height: auto; min-height: 100%; }
   .app .top-right .btn.slim.leave-red { width: 36px; margin-left: .25rem; border-color: rgba(200,29,37,.55); }
 }
 .mini-title #mini-name, .mini-sub { text-transform: none; }
+
+/* ---------- v28: channel sound wave, ping ---------- */
+.room-wave { display: block; width: 132px; height: 30px; margin: 0 auto .55rem; }
+@media (max-width: 720px) { .room-wave { width: 112px; height: 26px; margin-bottom: .4rem; } }
+.info-ping { font-variant-numeric: tabular-nums; }
+.ping-bars { display: inline-flex; align-items: flex-end; gap: 2px; height: 11px; }
+.ping-bars i { width: 3px; border-radius: 1.5px; background: rgba(255,255,255,.18); transition: background .4s; }
+.ping-bars i:nth-child(1) { height: 5px; }
+.ping-bars i:nth-child(2) { height: 8px; }
+.ping-bars i:nth-child(3) { height: 11px; }
+.info-ping[data-bars="1"] i:nth-child(1),
+.info-ping[data-bars="2"] i:nth-child(-n+2),
+.info-ping[data-bars="3"] i { background: #3ecf6e; box-shadow: 0 0 6px rgba(62,207,110,.45); }
+.channel-info .info-item:nth-child(6) { animation-delay: -4.2s; }
