@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#0b0a0b">
   <title>radiochan · channel</title>
   <script>if (!/^\/(room|channel)\/[a-z0-9]{3,12}\/?$/.test(location.pathname)) location.replace("/channels/");</script>
-  <link rel="stylesheet" href="/assets/style.css?v=22">
+  <link rel="stylesheet" href="/assets/style.css?v=23">
 </head>
 <body>
   <div id="app" class="app">
@@ -18,6 +18,7 @@
       <div class="top-right">
         <button id="reports-btn" class="btn ghost slim" hidden title="Reports"><i data-icon="alert" data-size="15"></i> <span id="report-count" class="pill">0</span></button>
         <button id="voice-btn" class="btn ghost slim" title="Sound settings" aria-haspopup="dialog"><i data-icon="sliders" data-size="15"></i> <span class="lbl">sound</span></button>
+        <button id="channel-btn" class="btn ghost slim" title="Channel settings" hidden><i data-icon="gear" data-size="15"></i> <span class="lbl">channel</span></button>
         <button id="code-btn" class="btn ghost slim" title="Copy channel link"><i data-icon="link" data-size="15"></i> <span class="copy-label">copy link</span><span class="code-text" id="room-code" hidden></span></button>
         <button id="leave-room" class="btn ghost slim"><i data-icon="leave" data-size="15"></i> <span class="lbl">leave channel</span></button>
       </div>
@@ -31,18 +32,19 @@
             <span id="info-flags-wrap" class="info-item"><span id="info-flags" class="flags"></span></span>
             <span class="info-item"><span id="info-uptime">0m 00s</span> live</span>
             <span class="info-item"><span id="info-count">0</span> listening</span>
-            <span class="info-item" id="private-tag" hidden title="Audio and chat are encrypted on people's devices. The server only relays ciphertext"><i data-icon="lock" data-size="13"></i> private, end-to-end encrypted</span>
             <span class="info-item" id="one-voice-tag" hidden title="When people talk over each other, the first voice stays clear">one voice at a time</span>
-            <span class="info-item" id="cat-wrap"><span id="cat-chip"></span><select id="cat-select" class="cat-select" hidden aria-label="Channel category"><option value="">add category</option><option value="Just Chatting">just chatting</option><option value="Debate">debate</option></select></span>
+            <span class="info-item" id="cat-wrap"><span id="cat-chip"></span></span>
           </div>
           </div>
+          <div id="enc-voice" class="enc-line"><i data-icon="lock" data-size="12"></i><span> voice encrypted in transit · dtls-srtp</span></div>
           <div id="stage" class="people"></div>
           <div class="controls">
             <button id="tunein-btn" class="btn primary" hidden><i data-icon="volume"></i> tune in</button>
             <button id="hand-btn" class="btn dock"><i data-icon="hand" data-size="22"></i><span class="dock-label">raise hand</span></button>
             <button id="stage-btn" class="btn dock" hidden><i data-icon="up" data-size="22"></i><span class="dock-label">join stage</span></button>
             <button id="mute-btn" class="btn dock" hidden><i data-icon="mic" data-size="22"></i><span class="dock-label">mute</span></button>
-            <button id="leave-stage-btn" class="btn dock" hidden><i data-icon="down" data-size="22"></i><span class="dock-label">leave stage</span></button>
+            <button id="leave-stage-btn" class="btn dock hang" hidden><i data-icon="hangup" data-size="22"></i><span class="dock-label">leave stage</span></button>
+            <button id="rec-btn" class="btn dock" hidden><i data-icon="rec" data-size="22"></i><span class="dock-label">record</span></button>
             <button id="sound-btn" class="btn primary" hidden><i data-icon="volume"></i> tap to turn on sound</button>
             <button id="chat-toggle" class="btn dock phone-only" aria-label="Open chat"><i data-icon="chat" data-size="22"></i><span class="dock-label">chat</span><span id="chat-unread" class="pill" hidden>0</span></button>
           </div>
@@ -55,6 +57,7 @@
       </section>
       <aside class="chat">
         <div class="chat-head phone-only"><span>chat</span><button id="chat-close" class="icon-btn" aria-label="Close chat"><i data-icon="x" data-size="16"></i></button></div>
+        <div id="enc-chat" class="enc-line"><i data-icon="lock" data-size="12"></i><span> chat encrypted in transit · tls 1.3</span></div>
         <div id="chat-log" class="chat-log" aria-live="polite"></div>
         <div id="reply-bar" class="reply-bar" hidden>
           <i data-icon="reply" data-size="14"></i><span>Replying to <b id="reply-name"></b></span>
@@ -102,6 +105,11 @@
     </div>
   </div>
 
+  <div id="channel-panel" class="sound-panel" role="dialog" aria-label="Channel settings" hidden>
+    <div class="sound-head"><span>channel</span><button id="channel-close" class="icon-btn" aria-label="Close"><i data-icon="x" data-size="16"></i></button></div>
+    <div id="channel-body" class="sound-body"></div>
+  </div>
+
   <div id="menu" class="menu" hidden></div>
 
   <dialog id="reports-dialog" class="dialog">
@@ -126,8 +134,8 @@
   <div id="audio-sink" hidden></div>
 
   <script src="/assets/config.js?v=16"></script>
-  <script src="/assets/common.js?v=22"></script>
-  <script src="/assets/voice.js?v=20"></script>
-  <script src="/assets/app.js?v=22"></script>
+  <script src="/assets/common.js?v=23"></script>
+  <script src="/assets/voice.js?v=23"></script>
+  <script src="/assets/app.js?v=23"></script>
 </body>
 </html>

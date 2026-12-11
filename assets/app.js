@@ -34,6 +34,10 @@
   let me = null;
   let amHost = false;
   let amOwner = false;
+  let amMod = false;
+  let curFm = "";
+  let closeReason = "";
+  let settings = { title: "", category: "", oneVoice: false, allowChangers: true, allowRecording: false };
   let users = [];
   let hostOnline = false;
   let liveSince = 0;
@@ -124,7 +128,10 @@
   }
   function onPrivate(m) {
     isPrivate = !!m.private;
-    $("private-tag").hidden = !isPrivate;
+    $("enc-voice").lastChild.textContent = isPrivate ? " voice end-to-end encrypted · aes-256-gcm" : " voice encrypted in transit · dtls-srtp";
+    $("enc-chat").lastChild.textContent = isPrivate ? " chat end-to-end encrypted · aes-256-gcm" : " chat encrypted in transit · tls 1.3";
+    $("enc-voice").classList.toggle("e2e", isPrivate);
+    $("enc-chat").classList.toggle("e2e", isPrivate);
     if (!isPrivate) return true;
     let why = "";
     if (!KEY_B64) why = "this channel is private. open it with the full invite link from someone inside";
@@ -204,7 +211,7 @@
         $("join-name").textContent = "channel closed";
         $("join-name").classList.remove("quoted");
         $("join-fm").hidden = true;
-        showJoinError("this channel doesn't exist anymore. channels close once everyone leaves, so start a new one from the channels page");
+        showJoinError(closeReason || "this channel doesn't exist anymore. channels close once everyone leaves, so start a new one from the channels page");
         $("join-btn").disabled = true;
         return;
       }
@@ -245,13 +252,37 @@
     document.title = `${f ? f + " · " : ""}${t} · radiochan`;
   }
 
+  function applySettings(st) {
+    if (!st) return;
+    settings = st;
+    if (st.title) setTitle(st.title, curFm);
+    category = st.category || "";
+    const was = oneVoice;
+    oneVoice = !!st.oneVoice;
+    if (oneVoice && !was && talking) send({ t: "vad", on: true });
+    RCVoice.setPolicy("anon", st.allowChangers !== false);
+    if (!st.allowRecording && recorder) stopRecording();
+    rerouteAll();
+    renderSound();
+    renderChannel();
+    render();
+  }
+
   function handle(m) {
     switch (m.t) {
+      case "settings":
+        applySettings(m.settings);
+        break;
+      case "closed":
+        closeReason = m.reason || "";
+        break;
       case "hello":
+        curFm = m.fm || curFm;
         setTitle(m.title, m.fm);
         category = m.category || "";
         oneVoice = !!m.oneVoice;
         onPrivate(m);
+        if (m.settings) settings = m.settings;
         if (m.country !== undefined && m.country !== detected) { detected = m.country; previewFlag(); }
         if (!me) {
           // Not tuned in yet: show the channel, but play nothing.
@@ -266,10 +297,13 @@
         me = m.you;
         amHost = m.host;
         amOwner = m.owner;
+        amMod = !!m.mod;
+        curFm = m.fm || curFm;
         setTitle(m.title, m.fm);
         category = m.category || "";
         oneVoice = !!m.oneVoice;
         floor = { uid: "", host: false };
+        if (m.settings) { settings = m.settings; RCVoice.setPolicy("anon", settings.allowChangers !== false); }
         $("join-view").hidden = true;
         $("tunein-btn").hidden = true;
         document.body.classList.add("tuned");
@@ -324,10 +358,15 @@
         else { toast("A host unmuted you."); if (myUser() && myUser().stage) startPublishing(); }
         break;
       case "role":
-        amHost = m.host;
-        $("reports-btn").hidden = !amHost || !reports.length;
-        toast(m.host ? "You're now a co-host." : "You're no longer a co-host.");
-        render();
+        {
+          const before = amOwner ? "host" : amHost ? "co-host" : amMod ? "mod" : "";
+          amHost = !!m.host; amOwner = !!m.owner; amMod = !!m.mod;
+          const now = amOwner ? "host" : amHost ? "co-host" : amMod ? "mod" : "";
+          $("reports-btn").hidden = !amHost || !reports.length;
+          toast(now ? `you're now ${now === "mod" ? "a mod" : now === "host" ? "the host" : "a co-host"}` : `you're no longer a ${before || "mod"}`);
+          if (!amHost) openChannel(false);
+          render();
+        }
         break;
       case "notice":
         toast(m.text);
@@ -398,6 +437,14 @@
     dot.className = "talk-dot";
     wrap.append(cv, p, dot);
     d.append(wrap, nameLine(u));
+    const role = u.owner ? "host" : u.host ? "co-host" : u.mod ? "mod" : "";
+    if (role) {
+      const r = document.createElement("span");
+      r.className = "role";
+      r.textContent = role;
+      d.appendChild(r);
+    }
+    if (u.chatMuted) d.classList.add("chat-muted");
     d.addEventListener("click", (e) => openMenu(u, e));
     return d;
   }
@@ -436,10 +483,10 @@
     $("info-count").textContent = users.length;
     const chip = $("cat-chip");
     chip.textContent = "";
-    if (category && !amHost) chip.appendChild(RC.catChip(category));
-    $("cat-select").hidden = !amHost;
-    if (amHost && document.activeElement !== $("cat-select")) $("cat-select").value = category;
-    $("cat-wrap").hidden = !amHost && !category;
+    if (category) chip.appendChild(RC.catChip(category));
+    $("cat-wrap").hidden = !category;
+    $("channel-btn").hidden = !me || !amHost;
+    $("rec-btn").hidden = !me || (!settings.allowRecording && !recorder);
 
     const mine = myUser();
     const onStage = !!(mine && mine.stage);
@@ -508,16 +555,21 @@
       hint.className = "vol-hint";
       hint.textContent = "only changes it for you";
       menu.appendChild(hint);
-      const canMod = amHost && !u.owner && (!u.host || amOwner);
+      // hosts and co-hosts moderate everyone below them; mods moderate listeners and speakers
+      const canMod = !u.owner && ((amHost && (!u.host || amOwner)) || (amMod && !u.host && !u.mod));
       if (canMod) {
         if (!u.stage) add("up", "Bring to stage", host("invite"));
         if (!u.stage && u.hand) add("hand", "Lower their hand", host("lowerHand"));
-        if (u.stage && !u.hostMuted) add("micOff", "Mute", host("mute"));
-        if (u.stage && u.hostMuted) add("mic", "Unmute", host("unmute"));
+        if (u.stage && !u.hostMuted) add("micOff", "Mute voice", host("mute"));
+        if (u.stage && u.hostMuted) add("mic", "Unmute voice", host("unmute"));
         if (u.stage) add("down", "Take off stage", host("remove"));
-        if (amOwner) add("shield", u.host ? "Remove co-host" : "Make co-host", host(u.host ? "uncohost" : "cohost"));
+        add(u.chatMuted ? "chat" : "chatOff", u.chatMuted ? "Unmute in chat" : "Mute in chat", host(u.chatMuted ? "chatUnmute" : "chatMute"));
+        if (amHost && !u.host) add("shield", u.mod ? "Remove mod" : "Make mod", host(u.mod ? "unmod" : "mod"));
+        if (amOwner && u.mod) add("star", "Make co-host", host("cohost"));
+        if (amOwner && u.host) add("star", "Remove co-host", host("uncohost"));
+        if (amOwner) add("key", "Make host", () => { if (confirmInline(`Hand the channel to ${u.name}?`, "Make host")) host("transfer")(); });
         add("kick", "Kick from channel", host("kick"), true);
-        add("ban", "Ban for 7 days", () => { if (confirmInline(`Ban ${u.name} for 7 days?`)) host("ban")(); }, true);
+        if (amHost) add("ban", "Ban for 7 days", () => { if (confirmInline(`Ban ${u.name} for 7 days?`, "Ban")) host("ban")(); }, true);
       }
       add("flag", "Report", () => openReport(u), true);
     }
@@ -529,10 +581,10 @@
   }
 
   let armed = null;
-  function confirmInline(text) {
+  function confirmInline(text, again = "Ban") {
     if (armed === text) { armed = null; return true; }
     armed = text;
-    toast(text + " Choose Ban again to confirm.");
+    toast(`${text} choose ${again.toLowerCase()} again to confirm`);
     setTimeout(() => { if (armed === text) armed = null; }, 4000);
     return false;
   }
@@ -588,7 +640,6 @@
   }
   $("reports-btn").addEventListener("click", () => { renderReports(); $("reports-dialog").showModal(); });
 
-  $("cat-select").addEventListener("change", (e) => send({ t: "host", action: "category", category: e.target.value }));
 
   $("code-btn").addEventListener("click", async () => {
     try { await navigator.clipboard.writeText(LINK); toast("Channel link copied."); }
@@ -1006,6 +1057,7 @@
       p.audio.srcObject = stream;
       p.audio.play().catch(() => { $("sound-btn").hidden = false; });
       applyVolume(p);
+      if (recorder && recorder.tap) recorder.tap(stream);
       watchLevel(p.speaker, stream);
     };
     subPC.onconnectionstatechange = () => {
@@ -1223,8 +1275,12 @@
         renderSound();
       }));
     }
-    body.appendChild(switchRow("anonymous voice", "changes your pitch and the shape of your voice on your device, with a new random voice each visit. a disguise, not a guarantee: your accent and wording still sound like you", !!S.anon, (v) => { RCVoice.set("anon", v); renderSound(); }));
-    if (S.anon) {
+    if (!RCVoice.policy.anon) {
+      const off = switchRow("anonymous voice", "the host turned voice changers off in this channel", false, () => toast("voice changers are off in this channel"));
+      off.classList.add("locked");
+      body.appendChild(off);
+    } else body.appendChild(switchRow("anonymous voice", "changes your pitch and the shape of your voice on your device, with a new random voice each visit. a disguise, not a guarantee: your accent and wording still sound like you", !!S.anon, (v) => { RCVoice.set("anon", v); renderSound(); }));
+    if (S.anon && RCVoice.policy.anon) {
       const nb = document.createElement("button");
       nb.type = "button";
       nb.className = "btn slim ghost new-voice";
@@ -1251,10 +1307,92 @@
       body.appendChild(n);
     }
 
-    if (amHost) {
-      sec("channel");
-      body.appendChild(switchRow("one voice at a time", "when people talk over each other, the first voice stays clear and the rest are turned down until there's a gap. hosts are never turned down", oneVoice, (v) => send({ t: "host", action: "oneVoice", on: v })));
+  }
+
+  // ---------- channel settings (host and co-hosts) ----------
+  let channelOpen = false;
+  function renderChannel() {
+    if (!channelOpen) return;
+    const body = $("channel-body");
+    const typing = document.activeElement && document.activeElement.id === "set-title";
+    if (typing) return;
+    body.textContent = "";
+    const set = (patch) => send({ t: "host", action: "settings", ...patch });
+    const field = (label, el) => { const l = document.createElement("label"); l.className = "set-field"; const sp = document.createElement("span"); sp.textContent = label; l.append(sp, el); body.appendChild(l); };
+    const title = document.createElement("input");
+    title.id = "set-title"; title.maxLength = 60; title.value = settings.title;
+    const save = () => { const v = title.value.trim(); if (v && v !== settings.title) set({ title: v }); };
+    title.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); title.blur(); } });
+    title.addEventListener("blur", save);
+    field("channel name", title);
+    const cat = document.createElement("select");
+    for (const [v, t] of [["", "none"], ["Just Chatting", "just chatting"], ["Debate", "debate"]]) { const o = document.createElement("option"); o.value = v; o.textContent = t; cat.appendChild(o); }
+    cat.value = settings.category;
+    cat.addEventListener("change", () => set({ category: cat.value }));
+    field("category", cat);
+    body.appendChild(switchRow("one voice at a time", "when people talk over each other, the first voice stays clear and the rest are turned down until there's a gap. hosts are never turned down", settings.oneVoice, (v) => set({ oneVoice: v })));
+    body.appendChild(switchRow("voice changers", "let speakers use anonymous voice. off means everyone speaks in their own voice", settings.allowChangers, (v) => set({ allowChangers: v })));
+    body.appendChild(switchRow("recording", "adds a record button for everyone, and the chat says who is recording. off removes it. no website can stop someone recording their own device's sound", settings.allowRecording, (v) => set({ allowRecording: v })));
+    if (amOwner) {
+      const end = document.createElement("button");
+      end.type = "button";
+      end.className = "btn danger end-channel";
+      end.append(icon("power", 16), document.createTextNode(" end channel"));
+      end.addEventListener("click", (e) => { e.stopPropagation(); if (confirmInline("end the channel for everyone?", "end channel")) send({ t: "host", action: "end" }); });
+      body.appendChild(end);
     }
+  }
+  function openChannel(open) {
+    channelOpen = open && amHost;
+    $("channel-panel").hidden = !channelOpen;
+    document.body.classList.toggle("sound-open", channelOpen || soundOpen);
+    $("channel-btn").classList.toggle("on", channelOpen);
+    if (channelOpen) renderChannel();
+  }
+  $("channel-btn").addEventListener("click", (e) => { e.stopPropagation(); closeMenu(); setChat(false); openSound(false); openChannel(!channelOpen); });
+  $("channel-close").addEventListener("click", () => openChannel(false));
+  $("channel-panel").addEventListener("click", (e) => e.stopPropagation());
+  document.addEventListener("click", () => { if (channelOpen) openChannel(false); });
+
+  // ---------- recording (only while the host allows it) ----------
+  // Mixes what you hear (and your own mic if you're on stage) into one file
+  // on your device. The channel is told who is recording.
+  let recorder = null;
+  function stopRecording() { if (recorder) recorder.stop(); }
+  $("rec-btn").addEventListener("click", () => {
+    if (recorder) return stopRecording();
+    if (!settings.allowRecording) return;
+    if (typeof MediaRecorder === "undefined") return toast("this browser can't record");
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    const dest = audioCtx.createMediaStreamDestination();
+    const srcs = [];
+    const tap = (stream) => { try { const n = audioCtx.createMediaStreamSource(stream); n.connect(dest); srcs.push(n); } catch {} };
+    for (const p of pulled.values()) if (p.stream) tap(p.stream);
+    if (micCap) tap(micCap.stream);
+    const chunks = [];
+    const r = new MediaRecorder(dest.stream);
+    r.ondataavailable = (ev) => { if (ev.data.size) chunks.push(ev.data); };
+    r.onstop = () => {
+      recorder = null;
+      for (const n of srcs) { try { n.disconnect(); } catch {} }
+      send({ t: "rec", on: false });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob(chunks, { type: r.mimeType }));
+      a.download = `radiochan-${CODE}-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-")}.${/mp4/.test(r.mimeType) ? "m4a" : "webm"}`;
+      a.click();
+      render();
+      paintRec();
+    };
+    r.start(1000);
+    recorder = r;
+    recorder.tap = tap;
+    send({ t: "rec", on: true });
+    paintRec();
+  });
+  function paintRec() {
+    const b = $("rec-btn");
+    b.classList.toggle("on", !!recorder);
+    b.querySelector(".dock-label").textContent = recorder ? "stop recording" : "record";
   }
 
   function paintMeter(m) {
@@ -1270,11 +1408,11 @@
   function openSound(open) {
     soundOpen = open;
     $("sound-panel").hidden = !open;
-    document.body.classList.toggle("sound-open", open);
+    document.body.classList.toggle("sound-open", open || channelOpen);
     $("voice-btn").classList.toggle("on", open);
     if (open) renderSound();
   }
-  $("voice-btn").addEventListener("click", (e) => { e.stopPropagation(); closeMenu(); setChat(false); openSound(!soundOpen); });
+  $("voice-btn").addEventListener("click", (e) => { e.stopPropagation(); closeMenu(); setChat(false); openChannel(false); openSound(!soundOpen); });
   $("sound-close").addEventListener("click", () => openSound(false));
   $("sound-panel").addEventListener("click", (e) => e.stopPropagation());
   document.addEventListener("click", () => { if (soundOpen) openSound(false); });
@@ -1354,7 +1492,7 @@
   }
   $("chat-toggle").addEventListener("click", (e) => { e.stopPropagation(); closeMenu(); openSound(false); setChat(!document.body.classList.contains("chat-open")); });
   $("chat-close").addEventListener("click", () => setChat(false));
-  $("backdrop").addEventListener("click", () => { setChat(false); openSound(false); closeMenu(); });
+  $("backdrop").addEventListener("click", () => { setChat(false); openSound(false); openChannel(false); closeMenu(); });
   // Keep sheets above the on-screen keyboard.
   if (window.visualViewport) {
     const vv = window.visualViewport;
