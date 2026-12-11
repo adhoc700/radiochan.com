@@ -284,16 +284,22 @@
   // ---------- websocket ----------
   function connect() {
     if (!RC.WS) return showJoinError("The room server isn't connected yet. Check back soon.");
+    // never two connections at once: a second one would join twice and every
+    // message would show up double
+    if (ws && ws.readyState <= 1) return;
     leaving = false;
     let opened = false;
     ws = new WebSocket(RC.WS + "/ws?room=" + encodeURIComponent(CODE));
+    const sock = ws;
     ws.onopen = () => { opened = true; reconnectDelay = 1000; if (wantJoin) sendJoin(); setTimeout(sendPing, 400); setTimeout(sendPing, 1500); };
     ws.onmessage = (ev) => {
+      if (ws !== sock) return;
       let m;
       try { m = JSON.parse(ev.data); } catch { return; }
       handle(m);
     };
     ws.onclose = (ev) => {
+      if (ws !== sock) return;
       for (const [, p] of pending) p.reject(new Error("disconnected"));
       pending.clear();
       teardownMedia();
