@@ -2157,8 +2157,14 @@
     ctx.clearRect(0, 0, W, W);
     // The avatar, its ring and the waves all live in one wrapper and scale together.
     const person = pfp.parentElement.parentElement;
-    pfp.parentElement.style.transform = `scale(${(1 + L * 0.05) * (1 + (fx > 0 ? fx * 0.13 : fx * 0.07))})`;
-    if (person) person.style.opacity = String(1 + Math.min(0, fx) * 0.28);
+    const sc = (1 + L * 0.05) * (1 + (fx > 0 ? fx * 0.13 : fx * 0.07));
+    pfp.parentElement.style.transform = `scale(${sc})`;
+    if (person) {
+      person.style.opacity = String(1 + Math.min(0, fx) * 0.28);
+      // a grown picture pushes its name and role down by as much as it grew,
+      // so it never covers them
+      person.style.setProperty("--push", (Math.max(0, sc - 1) * size / 2 + (L > 0 ? 3 : 0)).toFixed(1) + "px");
+    }
     if (L <= 0) return;
     const c = W / 2;
     const r = size / 2;
