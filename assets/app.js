@@ -309,7 +309,6 @@
     oneVoice = !!st.oneVoice;
     if (oneVoice && !was && talking) send({ t: "vad", on: true });
     RCVoice.setPolicy("anon", st.allowChangers !== false);
-    if (!st.allowRecording && recorder) stopRecording();
     rerouteAll();
     renderSound();
     renderChannel();
@@ -535,7 +534,6 @@
     if (category) chip.appendChild(RC.catChip(category));
     $("cat-wrap").hidden = !category;
     $("channel-btn").hidden = !me || !amHost;
-    $("rec-btn").hidden = !me || (!settings.allowRecording && !recorder);
 
     const mine = myUser();
     const onStage = !!(mine && mine.stage);
@@ -1106,7 +1104,6 @@
       p.audio.srcObject = stream;
       p.audio.play().catch(() => { $("sound-btn").hidden = false; });
       applyVolume(p);
-      if (recorder && recorder.tap) recorder.tap(stream);
       watchLevel(p.speaker, stream);
     };
     subPC.onconnectionstatechange = () => {
@@ -1382,7 +1379,6 @@
     field("category", cat);
     body.appendChild(switchRow("one voice at a time", "when people talk over each other, the first voice stays clear and the rest are turned down until there's a gap. hosts are never turned down", settings.oneVoice, (v) => set({ oneVoice: v })));
     body.appendChild(switchRow("voice changers", "let speakers use anonymous voice. off means everyone speaks in their own voice", settings.allowChangers, (v) => set({ allowChangers: v })));
-    body.appendChild(switchRow("recording", "adds a record button for everyone, and the chat says who is recording. off removes it. no website can stop someone recording their own device's sound", settings.allowRecording, (v) => set({ allowRecording: v })));
     if (amOwner) {
       const end = document.createElement("button");
       end.type = "button";
@@ -1403,57 +1399,6 @@
   $("channel-close").addEventListener("click", () => openChannel(false));
   $("channel-panel").addEventListener("click", (e) => e.stopPropagation());
   document.addEventListener("click", () => { if (channelOpen) openChannel(false); });
-
-  // ---------- recording (only while the host allows it) ----------
-  // Mixes what you hear (and your own mic if you're on stage) into one file
-  // on your device. The channel is told who is recording.
-  let recorder = null;
-  function stopRecording() { if (recorder) recorder.stop(); }
-  $("rec-btn").addEventListener("click", () => {
-    if (recorder) return stopRecording();
-    if (!settings.allowRecording) return;
-    if (typeof MediaRecorder === "undefined") return toast("this browser can't record");
-    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
-    const dest = audioCtx.createMediaStreamDestination();
-    const srcs = [];
-    const tap = (stream) => { try { const n = audioCtx.createMediaStreamSource(stream); n.connect(dest); srcs.push(n); } catch {} };
-    for (const p of pulled.values()) if (p.stream) tap(p.stream);
-    if (micCap) tap(micCap.stream);
-    const chunks = [];
-    const r = new MediaRecorder(dest.stream);
-    r.ondataavailable = (ev) => { if (ev.data.size) chunks.push(ev.data); };
-    r.onstop = () => {
-      recorder = null;
-      for (const n of srcs) { try { n.disconnect(); } catch {} }
-      send({ t: "rec", on: false });
-      const a = document.createElement("a");
-      a.href = URL.createObjectURL(new Blob(chunks, { type: r.mimeType }));
-      a.download = `radiochan-${CODE}-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-")}.${/mp4/.test(r.mimeType) ? "m4a" : "webm"}`;
-      a.click();
-      render();
-      paintRec();
-    };
-    r.start(1000);
-    recorder = r;
-    recorder.tap = tap;
-    send({ t: "rec", on: true });
-    paintRec();
-  });
-  function paintRec() {
-    const b = $("rec-btn");
-    b.classList.toggle("on", !!recorder);
-    b.querySelector(".dock-label").textContent = recorder ? "stop recording" : "record";
-  }
-
-  function paintMeter(m) {
-    const el = $("voice-meter");
-    if (!el) return;
-    el.hidden = false;
-    const db = 20 * Math.log10(Math.max(m.peak, 1e-4));
-    el.querySelector("i").style.width = Math.max(0, Math.min(100, (db + 48) / 48 * 100)) + "%";
-    const g = Math.round(m.gain);
-    el.querySelector(".vm-text").textContent = !RCVoice.settings.level ? "auto level off" : g === 0 ? "level is right" : g > 0 ? `lifted ${g} db` : `lowered ${-g} db`;
-  }
 
   function openSound(open) {
     soundOpen = open;
