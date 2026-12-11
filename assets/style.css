@@ -1415,3 +1415,38 @@ body.browsing .toast { bottom: calc(118px + env(safe-area-inset-bottom, 0px)); }
 .wall-flash { position: absolute; width: 70px; height: 2px; margin: -1px 0 0 -35px; border-radius: 2px; pointer-events: none; background: linear-gradient(90deg, transparent, #fff, transparent); animation: wall-flash .45s ease-out forwards; }
 .wall-flash.v { width: 2px; height: 70px; margin: -35px 0 0 -1px; background: linear-gradient(180deg, transparent, #fff, transparent); }
 @keyframes wall-flash { from { opacity: .9; } to { opacity: 0; } }
+
+/* ---------- v45: meeting table theme ---------- */
+#stage.theme-table { display: block; padding: .6rem 0 .4rem; }
+.scene { position: relative; width: min(760px, 100%); margin: 0 auto; border-radius: 18px; overflow: hidden; background: #0b0a0b; box-shadow: inset 0 0 0 1px rgba(255,255,255,.05); }
+.scene-in { position: absolute; left: 50%; top: 0; width: 760px; height: 400px; margin-left: -380px; transform-origin: 50% 0; will-change: transform; }
+.sc-layer { position: absolute; inset: 0; will-change: transform; }
+.sc-layer svg { width: 100%; height: 100%; display: block; overflow: visible; }
+.sc-back { transform: translate(calc(var(--cam, 0px) * .35), calc(var(--camy, 0px) * .3)); pointer-events: none; }
+.sc-seats { transform: translate(calc(var(--cam, 0px) * .8), calc(var(--camy, 0px) * .7)); z-index: 1; }
+.sc-table { transform: translate(calc(var(--cam, 0px) * 1.15), var(--camy, 0px)); z-index: 2; pointer-events: none; }
+.sc-dust { z-index: 3; pointer-events: none; width: 760px; height: 400px; }
+.scene::after { content: ""; position: absolute; inset: 0; pointer-events: none; border-radius: inherit; box-shadow: inset 0 0 60px 18px #0b0a0b; z-index: 4; }
+.sc-empty { position: absolute; left: 0; right: 0; top: 150px; text-align: center; color: var(--muted); font-size: .9rem; }
+#stage.theme-table .person.seat {
+  position: absolute; width: 150px; margin-left: -75px; gap: .3rem;
+  flex-direction: column-reverse; transform: scale(var(--ss, 1)); transform-origin: 50% 100%;
+}
+#stage.theme-table .person.seat .pfp, #stage.theme-table .person.seat .pfp.owner { width: 92px; height: 92px; font-size: 2rem; }
+#stage.theme-table .person.seat .pfp-wrap { z-index: 2; }
+#stage.theme-table .person.seat > :not(.pfp-wrap) { transform: translateY(calc(var(--push, 0px) * -1)); }
+#stage.theme-table .person.seat .nameline { font-size: .82rem; text-shadow: 0 1px 6px #000; }
+/* shoulders under the head, and the chair behind them */
+#stage.theme-table .person.seat::before {
+  content: ""; position: absolute; left: 50%; bottom: -150px; width: 164px; height: 172px; margin-left: -82px; z-index: 1;
+  border-radius: 82px 82px 0 0 / 64px 64px 0 0;
+  background: radial-gradient(120% 90% at 50% 0, #2f2529, #18131a 60%, #0f0c10);
+  box-shadow: inset 0 2px 0 rgba(255,255,255,.07), inset 0 0 0 1px rgba(0,0,0,.4);
+}
+#stage.theme-table .person.seat::after {
+  content: ""; position: absolute; left: 50%; bottom: -150px; width: 142px; height: 232px; margin-left: -71px; z-index: 0;
+  border-radius: 30px 30px 0 0;
+  background: linear-gradient(#3a1216, #1d090b);
+  box-shadow: inset 0 0 0 2px rgba(255,255,255,.05), inset 0 14px 22px rgba(255,255,255,.04);
+}
+#stage.theme-table .person.seat.is-owner::after { background: linear-gradient(#5a161b, #260a0d); }
