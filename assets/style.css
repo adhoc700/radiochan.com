@@ -1447,3 +1447,36 @@ body.browsing .toast { bottom: calc(118px + env(safe-area-inset-bottom, 0px)); }
 .room-card.has-theme::before, .room-card.has-theme::after { content: ""; position: absolute; z-index: -1; pointer-events: none; }
 .room-card.has-theme::before { inset: -6px; background: var(--card-img) center / cover no-repeat; filter: blur(1.6px) saturate(.92); }
 .room-card.has-theme::after { inset: 0; background-image: linear-gradient(90deg, rgba(11,10,11,.9) 0%, rgba(11,10,11,.72) 45%, rgba(11,10,11,.52) 100%), var(--grain); background-size: auto, 220px 220px; }
+
+/* ---------- v49: chat rhythm ---------- */
+/* One picture column and one text edge. Names, times, text, system lines and
+   stickers all start on the same left line; a person's run of messages is one
+   block under a single picture and name. */
+.chat-log { gap: 0; padding: .7rem .5rem .9rem; }
+.msg { grid-template-columns: 34px minmax(0, 1fr); column-gap: .7rem; row-gap: 0; padding: .22rem .6rem; margin-top: .62rem; border-radius: 10px; align-items: start; }
+.msg:first-child { margin-top: 0; }
+.msg.cont { margin-top: 0; }
+.pfp.chat-pfp, .pfp.chat-pfp.owner, .msg.reply .pfp.chat-pfp { width: 34px; height: 34px; font-size: .86rem; margin: 2px 0 0; }
+.msg.cont .pfp.chat-pfp { visibility: hidden; height: 0; margin: 0; }
+.msg-head { align-items: baseline; gap: .42rem; min-height: 0; line-height: 1.25rem; }
+.msg-head .who { font-size: .9rem; font-weight: 620; letter-spacing: -.01em; line-height: 1.25rem; }
+.msg-head .flag { align-self: center; flex: none; }
+.msg-head .time { font-size: .68rem; letter-spacing: .01em; line-height: 1.25rem; opacity: .85; margin-left: .1rem; }
+.msg .text { font-size: .9rem; line-height: 1.45; margin-top: 1px; color: #e2dcdf; }
+.msg.cont .msg-head > :not(.msg-acts) { display: none; }
+.msg.cont .msg-head { position: static; height: 0; }
+.msg .quote { margin: .2rem 0 .25rem; }
+.msg .text.sticker-line, .msg .text.jumbo { margin-top: .3rem; }
+.reacts { margin-top: .3rem; margin-bottom: .1rem; }
+/* the tools float over the top right corner, so they never push the name line */
+.msg-acts { position: absolute; top: -.7rem; right: .45rem; margin: 0; padding: 1px 3px; border-radius: 9px; background: #1b1719; border: 1px solid var(--line); box-shadow: 0 4px 14px rgba(0,0,0,.45); pointer-events: none; z-index: 2; }
+.msg:hover .msg-acts, .msg.show-acts .msg-acts, .msg:focus-within .msg-acts { pointer-events: auto; }
+.msg:first-child .msg-acts { top: .1rem; }
+/* system lines sit on the text edge, small and quiet */
+.msg.sys:not(.report-msg):not(.cmds-msg) { padding: .12rem .6rem .12rem calc(.6rem + 34px + .7rem); margin-top: .5rem; font-size: .78rem; line-height: 1.4; }
+.msg.sys:not(.report-msg):not(.cmds-msg) + .msg.sys:not(.report-msg):not(.cmds-msg) { margin-top: .1rem; }
+.msg.sys.pinged:not(.report-msg):not(.cmds-msg) { padding-top: .3rem; padding-bottom: .3rem; }
+.msg.pinged { padding-top: .4rem; padding-bottom: .4rem; }
+/* the picture itself fades out, so no edge of it can ever show below the shade */
+.stage-wrap::before { -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 48%, transparent 82%); mask-image: linear-gradient(to bottom, #000 0%, #000 48%, transparent 82%); }
+.stage-wrap::after { -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 80%, transparent 100%); mask-image: linear-gradient(to bottom, #000 0%, #000 80%, transparent 100%); }
