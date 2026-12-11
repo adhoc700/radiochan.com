@@ -354,7 +354,7 @@
     $("hand-btn").hidden = !me || onStage || amHost;
     $("hand-btn").querySelector("span:last-child").textContent = mine && mine.hand ? "Lower hand" : "Raise hand";
     $("hand-btn").classList.toggle("raised", !!(mine && mine.hand));
-    $("stage-btn").hidden = !me || onStage || (hostOnline && !amHost) || stage.length >= STAGE_MAX;
+    $("stage-btn").hidden = !me || onStage || !amHost || stage.length >= STAGE_MAX;
     $("mute-btn").hidden = !onStage;
     $("leave-stage-btn").hidden = !onStage;
     const hm = mine && mine.hostMuted;
@@ -386,7 +386,7 @@
 
     if (u.id === me) {
       if (u.stage) add("down", "Leave stage", () => send({ t: "leaveStage" }));
-      else if (amHost || !hostOnline) add("up", "Join stage", () => send({ t: "joinStage" }));
+      else if (amHost) add("volume", "Join stage", () => send({ t: "joinStage" }));
       else add("hand", u.hand ? "Lower hand" : "Raise hand", () => send({ t: "hand", up: !u.hand }));
     } else {
       const canMod = amHost && !u.owner && (!u.host || amOwner);

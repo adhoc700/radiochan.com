@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>radiochan · channel</title>
   <script>if (!/^\/(room|channel)\/[a-z0-9]{3,12}\/?$/.test(location.pathname)) location.replace("/channels/");</script>
-  <link rel="stylesheet" href="/assets/style.css?v=10">
+  <link rel="stylesheet" href="/assets/style.css?v=11">
 </head>
 <body>
   <div id="app" class="app">
@@ -17,25 +17,34 @@
       </div>
       <div class="top-right">
         <span class="online"><span class="dot"></span><span data-online>0</span> online</span>
-        <button id="reports-btn" class="btn ghost" hidden><i data-icon="alert"></i> <span id="report-count" class="pill">0</span></button>
-        <button id="leave-room" class="btn ghost"><i data-icon="leave"></i> Leave</button>
+        <button id="reports-btn" class="btn ghost slim" hidden><i data-icon="alert"></i> <span id="report-count" class="pill">0</span></button>
+        <button id="leave-room" class="btn ghost slim"><i data-icon="leave" data-size="16"></i> leave</button>
       </div>
     </header>
 
     <main class="main">
       <section class="room">
         <div class="stage-wrap">
-          <div class="channel-info">
+          <div class="sec-head"><span class="sec-title">on stage</span>
+            <div class="channel-info">
             <span id="info-flags-wrap" class="info-item"><span class="muted">Channel speakers based in</span> <span id="info-flags" class="flags"></span></span>
             <span class="info-item"><i data-icon="clock" data-size="15"></i> <span id="info-uptime">0m 00s</span></span>
             <span class="info-item"><i data-icon="users" data-size="15"></i> <span id="info-count">0</span> in channel</span>
             <span class="info-item" id="cat-wrap"><span id="cat-chip"></span><select id="cat-select" class="cat-select" hidden aria-label="Channel category"><option value="">No category</option><option>Just Chatting</option><option>Debate</option></select></span>
           </div>
-          <div class="label">On stage</div>
+          </div>
           <div id="stage" class="people"></div>
+          <div class="controls">
+            <button id="tunein-btn" class="btn primary" hidden><i data-icon="volume"></i> Tune in</button>
+            <button id="hand-btn" class="btn"><i data-icon="hand"></i> <span>Raise hand</span></button>
+            <button id="stage-btn" class="btn" hidden><i data-icon="volume"></i> join stage</button>
+            <button id="mute-btn" class="btn" hidden><i data-icon="mic"></i> <span>Mute</span></button>
+            <button id="leave-stage-btn" class="btn danger" hidden><i data-icon="down"></i> Leave stage</button>
+            <button id="sound-btn" class="btn primary" hidden><i data-icon="volume"></i> Tap to turn on sound</button>
+          </div>
         </div>
         <div class="audience-wrap">
-          <div class="label">Listening</div>
+          <div class="sec-head"><span class="sec-title">listening</span></div>
           <div id="audience" class="people"></div>
         </div>
       </section>
@@ -52,14 +61,6 @@
       </aside>
     </main>
 
-    <footer class="controls">
-      <button id="tunein-btn" class="btn primary" hidden><i data-icon="volume"></i> Tune in</button>
-      <button id="hand-btn" class="btn"><i data-icon="hand"></i> <span>Raise hand</span></button>
-      <button id="stage-btn" class="btn primary" hidden><i data-icon="up"></i> Join stage</button>
-      <button id="mute-btn" class="btn" hidden><i data-icon="mic"></i> <span>Mute</span></button>
-      <button id="leave-stage-btn" class="btn danger" hidden><i data-icon="down"></i> Leave stage</button>
-      <button id="sound-btn" class="btn primary" hidden><i data-icon="volume"></i> Tap to turn on sound</button>
-    </footer>
   </div>
 
   <div id="join-view" class="tunein" hidden>
@@ -100,8 +101,8 @@
   <div id="toast" class="toast" hidden></div>
   <div id="audio-sink" hidden></div>
 
-  <script src="/assets/config.js?v=10"></script>
-  <script src="/assets/common.js?v=10"></script>
-  <script src="/assets/app.js?v=10"></script>
+  <script src="/assets/config.js?v=11"></script>
+  <script src="/assets/common.js?v=11"></script>
+  <script src="/assets/app.js?v=11"></script>
 </body>
 </html>
