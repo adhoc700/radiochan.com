@@ -1480,3 +1480,15 @@ body.browsing .toast { bottom: calc(118px + env(safe-area-inset-bottom, 0px)); }
 /* the picture itself fades out, so no edge of it can ever show below the shade */
 .stage-wrap::before { -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 48%, transparent 82%); mask-image: linear-gradient(to bottom, #000 0%, #000 48%, transparent 82%); }
 .stage-wrap::after { -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 80%, transparent 100%); mask-image: linear-gradient(to bottom, #000 0%, #000 80%, transparent 100%); }
+
+/* ---------- v50: solid round buttons, readable text on pictures ---------- */
+.btn.dock .ico, .btn.dock:hover .ico, .btn.dock.on .ico, .btn.dock.hang .ico, .btn.dock.go .ico, .btn.dock.live .ico, .btn.dock.raised .ico { border-color: transparent; background-clip: border-box; }
+.btn.dock.on .ico { background: var(--blood); --ico-bg: var(--blood); color: #fff; }
+.btn.dock.on:hover .ico { background: var(--blood-hi); }
+.stage-wrap.themed .channel-info, .stage-wrap.themed .channel-info .info-item, .stage-wrap.themed .dock-label, .stage-wrap.themed .btn.dock.hang .dock-label, .stage-wrap.themed .empty-stage, .stage-wrap.themed .timer, .stage-wrap.themed .gap-hint { color: #fff; }
+.stage-wrap.themed .enc-line { color: rgba(255,255,255,.86); }
+.stage-wrap.themed .channel-info, .stage-wrap.themed .enc-line, .stage-wrap.themed .dock-label, .stage-wrap.themed .empty-stage, .stage-wrap.themed .timer, .stage-wrap.themed .gap-hint { text-shadow: 0 1px 2px rgba(0,0,0,.95), 0 0 10px rgba(0,0,0,.9), 0 0 22px rgba(0,0,0,.7); }
+.stage-wrap.themed .channel-info { font-weight: 500; }
+.stage-wrap.themed .dock-label { font-weight: 600; }
+.room-card.has-theme .room-meta, .room-card.has-theme .room-meta span, .room-card.has-theme .cast-role, .room-card.has-theme .rc-count, .room-card.has-theme .cast-quiet { color: rgba(255,255,255,.92); text-shadow: 0 1px 2px rgba(0,0,0,.9), 0 0 10px rgba(0,0,0,.8); }
+.room-card.has-theme .room-title { text-shadow: 0 1px 2px rgba(0,0,0,.9), 0 0 12px rgba(0,0,0,.8); }
