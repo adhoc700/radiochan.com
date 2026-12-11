@@ -2,98 +2,10 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>radiochan · room</title>
-  <meta name="description" content="radiochan: hop on stage and talk, or just listen. Live voice rooms in your browser.">
-  <link rel="stylesheet" href="/assets/style.css?v=4">
+  <title>radiochan</title>
+  <meta http-equiv="refresh" content="0; url=/channel/main/">
+  <link rel="canonical" href="https://www.radiochan.com/channel/main/">
+  <script>location.replace("/channel/main/" + location.search + location.hash);</script>
 </head>
-<body>
-  <div id="join" class="join">
-    <div class="join-card">
-      <a href="/home/" class="logo-link"><h1 class="logo">radio<span>chan</span></h1></a>
-      <p class="tag">Room <b id="room-name">main</b>. Up to 6 on stage, everyone else listens and chats.</p>
-      <form id="join-form" autocomplete="off">
-        <label for="name">Display name</label>
-        <input id="name" maxlength="24" placeholder="pick any name" required>
-        <details id="host-box">
-          <summary>I'm a host</summary>
-          <label for="host-key">Host key</label>
-          <input id="host-key" type="password" placeholder="host key">
-        </details>
-        <button type="submit" class="btn primary big">Tune in</button>
-      </form>
-      <p class="fine">No sign-up and no email. Your name is only shown while you're in the room. Be kind: hosts can mute, remove and ban.</p>
-      <p id="join-error" class="error" hidden></p>
-    </div>
-  </div>
-
-  <div id="app" class="app" hidden>
-    <header class="top">
-      <a href="/rooms/" class="logo-link"><div class="logo small">radio<span>chan</span></div></a>
-      <div class="live"><span class="dot"></span> LIVE <span id="count">0</span> listening</div>
-      <div class="top-right">
-        <button id="reports-btn" class="btn ghost" hidden>Reports <span id="report-count" class="pill">0</span></button>
-        <button id="leave-room" class="btn ghost">Leave</button>
-      </div>
-    </header>
-
-    <main class="main">
-      <section class="room">
-        <div class="stage-wrap">
-          <div class="stage-label">ON STAGE <span id="stage-count"></span></div>
-          <div id="stage" class="stage"></div>
-          <div class="podium"></div>
-        </div>
-        <div class="audience-wrap">
-          <div class="section-label">Hands up</div>
-          <div id="hands" class="audience hands"></div>
-          <div class="section-label">Listening</div>
-          <div id="audience" class="audience"></div>
-        </div>
-      </section>
-
-      <aside class="chat">
-        <div id="chat-log" class="chat-log" aria-live="polite"></div>
-        <form id="chat-form" class="chat-form" autocomplete="off">
-          <input id="chat-input" maxlength="300" placeholder="Say something…">
-          <button class="btn primary">Send</button>
-        </form>
-      </aside>
-    </main>
-
-    <footer class="controls">
-      <button id="hand-btn" class="btn">✋ Raise hand</button>
-      <button id="stage-btn" class="btn primary" hidden>Join stage</button>
-      <button id="mute-btn" class="btn" hidden>Mute</button>
-      <button id="leave-stage-btn" class="btn danger" hidden>Leave stage</button>
-      <button id="sound-btn" class="btn primary" hidden>Tap to turn on sound</button>
-    </footer>
-  </div>
-
-  <div id="menu" class="menu" hidden></div>
-
-  <dialog id="reports-dialog" class="dialog">
-    <h2>Reports</h2>
-    <div id="reports-list"></div>
-    <form method="dialog"><button class="btn">Close</button></form>
-  </dialog>
-
-  <dialog id="report-dialog" class="dialog">
-    <form id="report-form" method="dialog">
-      <h2>Report <span id="report-name"></span></h2>
-      <label for="report-reason">What happened?</label>
-      <textarea id="report-reason" maxlength="200" rows="3" placeholder="optional"></textarea>
-      <div class="row">
-        <button value="cancel" class="btn ghost">Cancel</button>
-        <button value="send" class="btn danger">Send report</button>
-      </div>
-    </form>
-  </dialog>
-
-  <div id="toast" class="toast" hidden></div>
-  <div id="audio-sink" hidden></div>
-
-  <script src="/assets/config.js?v=4"></script>
-  <script src="/assets/app.js?v=4"></script>
-</body>
+<body style="background:#0b0a0b"><a href="/channel/main/" style="color:#c81d25">radiochan</a></body>
 </html>

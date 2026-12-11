@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>radiochan</title>
+  <meta name="description" content="radiochan: live voice rooms in your browser. Hop on stage and talk, or just listen.">
+  <link rel="stylesheet" href="/assets/style.css?v=7">
+</head>
+<body>
+  <header class="top">
+    <a href="/channels/" class="logo-link"><i data-icon="radio" data-size="22"></i><span class="logo">radio<span>chan</span></span></a>
+    <div class="top-right"><span class="online"><span class="dot"></span><span data-online>0</span> online</span></div>
+  </header>
+  <main class="home-main">
+    <section class="hero">
+      <h1>radio<span>chan</span></h1>
+      <p>Live voice channels in your browser. Six on stage, everyone else listens and chats.</p>
+      <button id="create-btn" class="btn primary big"><i data-icon="plus"></i> Start a channel</button>
+    </section>
+
+    <section id="rooms">
+      <div class="section-head"><h2>Channels</h2><button id="create-btn-2" class="btn primary"><i data-icon="plus"></i> Start a channel</button></div>
+      <div id="rooms-list" class="rooms-grid"><p class="muted">Loading channels…</p></div>
+    </section>
+
+    <section class="how">
+      <div><b><i data-icon="volume"></i> Listen</b>No sign-up and no email. Pick any name.</div>
+      <div><b><i data-icon="hand"></i> Raise your hand</b>A host can bring you up on stage.</div>
+      <div><b><i data-icon="radio"></i> Your own frequency</b>Every channel gets an FM number and its own link to share.</div>
+    </section>
+    <p class="fine">Hosts can mute, remove and ban. Anyone can report.</p>
+  </main>
+
+  <dialog id="create-dialog" class="dialog">
+    <form id="create-form" method="dialog">
+      <h2>Start a channel</h2>
+      <label for="room-title">Channel name</label>
+      <input id="room-title" maxlength="60" placeholder="late night talk" required>
+      <p class="muted" style="font-size:.85rem">It gets a random FM number. You'll be the host, and this browser remembers it, so there's no password.</p>
+      <p id="create-error" class="error" hidden></p>
+      <div class="row">
+        <button value="cancel" formnovalidate class="btn ghost">Cancel</button>
+        <button id="create-go" value="go" class="btn primary"><i data-icon="plus"></i> Create</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="/assets/config.js?v=7"></script>
+  <script src="/assets/common.js?v=7"></script>
+  <script src="/assets/home.js?v=7"></script>
+</body>
+</html>

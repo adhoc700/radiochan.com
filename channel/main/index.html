@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>radiochan · channel</title>
+  
+  <link rel="stylesheet" href="/assets/style.css?v=7">
+</head>
+<body>
+  <div id="join-view">
+    <header class="top">
+    <a href="/channels/" class="logo-link"><i data-icon="radio" data-size="22"></i><span class="logo">radio<span>chan</span></span></a>
+    <div class="top-right"><span class="online"><span class="dot"></span><span data-online>0</span> online</span></div>
+  </header>
+    <div class="join">
+      <div class="card">
+        <h2 id="join-title"><span class="fm" id="join-fm"></span> <span id="join-name">Joining channel</span></h2>
+        <p class="sub"><i data-icon="link" data-size="15"></i><span id="join-code"></span></p>
+        <form id="join-form" autocomplete="off">
+          <label for="name">Display name</label>
+          <input id="name" maxlength="24" placeholder="pick any name" required>
+          <label for="flag-select">Flag</label>
+          <div class="flag-row"><span id="flag-preview"></span><select id="flag-select"></select></div>
+          <button type="submit" id="join-btn" class="btn primary big block" style="margin-top:1.1rem"><i data-icon="volume"></i> Tune in</button>
+        </form>
+        <p id="host-note" class="muted" style="font-size:.85rem" hidden>You created this channel, so you'll join as its host.</p>
+        <p id="join-error" class="error" hidden></p>
+        <p class="muted" style="font-size:.78rem;margin-top:1rem">No sign-up and no email. Your name and flag only show while you're here.</p>
+      </div>
+    </div>
+  </div>
+
+  <div id="app" class="app" hidden>
+    <header class="top">
+      <a href="/channels/" class="logo-link"><i data-icon="radio" data-size="22"></i><span class="logo">radio<span>chan</span></span></a>
+      <div class="room-head">
+        <span class="fm" id="room-fm"></span><h1 id="room-title"></h1>
+        <button id="code-btn" class="code-chip" title="Copy channel link"><i data-icon="copy" data-size="14"></i><span class="code-text" id="room-code"></span></button>
+      </div>
+      <div class="top-right">
+        <span class="online"><span class="dot"></span><span data-online>0</span> online</span>
+        <button id="reports-btn" class="btn ghost" hidden><i data-icon="alert"></i> <span id="report-count" class="pill">0</span></button>
+        <button id="leave-room" class="btn ghost"><i data-icon="leave"></i> Leave</button>
+      </div>
+    </header>
+
+    <main class="main">
+      <section class="room">
+        <div class="stage-wrap">
+          <div class="channel-info">
+            <span id="info-flags-wrap" class="info-item"><span class="muted">Channel speakers based in</span> <span id="info-flags" class="flags"></span></span>
+            <span class="info-item"><i data-icon="clock" data-size="15"></i> <span id="info-uptime">0m 00s</span></span>
+            <span class="info-item"><i data-icon="users" data-size="15"></i> <span id="info-count">0</span> in channel</span>
+          </div>
+          <div class="label">On stage</div>
+          <div id="stage" class="people"></div>
+        </div>
+        <div class="audience-wrap">
+          <div class="label">Listening</div>
+          <div id="audience" class="people"></div>
+        </div>
+      </section>
+      <aside class="chat">
+        <div id="chat-log" class="chat-log" aria-live="polite"></div>
+        <div id="reply-bar" class="reply-bar" hidden>
+          <i data-icon="reply" data-size="14"></i><span>Replying to <b id="reply-name"></b></span>
+          <button id="reply-cancel" class="icon-btn" aria-label="Cancel reply"><i data-icon="x" data-size="14"></i></button>
+        </div>
+        <form id="chat-form" class="chat-form" autocomplete="off">
+          <input id="chat-input" maxlength="300" placeholder="Say something">
+          <button class="icon-btn send" aria-label="Send"><i data-icon="send" data-size="17"></i></button>
+        </form>
+      </aside>
+    </main>
+
+    <footer class="controls">
+      <button id="hand-btn" class="btn"><i data-icon="hand"></i> <span>Raise hand</span></button>
+      <button id="stage-btn" class="btn primary" hidden><i data-icon="up"></i> Join stage</button>
+      <button id="mute-btn" class="btn" hidden><i data-icon="mic"></i> <span>Mute</span></button>
+      <button id="leave-stage-btn" class="btn danger" hidden><i data-icon="down"></i> Leave stage</button>
+      <button id="sound-btn" class="btn primary" hidden><i data-icon="volume"></i> Tap to turn on sound</button>
+    </footer>
+  </div>
+
+  <div id="menu" class="menu" hidden></div>
+
+  <dialog id="reports-dialog" class="dialog">
+    <h2>Reports</h2>
+    <div id="reports-list"></div>
+    <form method="dialog" class="row"><button class="btn">Close</button></form>
+  </dialog>
+
+  <dialog id="report-dialog" class="dialog">
+    <form id="report-form" method="dialog">
+      <h2>Report <span id="report-name"></span></h2>
+      <label for="report-reason">What happened?</label>
+      <textarea id="report-reason" maxlength="200" rows="3" placeholder="optional"></textarea>
+      <div class="row">
+        <button value="cancel" class="btn ghost">Cancel</button>
+        <button value="send" class="btn danger"><i data-icon="flag"></i> Send report</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast" hidden></div>
+  <div id="audio-sink" hidden></div>
+
+  <script src="/assets/config.js?v=7"></script>
+  <script src="/assets/common.js?v=7"></script>
+  <script src="/assets/app.js?v=7"></script>
+</body>
+</html>
