@@ -5,7 +5,7 @@
 (() => {
   "use strict";
   const BASE = "/assets/voice/";
-  const VER = "?v=1";
+  const VER = "?v=2";
   const DEFAULTS = { ns: true, level: true, polish: true, echo: true, clarity: false, night: false, headphones: false };
   const settings = Object.assign({}, DEFAULTS);
   try { Object.assign(settings, JSON.parse(localStorage.getItem("rc_voice") || "{}")); } catch {}
@@ -72,12 +72,20 @@
       const dest = ctx.createMediaStreamDestination();
       dest.channelCount = 1;
       let ns = null;
+      const dry = ctx.createDelay(0.1);
+      dry.delayTime.value = 992 / 48000; // the denoiser's own delay
+      const dryGain = ctx.createGain();
+      dryGain.gain.value = 0.063;
       const wire = () => {
-        try { hp.disconnect(); } catch {}
+        try { hp.disconnect(); dryGain.disconnect(); } catch {}
         if (ns) { try { ns.disconnect(); } catch {} }
         if (settings.ns && hasNs) {
           if (!ns) ns = new AudioWorkletNode(ctx, "@sapphi-red/web-noise-suppressor/rnnoise", { processorOptions: { maxChannels: 1, wasmBinary: wasm }, channelCount: 1, channelCountMode: "explicit", outputChannelCount: [1] });
           hp.connect(ns); ns.connect(polish);
+          // A trace of the room (24 dB down, time-aligned with the cleaned
+          // voice) stays in: total digital silence between words sounds like
+          // the line dropped, and the trace masks the denoiser's artefacts.
+          hp.connect(dry); dry.connect(dryGain); dryGain.connect(polish);
         } else hp.connect(polish);
         polish.port.postMessage({ opts: { level: !!settings.level, polish: !!settings.polish } });
       };
@@ -96,7 +104,7 @@
         live.delete(cap);
         raw.getTracks().forEach((t) => t.stop());
         dest.stream.getTracks().forEach((t) => t.stop());
-        try { src.disconnect(); hp.disconnect(); polish.disconnect(); } catch {}
+        try { src.disconnect(); hp.disconnect(); dry.disconnect(); dryGain.disconnect(); polish.disconnect(); } catch {}
         if (ns) { try { ns.port.postMessage("destroy"); ns.disconnect(); } catch {} }
         polish.port.onmessage = null;
         if (!live.size && ctx) ctx.suspend().catch(() => {});
