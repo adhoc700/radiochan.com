@@ -397,3 +397,26 @@ input::placeholder, textarea::placeholder { text-transform: lowercase; }
 .btn.slim { height: 32px; padding: 0 .75rem; font-size: .82rem; gap: .35rem; border-radius: 999px; }
 .top-right { gap: .9rem; }
 .person .nameline { position: relative; z-index: 2; padding: .1rem .45rem; border-radius: 999px; background: rgba(11,10,11,.82); }
+
+/* channel directory as a list of long server-style rows; each row grows with its speakers */
+.rooms-grid { display: flex; flex-direction: column; align-items: stretch; gap: .7rem; }
+.room-card {
+  flex-direction: row; align-items: center; gap: 1.6rem; min-height: 150px;
+  width: fit-content; min-width: min(760px, 100%); max-width: 100%; margin: 0 auto;
+  padding: 1.1rem 1.4rem;
+}
+.rc-info { flex: 1 1 260px; min-width: 0; display: flex; flex-direction: column; }
+.rc-info .room-meta { margin-top: .7rem; }
+.room-card .room-cast { flex: none; flex-direction: row; align-items: center; gap: 1rem; padding: 0; }
+.room-card .cast-host { gap: .35rem; }
+.room-card .pfp.cast-pfp.big { width: 84px; height: 84px; font-size: 1.9rem; }
+.room-card .cast-others { gap: .5rem; }
+.room-card .cast-others .pfp + .pfp { margin-left: 0; }
+.room-card .cast-quiet { min-width: 110px; text-align: center; }
+.rc-join { flex: none; pointer-events: none; }
+.room-card:hover .rc-join { background: var(--blood-hi); }
+@media (max-width: 720px) {
+  .room-card { flex-wrap: wrap; width: 100%; min-width: 0; gap: 1rem; }
+  .rc-info { flex-basis: 100%; }
+  .rc-join { margin-left: auto; }
+}
