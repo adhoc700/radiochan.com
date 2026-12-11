@@ -1033,3 +1033,20 @@ img.emoji { height: 1.2em; width: 1.2em; margin: 0 .06em; vertical-align: -.24em
   unicode-range: U+200D, U+FE0F, U+20E3, U+2194-21AA, U+231A-23FF, U+25AA-25FE, U+2600-27BF, U+2934-2935, U+2B05-2B55, U+3030, U+303D, U+3297, U+3299, U+1F000-1FAFF, U+E0020-E007F;
 }
 #chat-input, #emoji-search, #report-reason { font-family: "Twemoji", "Inter Variable", system-ui, sans-serif; }
+
+/* ---------- v32: footer always in view, list notes ---------- */
+.site-foot {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 40; max-width: none; margin: 0;
+  padding: .5rem 1rem calc(.5rem + env(safe-area-inset-bottom, 0px)); gap: .3rem 1.3rem; font-size: .72rem;
+  background: rgba(11,10,11,.82); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+}
+.home-main, .legal { padding-bottom: 4.5rem; }
+.site-foot.browse-foot { display: none; }
+body.browsing .site-foot.browse-foot { display: flex; }
+.browse { padding-bottom: 150px; }
+.mini { bottom: calc(46px + env(safe-area-inset-bottom, 0px)); }
+@media (max-width: 720px) { .mini { bottom: calc(44px + env(safe-area-inset-bottom, 0px)); } .site-foot { gap: .2rem .9rem; font-size: .68rem; } }
+.rooms-note { font-size: .8rem; color: var(--muted); padding: .9rem .2rem .2rem; }
+.rooms-note:first-child { padding-top: .2rem; }
+.rooms-more { height: 1px; }
+body.browsing .toast { bottom: calc(118px + env(safe-area-inset-bottom, 0px)); }
