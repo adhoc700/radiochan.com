@@ -662,3 +662,5 @@ html, body { height: 100dvh; }
   .rc-side { align-items: flex-end; justify-content: space-between; }
   .rc-join { height: 40px; }
 }
+
+.new-voice { margin: 0 .6rem .3rem; }

@@ -5,11 +5,25 @@
 (() => {
   "use strict";
   const BASE = "/assets/voice/";
-  const VER = "?v=2";
-  const DEFAULTS = { ns: true, level: true, polish: true, echo: true, clarity: false, night: false, headphones: false };
+  const VER = "?v=3";
+  const DEFAULTS = { ns: true, level: true, polish: true, echo: true, anon: false, clarity: false, night: false, headphones: false };
   const settings = Object.assign({}, DEFAULTS);
   try { Object.assign(settings, JSON.parse(localStorage.getItem("rc_voice") || "{}")); } catch {}
   const listeners = new Set();
+
+  // Anonymous voice: a fresh random disguise every visit (never stored, so
+  // two visits can't be linked by it). Pitch and vocal-tract size move in the
+  // same direction by separate random amounts, which keeps it natural.
+  let disguise = null;
+  function roll() {
+    const r = (a, b) => a + Math.random() * (b - a);
+    const deeper = disguise ? !disguise.deeper : Math.random() < 0.5;
+    const semis = r(2.6, 4.4);
+    disguise = deeper
+      ? { deeper, pitch: Math.pow(2, -semis / 12), formant: r(0.84, 0.91) }
+      : { deeper, pitch: Math.pow(2, semis / 12), formant: r(1.1, 1.17) };
+    for (const cap of live) if (cap.rewire) cap.rewire();
+  }
 
   let ctx = null;
   let ready = null;      // promise: worklets loaded
@@ -61,6 +75,7 @@
     let chain = true;
     try { await load(); } catch (e) { console.warn("voice chain unavailable", e); chain = false; }
     const raw = await navigator.mediaDevices.getUserMedia(constraints(chain));
+    if (settings.anon && !chain) { raw.getTracks().forEach((t) => t.stop()); throw new Error("anonymous voice can't run in this browser, so the mic stayed off"); }
     const cap = { raw, stream: raw, chain: false, onVad: null, onMeter: null, stop() { raw.getTracks().forEach((t) => t.stop()); } };
     if (!chain) return cap;
     try {
@@ -87,7 +102,8 @@
           // the line dropped, and the trace masks the denoiser's artefacts.
           hp.connect(dry); dry.connect(dryGain); dryGain.connect(polish);
         } else hp.connect(polish);
-        polish.port.postMessage({ opts: { level: !!settings.level, polish: !!settings.polish } });
+        if (settings.anon && !disguise) roll();
+        polish.port.postMessage({ opts: { level: !!settings.level, polish: !!settings.polish }, anon: settings.anon ? { pitch: disguise.pitch, formant: disguise.formant } : null });
       };
       src.connect(hp);
       wire();
@@ -112,6 +128,8 @@
       live.add(cap);
     } catch (e) {
       console.warn("voice chain failed, sending the plain mic", e);
+      // never fall back to the real voice while anonymous voice is on
+      if (settings.anon) { cap.stop(); throw new Error("anonymous voice couldn't start, so the mic stayed off"); }
     }
     return cap;
   }
@@ -124,7 +142,7 @@
   }
 
   window.RCVoice = {
-    settings, set, capture,
+    settings, set, capture, roll,
     onChange(fn) { listeners.add(fn); },
     // changing these needs the mic to be reopened
     needsReopen: (key) => key === "echo" || (key === "ns" && !hasNs),
