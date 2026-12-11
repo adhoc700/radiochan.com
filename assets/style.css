@@ -497,3 +497,19 @@ input::placeholder, textarea::placeholder { text-transform: lowercase; }
 /* channel names are shown in quotes */
 .room-title::before, #room-title::before, #join-name.quoted::before { content: "\201C"; }
 .room-title::after, #room-title::after, #join-name.quoted::after { content: "\201D"; }
+
+/* simplification pass */
+.hero { padding: 2.2rem 0 1.4rem; }
+.hero h1 { font-size: clamp(2.6rem, 7vw, 4.2rem); }
+.hero p { margin: .7rem auto 0; font-size: 1rem; }
+.rc-fm { font: 700 .78rem ui-monospace, SFMono-Regular, Menlo, monospace; color: #ff6b6f; letter-spacing: .02em; }
+.room-card .room-meta > span + span::before { content: "·"; margin-right: .9rem; color: rgba(255,255,255,.25); }
+.room-card .room-meta { gap: 0 .9rem; }
+.room-card { min-height: 96px; }
+.rc-count { min-width: 0; white-space: nowrap; }
+.channel-info { font-size: .8rem; }
+.channel-info .info-item + .info-item::before { content: "·"; margin-right: .7rem; color: rgba(255,255,255,.25); }
+.channel-info { gap: .4rem .7rem; }
+.channel-info .info-item[hidden] + .info-item::before { content: none; }
+.top-right .btn.slim { color: var(--muted); }
+.top-right .btn.slim:hover { color: var(--text); }
