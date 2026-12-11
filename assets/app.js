@@ -900,7 +900,15 @@
     const stick = log.scrollHeight - log.scrollTop - log.clientHeight < 60;
     const byId = new Map(chat.map((c) => [c.id, c]));
     log.textContent = "";
-    for (const c of chat) log.appendChild(chatRow(c, byId));
+    // Messages from the same person within a few minutes read as one block:
+    // the picture and name show once, the rest line up under the first.
+    let prev = null;
+    for (const c of chat) {
+      const row = chatRow(c, byId);
+      if (prev && !c.sys && !prev.sys && prev.from === c.from && prev.name === c.name && !c.replyTo && !c.deleted && !prev.deleted && c.at - prev.at < 300000) row.classList.add("cont");
+      log.appendChild(row);
+      prev = c;
+    }
     if (stick) log.scrollTop = log.scrollHeight;
     renderPin();
   }
