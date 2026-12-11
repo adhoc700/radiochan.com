@@ -850,17 +850,8 @@ h1, h2 { letter-spacing: -.03em; font-weight: 680; }
 /* emoji drifting up behind the stage */
 .float-layer { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 0; }
 .room > :not(.float-layer) { position: relative; z-index: 1; }
-.float-emo {
-  position: absolute; bottom: -48px; transform: translateX(-50%);
-  font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif; line-height: 1;
-  opacity: 0; animation: rise var(--dur, 5.5s) cubic-bezier(.3,.1,.4,1) forwards; will-change: transform, opacity;
-}
-@keyframes rise {
-  0% { transform: translate(-50%, 0) scale(.6); opacity: 0; }
-  12% { opacity: .85; transform: translate(calc(-50% + var(--sway) * .4), -10vh) scale(1); }
-  55% { transform: translate(calc(-50% - var(--sway)), -48vh) scale(1.04); opacity: .6; }
-  100% { transform: translate(calc(-50% + var(--sway)), -92vh) scale(1.1); opacity: 0; }
-}
+.float-emo { position: absolute; bottom: -48px; left: 0; line-height: 1; opacity: 0; will-change: transform, opacity; }
+
 
 /* ---------- v27: browser tools, new channels, rolling numbers, miniplayer ---------- */
 .roll-d { display: inline-block; position: relative; overflow: hidden; height: 1.25em; line-height: 1.25em; vertical-align: bottom; }
@@ -1016,11 +1007,29 @@ img.emoji { height: 1.2em; width: 1.2em; margin: 0 .06em; vertical-align: -.24em
 .report-chat { border-left: 2px solid var(--line); padding-left: .7rem; margin: .5rem 0; font-size: .86rem; color: var(--muted); display: grid; gap: .2rem; overflow-wrap: anywhere; }
 .report-card .row { display: flex; gap: .5rem; flex-wrap: wrap; margin-top: .7rem; }
 .report-card .row a.btn { text-decoration: none; }
-.tos-field { display: flex; align-items: flex-start; gap: .6rem; margin: 1rem 0 0; font-size: .84rem; color: #d5cfd2; line-height: 1.4; cursor: pointer; text-transform: none; }
+.tos-field {
+  display: flex; align-items: center; gap: .75rem; margin: 1rem 0 0; padding: .7rem .85rem; border: 1px solid var(--line); border-radius: 14px;
+  background: rgba(255,255,255,.025); font-size: .84rem; color: #d5cfd2; line-height: 1.35; cursor: pointer; text-transform: none; transition: border-color .15s, background .15s;
+}
+.tos-field:hover { border-color: #4a4247; }
+.tos-field:has(input:checked) { border-color: rgba(200,29,37,.6); background: rgba(164,22,26,.1); }
 .tos-field[hidden] { display: none; }
-.tos-field input { appearance: none; -webkit-appearance: none; flex: none; width: 18px; height: 18px; margin: 1px 0 0; border: 1.5px solid #5a5055; border-radius: 6px; background: transparent; cursor: pointer; display: grid; place-items: center; transition: background .15s, border-color .15s; }
-.tos-field input:checked { background: var(--blood); border-color: var(--blood-hi); }
-.tos-field input:checked::after { content: ""; width: 9px; height: 5px; border-left: 2px solid #fff; border-bottom: 2px solid #fff; transform: rotate(-45deg) translateY(-1px); }
+.tos-field input {
+  appearance: none; -webkit-appearance: none; flex: none; box-sizing: border-box; width: 22px; height: 22px; margin: 0; padding: 0;
+  border: 1.5px solid #6a5f64; border-radius: 7px; cursor: pointer; transition: background-color .15s, border-color .15s;
+  background: transparent center / 14px 14px no-repeat;
+}
+.tos-field input:checked {
+  border-color: var(--blood-hi); background-color: var(--blood);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E");
+}
 .tos-field input:focus-visible { outline: 2px solid var(--blood-hi); outline-offset: 2px; }
 .tos-field a { color: #ff9c9f; text-decoration: none; }
 .tos-field a:hover { text-decoration: underline; }
+
+/* ---------- v31: twemoji in text boxes ---------- */
+@font-face {
+  font-family: "Twemoji"; src: url("/assets/fonts/twemoji-colr.woff2") format("woff2"); font-display: swap;
+  unicode-range: U+200D, U+FE0F, U+20E3, U+2194-21AA, U+231A-23FF, U+25AA-25FE, U+2600-27BF, U+2934-2935, U+2B05-2B55, U+3030, U+303D, U+3297, U+3299, U+1F000-1FAFF, U+E0020-E007F;
+}
+#chat-input, #emoji-search, #report-reason { font-family: "Twemoji", "Inter Variable", system-ui, sans-serif; }
