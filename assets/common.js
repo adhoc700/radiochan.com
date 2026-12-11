@@ -18,6 +18,7 @@
     hand: '<path d="M7.5 12V6.5a1.5 1.5 0 0 1 3 0V11"/><path d="M10.5 10.5V4.5a1.5 1.5 0 0 1 3 0V11"/><path d="M13.5 11V6a1.5 1.5 0 0 1 3 0v8.5A6.5 6.5 0 0 1 10 21a6 6 0 0 1-5-2.7l-2-3.4a1.5 1.5 0 0 1 2.6-1.5L7.5 15"/>',
     hammer: '<path d="m15 12-8.373 8.373a1 1 0 1 1-3-3L12 9"/><path d="m18 15 4-4"/><path d="m21.5 11.5-1.914-1.914A2 2 0 0 1 19 8.172V7l-2.26-2.26a6 6 0 0 0-4.202-1.756L9 2.96l.92.82A6.18 6.18 0 0 1 12 8.4V10l2 2h1.172a2 2 0 0 1 1.414.586L18.5 14.5"/>',
     fm: '<path d="M7 7l10-4"/><rect x="3" y="7" width="18" height="13" rx="2.5"/><circle cx="8.5" cy="13.5" r="2.6"/><path d="M14.5 11.5h3.5M14.5 15.5h3.5"/>',
+    sticker: '<path d="M15.5 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V8.5L15.5 3Z"/><path d="M14 3v4a2 2 0 0 0 2 2h4"/><path d="M8 13h.01"/><path d="M16 13h.01"/><path d="M10 16s.8 1 2 1c1.3 0 2-1 2-1"/>',
     crown: '<path d="M2 7l4.5 10h11L22 7l-5.5 4L12 4l-4.5 7z"/><path d="M6 20h12"/>',
     flag: '<path d="M5 21V4"/><path d="M5 4h12l-2.5 4.5L17 13H5"/>',
     link: '<path d="M10 14a4 4 0 0 0 5.66 0l3-3a4 4 0 0 0-5.66-5.66l-1 1"/><path d="M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 0 0 5.66 5.66l1-1"/>',
@@ -135,7 +136,9 @@
     for (const ch of s) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
     return h % 360;
   }
-  function avatar(name, cls = "") {
+  const picUrl = (n) => `/assets/pics/${n}.svg`;
+  const picOk = (n) => typeof n === "string" && /^[a-z0-9-]{1,60}$/.test(n);
+  function avatar(name, cls = "", pic = "") {
     const a = document.createElement("div");
     a.className = "pfp " + cls;
     const h = hue(name);
@@ -143,6 +146,15 @@
     const letter = document.createElement("span");
     letter.textContent = ([...name][0] || "?").toUpperCase();
     a.appendChild(letter);
+    if (picOk(pic)) {
+      // a picture from the site's own library; the letter comes back if it can't load
+      const im = document.createElement("img");
+      im.className = "pfp-pic"; im.alt = ""; im.draggable = false; im.decoding = "async";
+      im.addEventListener("error", () => { im.remove(); a.classList.remove("has-pic"); });
+      im.src = picUrl(pic);
+      a.classList.add("has-pic");
+      a.appendChild(im);
+    }
     return a;
   }
   // flag + name line
@@ -298,13 +310,13 @@
       role.className = "cast-role";
       role.textContent = hp === host ? "host" : "co-host";
       who.append(nameLine(hp), role);
-      h.append(avatar(hp.name, "cast-pfp big"), who);
+      h.append(avatar(hp.name, "cast-pfp big", hp.pic), who);
       cast.appendChild(h);
     }
     if (others.length) {
       const row = document.createElement("div");
       row.className = "cast-others";
-      others.slice(0, 5).forEach((p) => { const av = avatar(p.name, "cast-pfp"); av.title = p.name; row.appendChild(av); });
+      others.slice(0, 5).forEach((p) => { const av = avatar(p.name, "cast-pfp", p.pic); av.title = p.name; row.appendChild(av); });
       cast.appendChild(row);
     }
 
@@ -471,7 +483,7 @@
   // tunes in, and remembered in this browser.
   const tosAccepted = () => localStorage.getItem("rc_tos") === "1";
 
-  window.RC = { tosAccepted, WS, HTTP, uptime, fmBadge, catChip, CATEGORIES, icon, hydrateIcons, flagEl, countryName, FLAGS, avatar, nameLine, onLobby, renderRooms, createRoom, roll, emojiImg, emojify, EMOJI_RE };
+  window.RC = { tosAccepted, WS, HTTP, uptime, fmBadge, catChip, CATEGORIES, icon, hydrateIcons, picUrl, picOk, flagEl, countryName, FLAGS, avatar, nameLine, onLobby, renderRooms, createRoom, roll, emojiImg, emojify, EMOJI_RE };
   hydrateIcons();
   connectLobby();
 })();
