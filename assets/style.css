@@ -715,3 +715,21 @@ html, body { height: 100dvh; }
 .sw-row.sw-inline { padding: .7rem 0 .2rem; text-transform: lowercase; }
 .sw-row.sw-inline:hover { background: none; }
 #private-tag { color: #fff; }
+
+/* ---------- roles, encryption lines, channel panel ---------- */
+.role { font-size: .66rem; letter-spacing: .08em; color: var(--muted); margin-top: -.35rem; }
+.person.is-owner .role { color: #ff8a8d; }
+.person.chat-muted .uname { opacity: .55; }
+.enc-line { display: flex; align-items: center; justify-content: center; gap: .15rem; font-size: .68rem; letter-spacing: .03em; color: #6f666a; padding: .45rem .6rem 0; }
+.enc-line.e2e { color: #fff; }
+.chat .enc-line { padding: .6rem .6rem .1rem; }
+.btn.dock.hang .ico { background: var(--blood); border-color: var(--blood); --ico-bg: var(--blood); }
+.btn.dock.hang:hover .ico { background: var(--blood-hi); border-color: var(--blood-hi); }
+.btn.dock.hang .dock-label { font-size: .68rem; }
+#rec-btn.on .ico { background: var(--blood); border-color: var(--blood); animation: pulse 1.6s infinite; }
+.set-field { display: flex; flex-direction: column; gap: .3rem; margin: .7rem .6rem .2rem; font-size: .76rem; color: var(--muted); }
+.set-field input, .set-field select { background: var(--bg); }
+.end-channel { margin: .9rem .6rem .3rem; }
+.sw-row.locked { opacity: .55; }
+.cast-role { font-size: .66rem; letter-spacing: .08em; color: var(--muted); }
+.room-card .room-cast { flex-wrap: wrap; }
