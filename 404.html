@@ -8,7 +8,7 @@
   <link rel="icon" type="image/png" href="/assets/icon-192.png">
   <link rel="apple-touch-icon" href="/assets/icon-192.png">
   <script>if (!/^\/(room|channel)\/[a-z0-9]{3,12}\/?$/.test(location.pathname)) location.replace("/channels/");</script>
-  <link rel="stylesheet" href="/assets/style.css?v=35">
+  <link rel="stylesheet" href="/assets/style.css?v=36">
 </head>
 <body>
   <div id="app" class="app">
@@ -81,6 +81,7 @@
         <form id="chat-form" class="chat-form" autocomplete="off">
           <span id="chat-count" class="chat-count" hidden></span>
           <button type="button" id="emoji-btn" class="icon-btn emoji-btn" aria-label="Emoji"><i data-icon="smile" data-size="19"></i></button>
+          <button type="button" id="sticker-btn" class="icon-btn emoji-btn" aria-label="Stickers" title="stickers"><i data-icon="sticker" data-size="19"></i></button>
           <textarea id="chat-input" rows="1" maxlength="500" placeholder="Say something" enterkeyhint="send"></textarea>
           <div id="cmd-bar" class="cmd-bar" hidden></div>
           <button class="icon-btn send" aria-label="Send"><i data-icon="send" data-size="17"></i></button>
@@ -115,6 +116,9 @@
       <h2>profile</h2>
       <label for="profile-name">Display name</label>
       <input id="profile-name" maxlength="20" required>
+      <label>Picture</label>
+      <div class="prof-pic-row"><div id="profile-pic"></div><span class="muted">pick one below, it shows next to your name everywhere</span><button type="button" id="profile-nopic" class="btn ghost slim" hidden>use my initial</button></div>
+      <div id="profile-pics"></div>
       <p class="muted" style="font-size:.85rem">kept in this browser and used in every channel. your flag comes from your connection and can't be changed</p>
       <p id="profile-error" class="error" hidden></p>
       <div class="row">
@@ -197,9 +201,10 @@
   <div id="audio-sink" hidden></div>
 
   <script src="/assets/config.js?v=16"></script>
-  <script src="/assets/common.js?v=34"></script>
+  <script src="/assets/common.js?v=35"></script>
   <script src="/assets/emoji.js?v=2"></script>
+  <script src="/assets/pics.js?v=1"></script>
   <script src="/assets/voice.js?v=23"></script>
-  <script src="/assets/app.js?v=36"></script>
+  <script src="/assets/app.js?v=37"></script>
 </body>
 </html>
