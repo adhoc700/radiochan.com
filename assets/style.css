@@ -396,3 +396,4 @@ button, .btn, .tab { text-transform: lowercase; }
 input::placeholder, textarea::placeholder { text-transform: lowercase; }
 .btn.slim { height: 32px; padding: 0 .75rem; font-size: .82rem; gap: .35rem; border-radius: 999px; }
 .top-right { gap: .9rem; }
+.person .nameline { position: relative; z-index: 2; padding: .1rem .45rem; border-radius: 999px; background: rgba(11,10,11,.82); }
