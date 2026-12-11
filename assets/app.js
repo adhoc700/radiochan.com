@@ -48,7 +48,12 @@
 
   let pubPC = null;
   let pubSender = null;
-  let micStream = null;
+  let micCap = null;      // open mic + voice chain (RCVoice.capture)
+  let oneVoice = false;   // channel setting: one voice at a time
+  let floor = { uid: "", host: false };
+  let talking = false;
+  let talkTimer = 0;
+  let unread = 0;
   let selfMuted = false;
   let publishing = false;
 
@@ -176,6 +181,7 @@
       case "hello":
         setTitle(m.title, m.fm);
         category = m.category || "";
+        oneVoice = !!m.oneVoice;
         if (m.country !== undefined && m.country !== detected) { detected = m.country; previewFlag(); }
         if (!me) {
           // Not tuned in yet: show the channel, but play nothing.
@@ -191,6 +197,8 @@
         amOwner = m.owner;
         setTitle(m.title, m.fm);
         category = m.category || "";
+        oneVoice = !!m.oneVoice;
+        floor = { uid: "", host: false };
         $("join-view").hidden = true;
         $("tunein-btn").hidden = true;
         document.body.classList.add("tuned");
@@ -218,12 +226,25 @@
         m.ok ? p.resolve(m.data) : p.reject(new Error(m.error));
         break;
       }
+      case "oneVoice":
+        oneVoice = !!m.on;
+        if (oneVoice && talking) send({ t: "vad", on: true });
+        rerouteAll();
+        renderSound();
+        render();
+        break;
+      case "floor":
+        floor = { uid: m.uid || "", host: !!m.host };
+        rerouteAll();
+        renderGap();
+        break;
       case "onStage":
         selfMuted = false;
-        startPublishing();
+        startPublishing().then(rerouteAll);
         break;
       case "offStage":
         stopPublishing();
+        rerouteAll();
         break;
       case "hostMuted":
         if (m.muted) { stopPublishing(); toast("A host muted you."); }
@@ -361,7 +382,12 @@
     mb.append(icon(selfMuted || hm ? "micOff" : "mic"), document.createTextNode(hm ? " Muted by host" : selfMuted ? " Unmute" : " Mute"));
     mb.disabled = !!hm;
     mb.classList.toggle("on", selfMuted || !!hm);
+    $("one-voice-tag").hidden = !oneVoice;
+    renderGap();
+    if (soundOpen && onStage !== lastOnStage) renderSound();
+    lastOnStage = onStage;
   }
+  let lastOnStage = false;
 
   // ---------- user menu ----------
   function openMenu(u, ev) {
@@ -419,6 +445,7 @@
       add("flag", "Report", () => openReport(u), true);
     }
     menu.hidden = false;
+    document.body.classList.add("menu-open");
     const r = menu.getBoundingClientRect();
     menu.style.left = Math.max(8, Math.min(ev.clientX, innerWidth - r.width - 8)) + "px";
     menu.style.top = Math.max(8, Math.min(ev.clientY, innerHeight - r.height - 8)) + "px";
@@ -433,7 +460,7 @@
     return false;
   }
 
-  function closeMenu() { $("menu").hidden = true; }
+  function closeMenu() { $("menu").hidden = true; document.body.classList.remove("menu-open"); }
   document.addEventListener("click", closeMenu);
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeMenu(); });
 
@@ -498,6 +525,7 @@
   let renderQueued = false;
   function chatMsg(c) {
     chat.push(c);
+    if (!document.body.classList.contains("chat-open") && !c.sys) { unread++; renderUnread(); }
     while (chat.length > 300) chat.shift();
     queueChatRender();
   }
@@ -727,10 +755,12 @@
     if (selfMuted) return releaseMic();
     if (!pubSender) return;
     try {
-      micStream = await getMic();
+      micCap = await getMic();
       if (selfMuted || !pubSender) { releaseMic(); return; }
-      await pubSender.replaceTrack(micStream.getAudioTracks()[0]);
-      watchLevel(me, micStream);
+      const track = micCap.stream.getAudioTracks()[0];
+      try { track.contentHint = "speech"; } catch {}
+      await pubSender.replaceTrack(track);
+      watchLevel(me, micCap.stream);
     } catch (err) {
       toast("Couldn't turn your mic back on: " + err.message);
       selfMuted = true;
@@ -762,24 +792,51 @@
   }
 
   // ---------- publishing (on stage) ----------
-  function getMic() {
-    return navigator.mediaDevices.getUserMedia({
-      audio: {
-        channelCount: 1,
-        sampleRate: 48000,
-        sampleSize: 16,
-        echoCancellation: true,
-        noiseSuppression: true,
-        autoGainControl: true,
-      },
-    });
+  // The mic goes through the on-device voice chain (assets/voice.js): noise
+  // removal, auto level, tone, de-esser, compressor, limiter. What comes out
+  // is what gets sent.
+  async function getMic() {
+    const cap = await RCVoice.capture();
+    cap.onVad = (on) => setTalking(on);
+    cap.onMeter = (m) => { if (soundOpen) paintMeter(m); };
+    return cap;
+  }
+
+  function setTalking(on) {
+    talking = on;
+    clearInterval(talkTimer);
+    if (oneVoice) {
+      send({ t: "vad", on });
+      // keep-alive while a long sentence runs
+      if (on) talkTimer = setInterval(() => { if (talking && oneVoice) send({ t: "vad", on: true }); }, 10000);
+    }
+    renderGap();
+  }
+
+  function closeCap() {
+    if (micCap) micCap.stop();
+    micCap = null;
+    if (talking) setTalking(false);
   }
 
   function releaseMic() {
     if (pubSender) pubSender.replaceTrack(null).catch(() => {});
-    if (micStream) micStream.getTracks().forEach((t) => t.stop());
-    micStream = null;
+    closeCap();
     meters.delete(me);
+  }
+
+  // Reopen the mic after a setting that changes how it is captured.
+  async function reopenMic() {
+    if (!pubSender || selfMuted || !micCap) return;
+    try {
+      const next = await getMic();
+      if (selfMuted || !pubSender) { next.stop(); return; }
+      const old = micCap;
+      micCap = next;
+      await pubSender.replaceTrack(next.stream.getAudioTracks()[0]);
+      old.stop();
+      watchLevel(me, next.stream);
+    } catch (err) { console.warn("mic reopen failed", err); }
   }
 
   // Opus tuning: speech-optimised full-band mono with forward error correction,
@@ -803,11 +860,11 @@
     if (mine && mine.hostMuted) return;
     publishing = true;
     try {
-      micStream = await getMic();
-      if (!publishing) { micStream.getTracks().forEach((t) => t.stop()); micStream = null; return; }
-      const track = micStream.getAudioTracks()[0];
+      micCap = await getMic();
+      if (!publishing) { closeCap(); return; }
+      const track = micCap.stream.getAudioTracks()[0];
       try { track.contentHint = "speech"; } catch {}
-      watchLevel(me, micStream);
+      watchLevel(me, micCap.stream);
       pubPC = new RTCPeerConnection({ iceServers: ICE, bundlePolicy: "max-bundle" });
       const tr = pubPC.addTransceiver(track, {
         direction: "sendonly",
@@ -830,8 +887,7 @@
 
   function stopPublishing() {
     publishing = false;
-    if (micStream) micStream.getTracks().forEach((t) => t.stop());
-    micStream = null;
+    closeCap();
     if (pubPC) pubPC.close();
     pubPC = null;
     pubSender = null;
@@ -850,7 +906,7 @@
     if (subPC) subPC.close();
     subPC = null;
     subReady = null;
-    for (const p of pulled.values()) { if (p.gain) p.gain.disconnect(); p.audio.remove(); }
+    for (const p of pulled.values()) { unroute(p); p.audio.remove(); }
     pulled.clear();
     midToTrack.clear();
   }
@@ -896,7 +952,7 @@
     const liveNames = new Set(live.map((u) => u.track));
     for (const [name, p] of pulled) {
       if (!liveNames.has(name)) {
-        if (p.gain) p.gain.disconnect();
+        unroute(p);
         p.audio.srcObject = null;
         p.audio.remove();
         pulled.delete(name);
@@ -928,26 +984,94 @@
     }
   }
 
-  // ---------- per-person volume (only on this device) ----------
-  // 0-100% uses the audio element; above 100% routes through a WebAudio gain
-  // (the element stays attached but muted, which Chrome needs for remote audio).
+  // ---------- how you hear others (only on this device) ----------
+  // Each voice normally plays through a plain audio element, so the browser's
+  // echo cancellation keeps working; its volume carries your per-person
+  // slider and the "one voice at a time" turn-down. Voices go through WebAudio
+  // only for more than 100% volume, or for clarity boost / night mode (which
+  // are held back while you're on stage unless you're wearing headphones).
   const vols = new Map();
+  const DUCK = 0.2; // about -14 dB
+  let bus = null;
+
+  function fxOn() {
+    const s = RCVoice.settings;
+    const mine = myUser();
+    return (s.clarity || s.night) && (!(mine && mine.stage) || s.headphones);
+  }
+
+  function ducked(uid) {
+    if (!oneVoice) return false;
+    const u = users.find((x) => x.id === uid);
+    if (!u || u.host) return false;
+    return floor.host || (!!floor.uid && floor.uid !== uid);
+  }
+
+  function buildBus() {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    if (bus) { for (const n of bus.nodes) { try { n.disconnect(); } catch {} } }
+    else bus = { input: audioCtx.createGain(), nodes: [] };
+    const s = RCVoice.settings;
+    bus.nodes = [];
+    let tail = bus.input;
+    try { tail.disconnect(); } catch {}
+    const add = (n) => { tail.connect(n); bus.nodes.push(n); tail = n; };
+    if (s.clarity) {
+      const mud = audioCtx.createBiquadFilter(); mud.type = "peaking"; mud.frequency.value = 280; mud.Q.value = 0.9; mud.gain.value = -2.5;
+      const pres = audioCtx.createBiquadFilter(); pres.type = "highshelf"; pres.frequency.value = 3200; pres.gain.value = 4;
+      add(mud); add(pres);
+    }
+    if (s.night) {
+      const c = audioCtx.createDynamicsCompressor();
+      c.threshold.value = -34; c.knee.value = 14; c.ratio.value = 6; c.attack.value = 0.004; c.release.value = 0.22;
+      const up = audioCtx.createGain(); up.gain.value = 1.6;
+      add(c); add(up);
+    }
+    tail.connect(audioCtx.destination);
+  }
+
+  function unroute(p) {
+    clearInterval(p.ramp);
+    if (p.gain) { try { p.gain.disconnect(); } catch {} p.gain = null; }
+    if (p.src) { try { p.src.disconnect(); } catch {} p.src = null; }
+    p.out = null;
+  }
+
   function applyVolume(p) {
-    const v = vols.has(p.speaker) ? vols.get(p.speaker) : 1;
-    if (v <= 1) {
-      if (p.gain) { p.gain.disconnect(); p.gain = null; }
+    const v = (vols.has(p.speaker) ? vols.get(p.speaker) : 1) * (ducked(p.speaker) ? DUCK : 1);
+    const fx = fxOn();
+    clearInterval(p.ramp);
+    if (!fx && v <= 1) {
+      if (p.gain) unroute(p);
       p.audio.muted = false;
-      p.audio.volume = v;
+      // glide over ~150 ms so a turn-down never clicks
+      const from = p.audio.volume;
+      let i = 0;
+      if (Math.abs(from - v) < 0.02) { p.audio.volume = v; return; }
+      p.ramp = setInterval(() => {
+        i++;
+        p.audio.volume = Math.max(0, Math.min(1, from + (v - from) * (i / 8)));
+        if (i >= 8) clearInterval(p.ramp);
+      }, 19);
       return;
     }
     if (!p.stream) return;
     audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    if (fx && !bus) buildBus();
     if (!p.gain) {
+      p.src = audioCtx.createMediaStreamSource(p.stream);
       p.gain = audioCtx.createGain();
-      audioCtx.createMediaStreamSource(p.stream).connect(p.gain).connect(audioCtx.destination);
+      p.gain.gain.value = v;
+      p.src.connect(p.gain);
+      p.out = null;
     }
-    p.gain.gain.value = v;
+    const out = fx ? bus.input : audioCtx.destination;
+    if (p.out !== out) { try { p.gain.disconnect(); } catch {} p.gain.connect(out); p.out = out; }
+    p.gain.gain.setTargetAtTime(v, audioCtx.currentTime, 0.05);
     p.audio.muted = true;
+  }
+  function rerouteAll() {
+    for (const p of pulled.values()) applyVolume(p);
   }
   function setVolume(uid, v) {
     vols.set(uid, v);
@@ -959,6 +1083,198 @@
     resetSub();
     subChain = Promise.resolve();
     meters.clear();
+  }
+
+  // ---------- sound panel ----------
+  // Always one tap away at the top: switches for your own voice, for how you
+  // hear others, a mic check, and (hosts) one voice at a time.
+  let soundOpen = false;
+  const MINE = [
+    ["ns", "noise removal", "fans, keyboards and street noise are removed on your device"],
+    ["level", "auto level", "quiet or loud, everyone lands at the same volume"],
+    ["polish", "voice polish", "smooths tone, harsh s sounds and sudden peaks"],
+    ["echo", "echo cancellation", "turn this off only if you wear headphones"],
+  ];
+  const HEAR = [
+    ["clarity", "clarity boost", "lifts consonants so words are easier to follow"],
+    ["night", "night mode", "evens out loud and quiet moments"],
+    ["headphones", "i'm wearing headphones", "keeps the two above on while you're on stage"],
+  ];
+
+  function switchRow(label, desc, on, fn) {
+    const row = document.createElement("button");
+    row.type = "button";
+    row.className = "sw-row";
+    row.setAttribute("role", "switch");
+    row.setAttribute("aria-checked", on ? "true" : "false");
+    const txt = document.createElement("span");
+    txt.className = "sw-text";
+    const a = document.createElement("span"); a.className = "sw-label"; a.textContent = label;
+    const b = document.createElement("span"); b.className = "sw-desc"; b.textContent = desc;
+    txt.append(a, b);
+    const knob = document.createElement("span");
+    knob.className = "sw";
+    row.append(txt, knob);
+    row.addEventListener("click", (e) => { e.stopPropagation(); fn(row.getAttribute("aria-checked") !== "true"); });
+    return row;
+  }
+
+  function renderSound() {
+    if (!soundOpen) return;
+    const body = $("sound-body");
+    const keep = $("mic-check");
+    body.textContent = "";
+    const sec = (title) => { const h = document.createElement("div"); h.className = "sound-sec"; h.textContent = title; body.appendChild(h); };
+    const S = RCVoice.settings;
+
+    sec("your voice");
+    const meter = document.createElement("div");
+    meter.className = "voice-meter";
+    meter.id = "voice-meter";
+    meter.innerHTML = '<span class="vm-bar"><i></i></span><span class="vm-text"></span>';
+    meter.hidden = !micCap;
+    body.appendChild(meter);
+    for (const [k, label, desc] of MINE) {
+      body.appendChild(switchRow(label, desc, !!S[k], (v) => {
+        RCVoice.set(k, v);
+        if (RCVoice.needsReopen(k) || (micCap && !micCap.chain)) reopenMic();
+        renderSound();
+      }));
+    }
+    body.appendChild(keep);
+
+    sec("how you hear others");
+    for (const [k, label, desc] of HEAR) {
+      body.appendChild(switchRow(label, desc, !!S[k], (v) => {
+        RCVoice.set(k, v);
+        if (bus) buildBus();
+        rerouteAll();
+        renderSound();
+      }));
+    }
+    const mine = myUser();
+    if ((S.clarity || S.night) && mine && mine.stage && !S.headphones) {
+      const n = document.createElement("div");
+      n.className = "sound-note";
+      n.textContent = "paused while you're on stage so your mic doesn't pick up an echo. tick headphones to keep them on";
+      body.appendChild(n);
+    }
+
+    if (amHost) {
+      sec("channel");
+      body.appendChild(switchRow("one voice at a time", "when people talk over each other, the first voice stays clear and the rest are turned down until there's a gap. hosts are never turned down", oneVoice, (v) => send({ t: "host", action: "oneVoice", on: v })));
+    }
+  }
+
+  function paintMeter(m) {
+    const el = $("voice-meter");
+    if (!el) return;
+    el.hidden = false;
+    const db = 20 * Math.log10(Math.max(m.peak, 1e-4));
+    el.querySelector("i").style.width = Math.max(0, Math.min(100, (db + 48) / 48 * 100)) + "%";
+    const g = Math.round(m.gain);
+    el.querySelector(".vm-text").textContent = !RCVoice.settings.level ? "auto level off" : g === 0 ? "level is right" : g > 0 ? `lifted ${g} db` : `lowered ${-g} db`;
+  }
+
+  function openSound(open) {
+    soundOpen = open;
+    $("sound-panel").hidden = !open;
+    document.body.classList.toggle("sound-open", open);
+    $("voice-btn").classList.toggle("on", open);
+    if (open) renderSound();
+  }
+  $("voice-btn").addEventListener("click", (e) => { e.stopPropagation(); closeMenu(); setChat(false); openSound(!soundOpen); });
+  $("sound-close").addEventListener("click", () => openSound(false));
+  $("sound-panel").addEventListener("click", (e) => e.stopPropagation());
+  document.addEventListener("click", () => { if (soundOpen) openSound(false); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") { openSound(false); setChat(false); } });
+
+  // mic check: five seconds, then hear the plain mic against the radiochan voice
+  let checkAudio = null;
+  let checkBusy = false;
+  function checkPlay(url, btn) {
+    if (checkAudio) { checkAudio.pause(); checkAudio = null; }
+    for (const b of $("mic-check").querySelectorAll(".btn")) b.classList.remove("on");
+    checkAudio = new Audio(url);
+    btn.classList.add("on");
+    checkAudio.onended = () => btn.classList.remove("on");
+    checkAudio.play().catch(() => {});
+  }
+  $("check-btn").addEventListener("click", async (e) => {
+    e.stopPropagation();
+    if (checkBusy) return;
+    if (typeof MediaRecorder === "undefined") return toast("this browser can't record a mic check");
+    checkBusy = true;
+    const btn = $("check-btn"), out = $("check-out"), note = $("check-note");
+    out.hidden = true;
+    let cap = null;
+    try {
+      cap = await RCVoice.capture();
+      const rec = (stream) => new Promise((resolve) => {
+        const chunks = [];
+        const r = new MediaRecorder(stream);
+        r.ondataavailable = (ev) => { if (ev.data.size) chunks.push(ev.data); };
+        r.onstop = () => resolve(URL.createObjectURL(new Blob(chunks, { type: r.mimeType })));
+        r.start();
+        setTimeout(() => { try { r.stop(); } catch { resolve(""); } }, 5000);
+      });
+      btn.classList.add("recording");
+      note.textContent = "recording, say a few sentences";
+      let left = 5;
+      btn.lastChild.textContent = ` ${left}`;
+      const tick = setInterval(() => { left--; if (left > 0) btn.lastChild.textContent = ` ${left}`; }, 1000);
+      const [raw, done] = await Promise.all([rec(cap.raw), cap.chain ? rec(cap.stream) : Promise.resolve("")]);
+      clearInterval(tick);
+      $("check-raw").onclick = (ev) => { ev.stopPropagation(); checkPlay(raw, $("check-raw")); };
+      $("check-done").onclick = (ev) => { ev.stopPropagation(); checkPlay(done || raw, $("check-done")); };
+      $("check-done").hidden = !done;
+      out.hidden = false;
+      note.textContent = done ? "compare your plain mic with what the channel hears" : "this is what the channel hears";
+      if (done) checkPlay(done, $("check-done"));
+    } catch (err) {
+      note.textContent = "couldn't open your mic. check the browser's mic permission";
+    } finally {
+      if (cap) cap.stop();
+      btn.classList.remove("recording");
+      btn.lastChild.textContent = " mic check";
+      checkBusy = false;
+    }
+  });
+
+  // "waiting for a gap": shown while you talk but someone else has the floor
+  function renderGap() {
+    $("gap-hint").hidden = !(me && oneVoice && talking && ducked(me));
+  }
+
+  // ---------- phone layout: chat as a sheet ----------
+  function renderUnread() {
+    const b = $("chat-unread");
+    b.hidden = !unread;
+    b.textContent = unread > 99 ? "99+" : String(unread);
+  }
+  function setChat(open) {
+    document.body.classList.toggle("chat-open", open);
+    if (open) {
+      unread = 0;
+      renderUnread();
+      const log = $("chat-log");
+      log.scrollTop = log.scrollHeight;
+    } else if (document.activeElement === $("chat-input")) $("chat-input").blur();
+  }
+  $("chat-toggle").addEventListener("click", (e) => { e.stopPropagation(); closeMenu(); openSound(false); setChat(!document.body.classList.contains("chat-open")); });
+  $("chat-close").addEventListener("click", () => setChat(false));
+  $("backdrop").addEventListener("click", () => { setChat(false); openSound(false); closeMenu(); });
+  // Keep sheets above the on-screen keyboard.
+  if (window.visualViewport) {
+    const vv = window.visualViewport;
+    const fit = () => {
+      const kb = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
+      document.documentElement.style.setProperty("--kb", kb + "px");
+      document.documentElement.style.setProperty("--vvh", vv.height + "px");
+    };
+    vv.addEventListener("resize", fit);
+    vv.addEventListener("scroll", fit);
+    fit();
   }
 
   // ---------- speaking visuals ----------
