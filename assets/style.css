@@ -142,11 +142,12 @@ label { display: block; font-size: .82rem; color: var(--muted); margin: .8rem 0 
 .hero p { color: var(--muted); font-size: 1.1rem; margin: 1rem auto 1.6rem; max-width: 520px; }
 .section-head { display: flex; align-items: center; justify-content: space-between; margin: 1rem 0; }
 .section-head h2 { margin: 0; font-size: 1.15rem; letter-spacing: -.01em; }
-.rooms-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: .9rem; }
+.rooms-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(310px, 1fr)); gap: 1rem; }
 .room-card {
   display: block; text-decoration: none; color: var(--text);
   background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
-  padding: 1.1rem 1.2rem; transition: border-color .15s, transform .15s;
+  padding: 1.3rem 1.4rem; transition: border-color .15s, transform .15s;
+  display: flex; flex-direction: column; min-height: 330px;
 }
 .room-card:hover { border-color: var(--blood); transform: translateY(-1px); }
 .room-top { display: flex; align-items: center; gap: .6rem; }
@@ -375,3 +376,21 @@ canvas.viz { position: absolute; pointer-events: none; z-index: 0; }
 .tunein[hidden] { display: none; }
 .tunein .card { position: relative; box-shadow: 0 24px 60px rgba(0,0,0,.55); }
 .tunein-close { position: absolute; top: .7rem; right: .7rem; }
+
+/* channel directory: who's talking */
+.room-cast { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .8rem; padding: 1rem 0 .6rem; }
+.cast-host { display: flex; flex-direction: column; align-items: center; gap: .45rem; }
+.pfp.cast-pfp { width: 40px; height: 40px; font-size: 1rem; box-shadow: inset 0 0 0 1px rgba(255,255,255,.1), 0 3px 10px rgba(0,0,0,.45); }
+.pfp.cast-pfp.big { width: 104px; height: 104px; font-size: 2.3rem; box-shadow: inset 0 0 0 1px rgba(255,255,255,.1), 0 0 0 3px var(--panel), 0 0 0 5px var(--blood), 0 10px 30px rgba(0,0,0,.5); }
+.cast-others { display: flex; justify-content: center; }
+.cast-others .pfp + .pfp { margin-left: -8px; }
+.cast-others .pfp { border: 2px solid var(--panel); box-sizing: content-box; }
+.cast-quiet { color: var(--muted); font-size: .9rem; }
+.room-card .room-meta { margin-top: auto; }
+
+/* lowercase site chrome; people's names, titles and messages keep their own case */
+body { text-transform: lowercase; }
+input, textarea, select, option, .pfp, .nameline, .msg .who, .msg .quote, .msg.sys, #reply-name, #report-name, .room-title, #room-title, #join-name, .msg-text, .msg .text, .chat-log .body, .mention, .report-item, .room-code, .code-text, #join-code { text-transform: none; }
+.pfp.hand-up { box-shadow: inset 0 0 0 1px rgba(255,255,255,.1), 0 0 0 3px var(--bg), 0 0 0 5px #fff, 0 0 18px rgba(255,255,255,.25); }
+button, .btn, .tab { text-transform: lowercase; }
+input::placeholder, textarea::placeholder { text-transform: lowercase; }

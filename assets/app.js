@@ -290,6 +290,7 @@
       p.appendChild(b);
     }
     if (!u.stage && u.hand) {
+      p.classList.add("hand-up");
       const b = document.createElement("span");
       b.className = "badge hand";
       b.title = "Hand raised";
