@@ -8,7 +8,7 @@
   <link rel="icon" type="image/png" href="/assets/icon-192.png">
   <link rel="apple-touch-icon" href="/assets/icon-192.png">
   <script>if (!/^\/(room|channel)\/[a-z0-9]{3,12}\/?$/.test(location.pathname)) location.replace("/channels/");</script>
-  <link rel="stylesheet" href="/assets/style.css?v=33">
+  <link rel="stylesheet" href="/assets/style.css?v=35">
 </head>
 <body>
   <div id="app" class="app">
@@ -21,9 +21,8 @@
         <button id="reports-btn" class="btn ghost slim" hidden title="Reports"><i data-icon="alert" data-size="15"></i> <span id="report-count" class="pill">0</span></button>
         <button id="voice-btn" class="btn ghost slim" title="Sound settings" aria-haspopup="dialog"><i data-icon="sliders" data-size="15"></i> <span class="lbl">sound</span></button>
         <button id="channel-btn" class="btn ghost slim" title="Channel settings" hidden><i data-icon="gear" data-size="15"></i> <span class="lbl">channel</span></button>
-        <button id="code-btn" class="btn ghost slim" title="Copy channel link"><i data-icon="link" data-size="15"></i> <span class="copy-label">copy link</span><span class="code-text" id="room-code" hidden></span></button>
         <button id="report-ch-btn" class="btn ghost slim icon-only" title="Report this channel" aria-label="Report this channel" hidden><i data-icon="flag" data-size="15"></i></button>
-        <button id="browse-btn" class="btn ghost slim" title="Browse channels while this one keeps playing"><i data-icon="grid" data-size="15"></i> <span class="lbl">browse channels</span></button>
+        <button id="browse-btn" class="btn slim browse-white" title="Browse channels while this one keeps playing"><i data-icon="fm" data-size="15"></i> <span class="lbl">browse channels</span></button>
         <button id="leave-room" class="btn slim leave-red" title="Leave channel"><i data-icon="leave" data-size="15"></i> <span class="lbl">leave channel</span></button>
         <span class="online browse-only"><span class="dot"></span><span data-online>0</span> online</span>
       </div>
@@ -46,11 +45,17 @@
           </div>
           <div id="enc-voice" class="enc-line"><i data-icon="lock" data-size="12"></i><span> voice dtls-srtp aes-gcm encrypted in transit</span></div>
           <div id="stage" class="people"></div>
+          <div id="timer" class="timer" hidden>
+            <div class="timer-face"><span id="t-min" class="t-num"></span><span class="t-colon">:</span><span id="t-sec" class="t-num"></span></div>
+            <div class="timer-bar"><i id="t-fill"></i></div>
+            <div class="timer-foot"><span id="t-state"></span><span id="t-ctl" class="timer-ctl"></span></div>
+          </div>
           <div class="controls">
             <button id="tunein-btn" class="btn primary" hidden><i data-icon="volume"></i> tune in</button>
             <button id="hand-btn" class="btn dock"><i data-icon="hand" data-size="22"></i><span class="dock-label">raise hand</span></button>
             <button id="stage-btn" class="btn dock go" hidden><i data-icon="up" data-size="22"></i><span class="dock-label">join stage</span></button>
             <button id="mute-btn" class="btn dock" hidden><i data-icon="mic" data-size="22"></i><span class="dock-label">mute</span></button>
+            <button id="code-btn" class="btn dock" title="Copy channel link" hidden><i data-icon="link" data-size="22"></i><span class="dock-label">copy link</span><span class="code-text" id="room-code" hidden></span></button>
             <button id="leave-stage-btn" class="btn dock hang" hidden><i data-icon="down" data-size="22"></i><span class="dock-label">leave stage</span></button>
             <button id="sound-btn" class="btn primary" hidden><i data-icon="volume"></i> tap to turn on sound</button>
             <button id="chat-toggle" class="btn dock phone-only" aria-label="Open chat"><i data-icon="chat" data-size="22"></i><span class="dock-label">chat</span><span id="chat-unread" class="pill" hidden>0</span></button>
@@ -64,7 +69,9 @@
       </section>
       <aside class="chat">
         <div class="chat-head phone-only"><span>chat</span><button id="chat-close" class="icon-btn" aria-label="Close chat"><i data-icon="x" data-size="16"></i></button></div>
-        <div id="enc-chat" class="enc-line"><i data-icon="lock" data-size="12"></i><span> chat tls 1.3 encrypted in transit</span></div>
+        <div class="chat-top"><div id="enc-chat" class="enc-line"><i data-icon="lock" data-size="12"></i><span> chat tls 1.3 encrypted in transit</span></div><button type="button" id="desc-btn" class="icon-btn desc-btn" title="Channel description" aria-label="Channel description" aria-expanded="false"><i data-icon="info" data-size="15"></i></button></div>
+        <div id="desc-card" class="desc-card" hidden></div>
+        <div id="poll-card" class="poll-card" hidden></div>
         <div id="pin-bar" class="pin-bar" hidden><i data-icon="pin" data-size="14"></i><div id="pin-text" class="pin-text"></div><button id="pin-x" class="icon-btn" aria-label="Unpin" hidden><i data-icon="x" data-size="13"></i></button></div>
         <div id="chat-log" class="chat-log" aria-live="polite"></div>
         <div id="reply-bar" class="reply-bar" hidden>
@@ -74,7 +81,8 @@
         <form id="chat-form" class="chat-form" autocomplete="off">
           <span id="chat-count" class="chat-count" hidden></span>
           <button type="button" id="emoji-btn" class="icon-btn emoji-btn" aria-label="Emoji"><i data-icon="smile" data-size="19"></i></button>
-          <input id="chat-input" maxlength="500" placeholder="Say something">
+          <textarea id="chat-input" rows="1" maxlength="500" placeholder="Say something" enterkeyhint="send"></textarea>
+          <div id="cmd-bar" class="cmd-bar" hidden></div>
           <button class="icon-btn send" aria-label="Send"><i data-icon="send" data-size="17"></i></button>
         </form>
       </aside>
@@ -189,9 +197,9 @@
   <div id="audio-sink" hidden></div>
 
   <script src="/assets/config.js?v=16"></script>
-  <script src="/assets/common.js?v=32"></script>
-  <script src="/assets/emoji.js?v=1"></script>
+  <script src="/assets/common.js?v=34"></script>
+  <script src="/assets/emoji.js?v=2"></script>
   <script src="/assets/voice.js?v=23"></script>
-  <script src="/assets/app.js?v=34"></script>
+  <script src="/assets/app.js?v=36"></script>
 </body>
 </html>
