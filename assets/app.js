@@ -141,6 +141,51 @@
     return true;
   }
 
+  // ---------- background listening and the system media widget ----------
+  // A silent looping track keeps the page counted as "playing media", so the
+  // channel keeps going when the tab is hidden or the phone is locked, and the
+  // system's media widget (lock screen, Chrome's media hub, headset buttons)
+  // shows the channel name and radiochan.com. Live WebRTC audio on its own
+  // doesn't get a widget.
+  let nowTitle = "", nowFm = "", listenPaused = false, keepAlive = null;
+  function paintMediaSession() {
+    if (!("mediaSession" in navigator) || !keepAlive) return;
+    try {
+      navigator.mediaSession.metadata = new MediaMetadata({
+        title: nowTitle || "radiochan",
+        artist: "radiochan.com",
+        album: nowFm ? `${nowFm} fm` : "live channel",
+        artwork: [{ src: "/assets/icon-192.png", sizes: "192x192", type: "image/png" }, { src: "/assets/icon-512.png", sizes: "512x512", type: "image/png" }],
+      });
+      navigator.mediaSession.playbackState = listenPaused ? "paused" : "playing";
+    } catch {}
+  }
+  function setListenPaused(p) {
+    listenPaused = p;
+    if (keepAlive) { if (p) keepAlive.pause(); else keepAlive.play().catch(() => {}); }
+    rerouteAll();
+    paintMediaSession();
+    if (p) toast("listening paused. press play to hear the channel again");
+  }
+  function startBackground() {
+    if (keepAlive) return;
+    keepAlive = new Audio("/assets/silence.mp3");
+    keepAlive.loop = true;
+    keepAlive.play().catch(() => {});
+    if ("mediaSession" in navigator) {
+      const on = (a, fn) => { try { navigator.mediaSession.setActionHandler(a, fn); } catch {} };
+      on("play", () => setListenPaused(false));
+      on("pause", () => setListenPaused(true));
+      on("stop", () => $("leave-room").click());
+    }
+    paintMediaSession();
+  }
+  function stopBackground() {
+    if (keepAlive) { keepAlive.pause(); keepAlive = null; }
+    listenPaused = false;
+    if ("mediaSession" in navigator) { try { navigator.mediaSession.metadata = null; navigator.mediaSession.playbackState = "none"; } catch {} }
+  }
+
   // ---------- join form ----------
   $("name").value = localStorage.getItem("rc_name") || "";
   // Flag comes from the connection's country and can't be changed.
@@ -173,6 +218,7 @@
     localStorage.setItem("rc_name", name);
     audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
     audioCtx.resume();
+    startBackground(); // must start inside this tap
     wantJoin = true;
     $("join-error").hidden = true;
     if (ws && ws.readyState === 1) sendJoin(); else connect();
@@ -241,6 +287,8 @@
 
   function setTitle(t, fm) {
     if (!t) return;
+    nowTitle = t; nowFm = fm || nowFm;
+    paintMediaSession();
     $("join-name").textContent = t;
     $("join-name").classList.add("quoted");
     $("room-title").textContent = t;
@@ -375,6 +423,7 @@
         showJoinError(m.text);
         break;
       case "kicked":
+        stopBackground();
         leaving = true;
         wantJoin = false;
         teardownMedia();
@@ -1172,7 +1221,7 @@
   }
 
   function applyVolume(p) {
-    const v = (vols.has(p.speaker) ? vols.get(p.speaker) : 1) * (ducked(p.speaker) ? DUCK : 1);
+    const v = listenPaused ? 0 : (vols.has(p.speaker) ? vols.get(p.speaker) : 1) * (ducked(p.speaker) ? DUCK : 1);
     const fx = fxOn();
     clearInterval(p.ramp);
     if (!fx && v <= 1) {
@@ -1213,6 +1262,7 @@
   }
 
   function teardownMedia() {
+    if (leaving) stopBackground();
     stopPublishing();
     resetSub();
     subChain = Promise.resolve();
@@ -1547,9 +1597,39 @@
     return m.level;
   }
 
+  // Who has the room's attention: a slow "presence" follows each voice, the
+  // strongest one grows and the others ease back, on a soft spring so changes
+  // of speaker glide and settle instead of snapping.
+  const focus = new Map(); // uid -> { x, v, pres }
+  let lastT = 0;
+  function stepFocus(t, levels) {
+    const dt = Math.min(0.05, lastT ? (t - lastT) / 1000 : 0.016);
+    lastT = t;
+    let top = null, topP = 0.12, talkers = 0;
+    for (const u of users) {
+      if (!u.stage) { focus.delete(u.id); continue; }
+      let f = focus.get(u.id);
+      if (!f) { f = { x: 0, v: 0, pres: 0 }; focus.set(u.id, f); }
+      const L = levels.get(u.id) || 0;
+      f.pres += (L - f.pres) * (L > f.pres ? 6 : 1.4) * dt;
+      if (f.pres > 0.12) talkers++;
+      if (f.pres > topP) { topP = f.pres; top = u.id; }
+    }
+    const many = users.filter((u) => u.stage).length > 1;
+    for (const [uid, f] of focus) {
+      // +1 = leading voice, -1 = eased back while someone else leads
+      const target = !many || !top ? 0 : uid === top ? 1 : f.pres > 0.12 ? 0.25 : -1;
+      const a = (target - f.x) * 90 - f.v * 15;
+      f.v += a * dt;
+      f.x += f.v * dt;
+    }
+  }
+
   const DPR = Math.min(window.devicePixelRatio || 1, 2);
   function drawViz(cv, pfp, dot, m, t) {
     const L = m ? m.level : 0;
+    const fo = focus.get(cv.dataset.uid);
+    const fx = fo ? fo.x : 0;
     const size = pfp.offsetWidth;
     const pad = Math.round(size * 0.42);
     const W = size + pad * 2;
@@ -1562,7 +1642,9 @@
     ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
     ctx.clearRect(0, 0, W, W);
     // The avatar, its ring and the waves all live in one wrapper and scale together.
-    pfp.parentElement.style.transform = `scale(${1 + L * 0.07})`;
+    const person = pfp.parentElement.parentElement;
+    pfp.parentElement.style.transform = `scale(${(1 + L * 0.05) * (1 + (fx > 0 ? fx * 0.13 : fx * 0.07))})`;
+    if (person) person.style.opacity = String(1 + Math.min(0, fx) * 0.28);
     if (L <= 0) return;
     const c = W / 2;
     const r = size / 2;
@@ -1615,6 +1697,7 @@
   function vizLoop(t) {
     const levels = new Map();
     for (const [uid, m] of meters) levels.set(uid, measure(uid, m));
+    stepFocus(t, levels);
     for (const cv of document.querySelectorAll("canvas.viz")) {
       const pfp = cv.nextElementSibling;
       const dot = pfp && pfp.nextElementSibling;
