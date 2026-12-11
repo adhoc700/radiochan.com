@@ -1492,3 +1492,19 @@ body.browsing .toast { bottom: calc(118px + env(safe-area-inset-bottom, 0px)); }
 .stage-wrap.themed .dock-label { font-weight: 600; }
 .room-card.has-theme .room-meta, .room-card.has-theme .room-meta span, .room-card.has-theme .cast-role, .room-card.has-theme .rc-count, .room-card.has-theme .cast-quiet { color: rgba(255,255,255,.92); text-shadow: 0 1px 2px rgba(0,0,0,.9), 0 0 10px rgba(0,0,0,.8); }
 .room-card.has-theme .room-title { text-shadow: 0 1px 2px rgba(0,0,0,.9), 0 0 12px rgba(0,0,0,.8); }
+
+/* ---------- v51: a long, eased fade ---------- */
+/* Many small steps on an ease curve, starting high up, so there is no visible
+   band where the picture stops. */
+.stage-wrap::before {
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 22%, rgba(0,0,0,.94) 32%, rgba(0,0,0,.82) 41%, rgba(0,0,0,.66) 50%, rgba(0,0,0,.48) 58%, rgba(0,0,0,.31) 66%, rgba(0,0,0,.17) 74%, rgba(0,0,0,.07) 82%, rgba(0,0,0,.02) 89%, transparent 95%);
+  mask-image: linear-gradient(to bottom, #000 0%, #000 22%, rgba(0,0,0,.94) 32%, rgba(0,0,0,.82) 41%, rgba(0,0,0,.66) 50%, rgba(0,0,0,.48) 58%, rgba(0,0,0,.31) 66%, rgba(0,0,0,.17) 74%, rgba(0,0,0,.07) 82%, rgba(0,0,0,.02) 89%, transparent 95%);
+}
+.stage-wrap::after {
+  background-image:
+    linear-gradient(to bottom, rgba(11,10,11,.58) 0%, rgba(11,10,11,.44) 22%, rgba(11,10,11,.46) 40%, rgba(11,10,11,.52) 60%, rgba(11,10,11,.6) 100%),
+    radial-gradient(120% 90% at 50% 30%, transparent 40%, rgba(11,10,11,.5) 100%),
+    var(--grain);
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 55%, rgba(0,0,0,.6) 72%, rgba(0,0,0,.2) 86%, transparent 96%);
+  mask-image: linear-gradient(to bottom, #000 0%, #000 55%, rgba(0,0,0,.6) 72%, rgba(0,0,0,.2) 86%, transparent 96%);
+}
