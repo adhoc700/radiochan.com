@@ -1279,72 +1279,114 @@
       if (inp.value.length + em.length > CHAT_MAX) return;
       inp.value = inp.value.slice(0, a) + em + inp.value.slice(b);
       inp.setSelectionRange(a + em.length, a + em.length);
-      paintCount();
+      paintCount(); growInput();
     };
     cb.keepOpen = true;
     openPicker(e.currentTarget, cb);
   });
 
   // ---------- emoji drifting up behind the stage ----------
-  // A small visual echo of chat. Each one takes a free lane so they never
-  // overlap, and there are hard limits (per message, per person, and overall)
-  // so it can't be used to flood the screen.
-  const LANES = 8;
-  const laneFree = new Array(LANES).fill(0);
+  // A small visual echo of chat. Each one is a little body that keeps moving:
+  // it glides at a steady speed and bounces off the edges of the room and off
+  // the pictures and buttons in it. Hard limits (per person and overall) keep
+  // it from flooding the screen.
+  const FLOAT_MAX = 8;
   const floatBy = new Map();
-  let floatLive = 0, floatBudget = [];
+  let floats = [], floatBudget = [], floatRaf = 0, floatLast = 0, floatWalls = [], floatWallsAt = 0;
   const rnd = (a, b) => a + Math.random() * (b - a);
+  function floatObstacles(layer) {
+    const L = layer.getBoundingClientRect();
+    const out = [];
+    for (const el of document.querySelectorAll("#stage .pfp, #audience .pfp, .controls .btn.dock .ico")) {
+      const r = el.getBoundingClientRect();
+      if (!r.width) continue;
+      out.push({ el, x: r.left - L.left + r.width / 2, y: r.top - L.top + r.height / 2, r: r.width / 2 });
+    }
+    return out;
+  }
+  // whatever an emoji bumps into lights up white for a moment
+  function flashEl(el) {
+    el.classList.remove("emo-hit"); void el.offsetWidth; el.classList.add("emo-hit");
+    setTimeout(() => el.classList.remove("emo-hit"), 420);
+  }
+  function flashWall(layer, x, y, vertical) {
+    const d = document.createElement("i");
+    d.className = "wall-flash" + (vertical ? " v" : "");
+    d.style.left = x + "px"; d.style.top = y + "px";
+    layer.appendChild(d);
+    setTimeout(() => d.remove(), 450);
+  }
+  function floatStep(now) {
+    const layer = $("float-layer");
+    const dt = Math.min(0.05, (now - floatLast) / 1000 || 0.016);
+    floatLast = now;
+    const W = layer.clientWidth, H = layer.clientHeight;
+    if (now - floatWallsAt > 400) { floatWalls = floatObstacles(layer); floatWallsAt = now; }
+    for (const f of floats) {
+      f.age += dt;
+      f.x += f.vx * dt; f.y += f.vy * dt; f.rot += f.spin * dt;
+      const R = f.size / 2;
+      const hit = (nx, ny) => {
+        // reflect off a surface with normal (nx, ny); the spin picks up from the glancing speed
+        const d = f.vx * nx + f.vy * ny;
+        if (d >= 0) return;
+        f.vx -= 2 * d * nx; f.vy -= 2 * d * ny;
+        f.spin = (f.vx * -ny + f.vy * nx) * 1.6 + rnd(-40, 40);
+        f.squash = 1;
+      };
+      if (f.x < R) { f.x = R; hit(1, 0); flashWall(layer, 0, f.y, true); }
+      if (f.x > W - R) { f.x = W - R; hit(-1, 0); flashWall(layer, W, f.y, true); }
+      if (f.y < R) { f.y = R; hit(0, 1); flashWall(layer, f.x, 0, false); }
+      if (f.y > H - R && f.launched) { f.y = H - R; hit(0, -1); flashWall(layer, f.x, H, false); }
+      if (f.y < H - R * 2) f.launched = true;
+      for (const o of floatWalls) {
+        const dx = f.x - o.x, dy = f.y - o.y, min = R + o.r + 2, d2 = dx * dx + dy * dy;
+        if (d2 >= min * min || d2 === 0) continue;
+        const d = Math.sqrt(d2), nx = dx / d, ny = dy / d;
+        f.x = o.x + nx * min; f.y = o.y + ny * min;
+        hit(nx, ny);
+        flashEl(o.el);
+      }
+      for (const g of floats) {
+        if (g === f) continue;
+        const dx = f.x - g.x, dy = f.y - g.y, min = R + g.size / 2, d2 = dx * dx + dy * dy;
+        if (d2 >= min * min || d2 === 0) continue;
+        const d = Math.sqrt(d2);
+        hit(dx / d, dy / d);
+      }
+      // it never stalls: speed eases back to its own cruising pace after every bounce
+      const sp = Math.hypot(f.vx, f.vy) || 1, k = 1 + (f.speed / sp - 1) * Math.min(1, dt * 3);
+      f.vx *= k; f.vy *= k;
+      f.squash = Math.max(0, f.squash - dt * 5);
+      const fade = Math.min(1, f.age / 0.35) * Math.min(1, Math.max(0, (f.life - f.age) / 1.1));
+      f.el.style.opacity = (fade * 0.85).toFixed(2);
+      f.el.style.transform = `translate(${(f.x - R).toFixed(1)}px, ${(f.y - R).toFixed(1)}px) rotate(${f.rot.toFixed(1)}deg) scale(${(1 + f.squash * 0.18).toFixed(3)})`;
+    }
+    floats = floats.filter((f) => { if (f.age < f.life) return true; f.el.remove(); return false; });
+    floatRaf = floats.length ? requestAnimationFrame(floatStep) : 0;
+  }
   function floatEmoji(em, from) {
     const layer = $("float-layer");
     if (!layer || document.hidden || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const now = performance.now();
     floatBudget = floatBudget.filter((t) => now - t < 3000);
     const mine = (floatBy.get(from) || []).filter((t) => now - t < 4000);
-    if (floatLive >= LANES || floatBudget.length >= 6 || mine.length >= 2) return;
-    const free = [];
-    for (let i = 0; i < LANES; i++) if (laneFree[i] <= now) free.push(i);
-    if (!free.length) return;
-    const lane = free[Math.floor(Math.random() * free.length)];
-    const dur = rnd(4200, 7600);
-    // The lane is this emoji's own column until it has gone, and everything it
-    // does (drift, swing, spin, size) stays inside it, so two can never touch.
-    laneFree[lane] = now + dur + 150;
+    if (floats.length >= FLOAT_MAX || floatBudget.length >= 6 || mine.length >= 2) return;
     floatBudget.push(now); mine.push(now); floatBy.set(from, mine);
     const W = layer.clientWidth, H = layer.clientHeight;
-    const laneW = W / LANES;
-    const size = Math.min(rnd(24, 46), laneW * 0.55);
-    const room = Math.max(0, (laneW - size * 1.35) / 2); // how far it may wander sideways
+    const size = rnd(28, 44);
     const el = document.createElement("span");
     el.className = "float-emo";
     el.appendChild(RC.emojiImg(em));
     el.firstChild.loading = "eager";
-    el.style.left = (lane + 0.5) * laneW + "px";
     el.style.fontSize = size.toFixed(0) + "px";
-    // a random path: 5 to 7 waypoints, each with its own sideways drift, tilt and size
-    const steps = 5 + Math.floor(Math.random() * 3);
-    const top = rnd(0.55, 1.05) * H; // some drift off the top, some fade out midway
-    const spin = Math.random() < 0.3 ? (Math.random() < 0.5 ? -360 : 360) : 0;
-    let rot = rnd(-25, 25), dir = Math.random() < 0.5 ? -1 : 1;
-    const frames = [];
-    for (let k = 0; k <= steps; k++) {
-      const p = k / steps;
-      const x = k === 0 ? rnd(-room, room) * 0.4 : dir * rnd(0.35, 1) * room;
-      dir = -dir;
-      rot += rnd(-38, 38);
-      const sc = k === 0 ? 0.4 : rnd(0.85, 1.25);
-      const y = -(Math.pow(p, rnd(0.8, 1.15)) * top + 48);
-      frames.push({
-        offset: p,
-        transform: `translate(calc(-50% + ${x.toFixed(1)}px), ${y.toFixed(1)}px) rotate(${(rot + spin * p).toFixed(1)}deg) scale(${sc.toFixed(2)})`,
-        opacity: k === 0 ? 0 : k === steps ? 0 : k === 1 ? 0.9 : rnd(0.55, 0.85),
-        easing: "ease-in-out",
-      });
-    }
-    floatLive++;
+    const ang = rnd(-0.6, 0.6), speed = rnd(95, 150); // mostly upward, leaning either way
+    floats.push({
+      el, size, x: rnd(size, W - size), y: H + size / 2, vx: Math.sin(ang) * speed, vy: -Math.cos(ang) * speed,
+      speed, rot: rnd(-20, 20), spin: rnd(-50, 50), age: 0, life: rnd(6, 9), launched: false, squash: 0,
+    });
     layer.appendChild(el);
-    const done = () => { if (el.isConnected) { el.remove(); floatLive--; } };
-    if (el.animate) el.animate(frames, { duration: dur, fill: "forwards" }).onfinish = done;
-    setTimeout(done, dur + 400);
+    if (!floatRaf) { floatLast = now; floatRaf = requestAnimationFrame(floatStep); }
   }
   // one float per message, however many emoji it has
   function floatFrom(text, from) {
@@ -2027,6 +2069,8 @@
     profZ = Math.max(100, Math.min(300, profZ + (e.deltaY < 0 ? 10 : -10)));
     paintProfPic();
   }, { passive: false });
+  // names are letters and numbers only, so anything else never lands in the box
+  for (const id of ["name", "profile-name"]) $(id).addEventListener("input", (e) => { const v = e.target.value.replace(/[^A-Za-z0-9]/g, ""); if (v !== e.target.value) e.target.value = v; });
   $("profile-name").addEventListener("input", paintProfPic);
   function openProfile() {
     const pp = RC.picParts(localStorage.getItem("rc_pic") || "");

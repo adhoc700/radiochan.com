@@ -1408,3 +1408,10 @@ body.browsing .toast { bottom: calc(118px + env(safe-area-inset-bottom, 0px)); }
 .pfp.typing-pfp { width: 14px; height: 14px; font-size: .5rem; box-shadow: 0 0 0 1.5px var(--bg); margin: 0; }
 .pfp.typing-pfp + .typing-pfp { margin-left: -5px; }
 .pfp.typing-pfp > span:first-child { font-size: 1em; }
+.float-emo { top: 0; bottom: auto; left: 0; width: 1em; height: 1em; transform-origin: 50% 50%; }
+.pfp.emo-hit::after, .btn.dock .ico.emo-hit::after { content: ""; position: absolute; inset: 0; border-radius: 50%; pointer-events: none; animation: emo-hit .42s ease-out forwards; }
+.btn.dock .ico { position: relative; }
+@keyframes emo-hit { from { box-shadow: 0 0 0 2px #fff, 0 0 16px 2px rgba(255,255,255,.55); background: rgba(255,255,255,.14); } to { box-shadow: 0 0 0 2px rgba(255,255,255,0), 0 0 16px 2px rgba(255,255,255,0); background: transparent; } }
+.wall-flash { position: absolute; width: 70px; height: 2px; margin: -1px 0 0 -35px; border-radius: 2px; pointer-events: none; background: linear-gradient(90deg, transparent, #fff, transparent); animation: wall-flash .45s ease-out forwards; }
+.wall-flash.v { width: 2px; height: 70px; margin: -35px 0 0 -1px; background: linear-gradient(180deg, transparent, #fff, transparent); }
+@keyframes wall-flash { from { opacity: .9; } to { opacity: 0; } }
