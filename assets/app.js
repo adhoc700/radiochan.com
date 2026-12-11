@@ -629,13 +629,140 @@
     return d;
   }
 
+  // ---------- theme: the meeting table ----------
+  // Speakers sit around the far side of a table, their pictures as heads. It is
+  // all flat layers (wall, people, table, dust) that slide by different amounts
+  // as the "camera" drifts, which is what gives it depth without real 3D.
+  const SC_W = 760, SC_H = 400;
+  const SC_BACK = `<svg viewBox="0 0 760 400" preserveAspectRatio="none" aria-hidden="true">
+    <defs>
+      <linearGradient id="scWall" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#171113"/><stop offset=".7" stop-color="#0f0b0c"/><stop offset="1" stop-color="#0b0a0b"/></linearGradient>
+      <radialGradient id="scLamp" cx=".5" cy="0" r=".85"><stop offset="0" stop-color="#fff" stop-opacity=".16"/><stop offset=".35" stop-color="#ffd9d0" stop-opacity=".06"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>
+      <radialGradient id="scFloor" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#000" stop-opacity=".55"/><stop offset="1" stop-color="#000" stop-opacity="0"/></radialGradient>
+      <linearGradient id="scPanel" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#fff" stop-opacity=".035"/><stop offset=".5" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".12"/></linearGradient>
+    </defs>
+    <rect x="-80" y="0" width="920" height="400" fill="url(#scWall)"/>
+    ${[...Array(11)].map((_, i) => `<rect x="${-80 + i * 84}" y="14" width="78" height="250" rx="3" fill="url(#scPanel)"/>`).join("")}
+    <rect x="-80" y="268" width="920" height="2" fill="#fff" opacity=".05"/>
+    <g transform="translate(380 58)">
+      <rect x="-62" y="-19" width="124" height="38" rx="9" fill="#1a0a0b" stroke="#c81d25" stroke-opacity=".7" stroke-width="1.5"/>
+      <rect x="-62" y="-19" width="124" height="38" rx="9" fill="#c81d25" opacity=".1"/>
+      <text x="0" y="6" text-anchor="middle" font-family="Inter Variable, system-ui, sans-serif" font-size="16" font-weight="600" letter-spacing="3" fill="#ff5a60">on air</text>
+    </g>
+    <ellipse cx="380" cy="60" rx="150" ry="46" fill="#c81d25" opacity=".07"/>
+    <rect x="-80" y="0" width="920" height="400" fill="url(#scLamp)"/>
+    <ellipse cx="380" cy="372" rx="430" ry="46" fill="url(#scFloor)"/>
+  </svg>`;
+  const SC_TABLE = `<svg viewBox="0 0 760 400" aria-hidden="true">
+    <defs>
+      <radialGradient id="scTop" cx=".5" cy=".2" r=".9"><stop offset="0" stop-color="#4a1c20"/><stop offset=".45" stop-color="#2a1013"/><stop offset="1" stop-color="#150809"/></radialGradient>
+      <linearGradient id="scApron" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1d0b0d"/><stop offset="1" stop-color="#0c0607"/></linearGradient>
+      <radialGradient id="scGloss" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#fff" stop-opacity=".17"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>
+      <linearGradient id="scMetal" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#55505a"/><stop offset=".5" stop-color="#d9d5dc"/><stop offset="1" stop-color="#4a454d"/></linearGradient>
+    </defs>
+    <path d="M50 300 A330 78 0 0 0 710 300 L710 326 A330 78 0 0 1 50 326 Z" fill="url(#scApron)"/>
+    <ellipse cx="380" cy="300" rx="330" ry="78" fill="url(#scTop)"/>
+    <ellipse cx="380" cy="300" rx="330" ry="78" fill="none" stroke="#fff" stroke-opacity=".13" stroke-width="1.4"/>
+    <ellipse cx="380" cy="300" rx="308" ry="68" fill="none" stroke="#000" stroke-opacity=".28" stroke-width="1"/>
+    <ellipse cx="380" cy="282" rx="210" ry="34" fill="url(#scGloss)"/>
+    <path d="M70 326 A330 78 0 0 0 690 326" fill="none" stroke="#fff" stroke-opacity=".05" stroke-width="1"/>
+    <g>
+      <ellipse cx="380" cy="318" rx="34" ry="8" fill="#000" opacity=".45"/>
+      <ellipse cx="380" cy="314" rx="26" ry="6.5" fill="#1b181c" stroke="#fff" stroke-opacity=".18"/>
+      <rect x="377.5" y="274" width="5" height="40" rx="2" fill="url(#scMetal)"/>
+      <rect x="366" y="238" width="28" height="42" rx="14" fill="#121013" stroke="url(#scMetal)" stroke-width="2"/>
+      <path d="M368 252h24M368 259h24M368 266h24" stroke="#fff" stroke-opacity=".22" stroke-width="1"/>
+      <circle cx="380" cy="244" r="1.8" fill="#ff5a60"/>
+    </g>
+    ${[[170, 300], [590, 300], [275, 330], [485, 330]].map(([x, y]) => `<g><ellipse cx="${x}" cy="${y + 9}" rx="15" ry="4" fill="#000" opacity=".4"/><path d="M${x - 9} ${y - 8}h18l-2 16a7 3 0 0 1-14 0z" fill="#e9e5e7" opacity=".9"/><ellipse cx="${x}" cy="${y - 8}" rx="9" ry="3" fill="#fff"/><ellipse cx="${x}" cy="${y - 8}" rx="7" ry="2.1" fill="#2b1512"/></g>`).join("")}
+  </svg>`;
+  let scene = null;
+  function buildScene(st, stage) {
+    const wrap = document.createElement("div"); wrap.className = "scene";
+    const inner = document.createElement("div"); inner.className = "scene-in";
+    const back = document.createElement("div"); back.className = "sc-layer sc-back"; back.innerHTML = SC_BACK;
+    const seats = document.createElement("div"); seats.className = "sc-layer sc-seats";
+    const table = document.createElement("div"); table.className = "sc-layer sc-table"; table.innerHTML = SC_TABLE;
+    const dust = document.createElement("canvas"); dust.className = "sc-layer sc-dust"; dust.width = SC_W; dust.height = SC_H;
+    // the host takes the middle seat, everyone else alternates outward from there
+    const order = [];
+    stage.forEach((u, i) => (i % 2 ? order.push(u) : order.unshift(u)));
+    const mid = order.indexOf(stage[0]);
+    if (stage.length > 2 && mid !== Math.floor((order.length - 1) / 2)) { order.splice(mid, 1); order.splice(Math.floor(order.length / 2), 0, stage[0]); }
+    const n = order.length, step = n > 1 ? Math.min(150, 540 / (n - 1)) : 0;
+    const pos = new Map();
+    order.forEach((u, i) => {
+      const dx = (i - (n - 1) / 2) * step;
+      const edge = 300 - 78 * Math.sqrt(1 - (dx / 330) ** 2); // the far rim of the table at this seat
+      const ss = 0.86 + 0.16 * Math.abs(dx) / 270;
+      const el = person(u);
+      el.classList.add("seat");
+      el.style.left = 380 + dx + "px";
+      el.style.bottom = SC_H - edge + 26 + "px";
+      el.style.setProperty("--ss", ss.toFixed(3));
+      el.style.zIndex = String(10 + Math.round(Math.abs(dx)));
+      seats.appendChild(el);
+      pos.set(u.id, { x: 380 + dx, y: edge - 26 - 50 * ss, sx: dx / 270 });
+    });
+    if (!n) { const e = document.createElement("div"); e.className = "sc-empty"; e.textContent = "no one at the table"; seats.appendChild(e); }
+    inner.append(back, seats, table, dust);
+    wrap.appendChild(inner);
+    st.appendChild(wrap);
+    const keep = scene || {};
+    scene = { wrap, inner, dust, pos, cam: keep.cam || 0, camY: keep.camY || 0, zoom: keep.zoom || 0, dots: keep.dots || null };
+    fitScene();
+  }
+  function fitScene() {
+    if (!scene || !scene.wrap.isConnected) return;
+    const k = Math.min(1, scene.wrap.clientWidth / SC_W);
+    scene.k = k;
+    scene.wrap.style.height = SC_H * k + "px";
+  }
+  addEventListener("resize", fitScene);
+  // the camera never quite sits still, and it leans toward whoever is talking;
+  // the dust in the lamp light drifts toward them too
+  function sceneStep(t, levels) {
+    if (!scene || !scene.wrap.isConnected) return;
+    let who = null, top = 0.05;
+    for (const [uid, p] of scene.pos) { const L = levels.get(uid) || 0; if (L > top) { top = L; who = p; } }
+    const sway = Math.sin(t / 4300) * 9 + Math.sin(t / 2700 + 1) * 4;
+    const swayY = Math.sin(t / 5100 + 2) * 3;
+    scene.cam += ((who ? -who.sx * 26 : 0) + sway - scene.cam) * 0.03;
+    scene.camY += (swayY - scene.camY) * 0.03;
+    scene.zoom += ((who ? 0.035 : 0) - scene.zoom) * 0.02;
+    const s = scene.inner.style;
+    s.setProperty("--cam", scene.cam.toFixed(2) + "px");
+    s.setProperty("--camy", scene.camY.toFixed(2) + "px");
+    s.transform = `scale(${(scene.k * (1 + scene.zoom)).toFixed(4)})`;
+    if (!scene.dots) scene.dots = [...Array(38)].map(() => ({ x: Math.random() * SC_W, y: Math.random() * 300, vx: 0, vy: 0, r: 0.7 + Math.random() * 1.5, a: 0.12 + Math.random() * 0.4, ph: Math.random() * 6.28 }));
+    const g = scene.dust.getContext("2d");
+    g.clearRect(0, 0, SC_W, SC_H);
+    g.fillStyle = "#fff";
+    for (const d of scene.dots) {
+      // a lazy wander, plus a pull toward the speaker that grows with their voice
+      d.vx += Math.sin(t / 1900 + d.ph) * 0.004; d.vy += Math.cos(t / 2300 + d.ph * 1.7) * 0.004 - 0.0015;
+      if (who) { const dx = who.x - d.x, dy = who.y - d.y, dist = Math.hypot(dx, dy) + 40; d.vx += (dx / dist) * 0.035 * top * 3; d.vy += (dy / dist) * 0.035 * top * 3; }
+      d.vx *= 0.97; d.vy *= 0.97;
+      d.x += d.vx; d.y += d.vy;
+      if (d.y < -6) { d.y = 300; d.x = Math.random() * SC_W; }
+      if (d.x < -6) d.x = SC_W + 5; else if (d.x > SC_W + 6) d.x = -5;
+      if (d.y > 320) d.vy -= 0.03;
+      g.globalAlpha = d.a * (0.7 + 0.3 * Math.sin(t / 900 + d.ph));
+      g.beginPath(); g.arc(d.x + scene.cam * 0.6, d.y, d.r, 0, 6.283); g.fill();
+    }
+    g.globalAlpha = 1;
+  }
+
   function render() {
     const stage = users.filter((u) => u.stage).sort((a, b) => (b.host - a.host) || (a.since - b.since));
     const audience = users.filter((u) => !u.stage).sort((a, b) => (b.hand - a.hand) || (b.host - a.host) || (a.since - b.since));
 
     const st = $("stage");
     st.textContent = "";
-    if (!stage.length) {
+    const themed = settings.theme === "table";
+    st.classList.toggle("theme-table", themed);
+    if (themed) buildScene(st, stage);
+    else if (!stage.length) {
       const e = document.createElement("div");
       e.className = "empty-stage";
       e.textContent = "no one on stage";
@@ -2661,6 +2788,11 @@
     cat.value = settings.category;
     cat.addEventListener("change", () => set({ category: cat.value }));
     field("category", cat);
+    const theme = document.createElement("select");
+    for (const [v, t] of [["", "classic"], ["table", "meeting table"]]) { const o = document.createElement("option"); o.value = v; o.textContent = t; theme.appendChild(o); }
+    theme.value = settings.theme || "";
+    theme.addEventListener("change", () => set({ theme: theme.value }));
+    field("theme", theme);
     body.appendChild(switchRow("one voice at a time", "when people talk over each other, the first voice stays clear and the rest are turned down until there's a gap. hosts are never turned down", settings.oneVoice, (v) => set({ oneVoice: v })));
     body.appendChild(switchRow("voice changers", "let speakers use anonymous voice. off means everyone speaks in their own voice", settings.allowChangers, (v) => set({ allowChangers: v })));
     if (amOwner) {
@@ -2940,7 +3072,7 @@
     const levels = new Map();
     for (const [uid, m] of meters) levels.set(uid, measure(uid, m));
     stepFocus(t, levels);
-    if (!browsing) drawWave(levels);
+    if (!browsing) { drawWave(levels); if (settings.theme === "table") sceneStep(t, levels); }
     if (browsing) { stepMini(levels); requestAnimationFrame(vizLoop); return; }
     // in chat, a speaker's picture glows with their voice as it happens
     for (const el of document.querySelectorAll("#chat-log .chat-pfp[data-uid]")) {
