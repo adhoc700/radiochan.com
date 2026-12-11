@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>radiochan</title>
-  <meta name="description" content="radiochan: live voice rooms in your browser. Hop on stage and talk, or just listen.">
-  <link rel="stylesheet" href="/assets/style.css?v=7">
+  <meta name="description" content="radiochan: radio channels on your browser. Hop on stage and talk, or just listen.">
+  <link rel="stylesheet" href="/assets/style.css?v=11">
 </head>
 <body>
   <header class="top">
@@ -15,12 +15,12 @@
   <main class="home-main">
     <section class="hero">
       <h1>radio<span>chan</span></h1>
-      <p>Live voice channels in your browser. Six on stage, everyone else listens and chats.</p>
+      <p>Radio channels on your browser. Six on stage, everyone else listens and chats.</p>
       <button id="create-btn" class="btn primary big"><i data-icon="plus"></i> Start a channel</button>
     </section>
 
     <section id="rooms">
-      <div class="section-head"><h2>Channels</h2><button id="create-btn-2" class="btn primary"><i data-icon="plus"></i> Start a channel</button></div>
+      <div class="section-head"><h2>Channels</h2><div id="cat-tabs" class="tabs"></div></div>
       <div id="rooms-list" class="rooms-grid"><p class="muted">Loading channels…</p></div>
     </section>
 
@@ -37,6 +37,8 @@
       <h2>Start a channel</h2>
       <label for="room-title">Channel name</label>
       <input id="room-title" maxlength="60" placeholder="late night talk" required>
+      <label for="room-cat">Category</label>
+      <select id="room-cat"><option value="">None</option><option>Just Chatting</option><option>Debate</option></select>
       <p class="muted" style="font-size:.85rem">It gets a random FM number. You'll be the host, and this browser remembers it, so there's no password.</p>
       <p id="create-error" class="error" hidden></p>
       <div class="row">
@@ -46,8 +48,8 @@
     </form>
   </dialog>
 
-  <script src="/assets/config.js?v=7"></script>
-  <script src="/assets/common.js?v=7"></script>
-  <script src="/assets/home.js?v=7"></script>
+  <script src="/assets/config.js?v=11"></script>
+  <script src="/assets/common.js?v=11"></script>
+  <script src="/assets/home.js?v=11"></script>
 </body>
 </html>

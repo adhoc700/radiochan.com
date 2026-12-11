@@ -1,12 +1,11 @@
 (() => {
   "use strict";
   const $ = (id) => document.getElementById(id);
-  RC.renderRooms($("rooms-list"));
+  RC.renderRooms($("rooms-list"), $("cat-tabs"));
 
   const dlg = $("create-dialog");
   const open = () => { $("create-error").hidden = true; $("room-title").value = ""; dlg.showModal(); };
   $("create-btn").addEventListener("click", open);
-  $("create-btn-2").addEventListener("click", open);
   if (new URLSearchParams(location.search).get("create")) open();
 
   $("create-form").addEventListener("submit", async (e) => {
@@ -16,7 +15,7 @@
     if (!title) return;
     $("create-go").disabled = true;
     try {
-      const room = await RC.createRoom(title);
+      const room = await RC.createRoom(title, $("room-cat").value);
       location.href = `/channel/${room.code}/`;
     } catch (err) {
       $("create-error").textContent = err.message;

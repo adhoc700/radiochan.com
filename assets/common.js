@@ -15,7 +15,7 @@
   const P = {
     mic: '<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M19 10v1a7 7 0 0 1-14 0v-1"/><path d="M12 18v4"/>',
     micOff: '<path d="M2 2l20 20"/><path d="M15 9.34V5a3 3 0 0 0-5.68-1.33"/><path d="M9 9v2a3 3 0 0 0 5.12 2.12"/><path d="M19 10v1a7 7 0 0 1-1.1 3.76"/><path d="M5 10v1a7 7 0 0 0 11.5 5.36"/><path d="M12 18v4"/>',
-    hand: '<path d="M18 11V6a2 2 0 0 0-4 0"/><path d="M14 10V4a2 2 0 0 0-4 0v2"/><path d="M10 10.5V6a2 2 0 0 0-4 0v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-6-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/>',
+    hand: '<path d="M8 11.5V6"/><path d="M11.5 10.5V3.8"/><path d="M15 10.5V4.5"/><path d="M18.5 11V7.5"/><path d="M8 11.5v3.8a5.7 5.7 0 0 0 5.7 5.7h0.1a4.7 4.7 0 0 0 4.7-4.7V11"/><path d="M8 15 5.7 12.8a1.45 1.45 0 0 0-2.05 2.05L7.6 19.2"/>',
     crown: '<path d="M2 7l4.5 10h11L22 7l-5.5 4L12 4l-4.5 7z"/><path d="M6 20h12"/>',
     flag: '<path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><path d="M4 22v-7"/>',
     link: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
@@ -137,6 +137,14 @@
     for (const el of document.querySelectorAll("[data-since]")) el.textContent = uptime(+el.dataset.since);
   }, 1000);
 
+  const CATEGORIES = ["Just Chatting", "Debate"];
+  function catChip(c) {
+    const b = document.createElement("span");
+    b.className = "cat";
+    b.textContent = c;
+    return b;
+  }
+
   function fmBadge(fm) {
     const b = document.createElement("span");
     b.className = "fm";
@@ -152,16 +160,41 @@
     const top = document.createElement("div");
     top.className = "room-top";
     top.appendChild(fmBadge(r.fm));
+    if (r.category) top.appendChild(catChip(r.category));
     if (r.listeners > 0) {
       const live = document.createElement("span");
       live.className = "live-tag";
-      live.textContent = "LIVE";
+      live.textContent = "live";
       top.appendChild(live);
     }
     const t = document.createElement("div");
     t.className = "room-title";
     t.textContent = r.title;
     t.title = r.title;
+    // Who's talking: the host large with their name, other speakers small.
+    const cast = document.createElement("div");
+    cast.className = "room-cast";
+    const cast_ = r.people || [];
+    const host = cast_.find((p) => p.host);
+    const others = cast_.filter((p) => p !== host && p.stage);
+    if (host) {
+      const h = document.createElement("div");
+      h.className = "cast-host";
+      h.append(avatar(host.name, "cast-pfp big"), nameLine(host));
+      cast.appendChild(h);
+    }
+    if (others.length) {
+      const row = document.createElement("div");
+      row.className = "cast-others";
+      others.slice(0, 6).forEach((p) => { const av = avatar(p.name, "cast-pfp"); av.title = p.name; row.appendChild(av); });
+      cast.appendChild(row);
+    }
+    if (!host && !others.length) {
+      const q = document.createElement("div");
+      q.className = "cast-quiet";
+      q.textContent = r.listeners ? "no one on stage yet" : "quiet right now";
+      cast.appendChild(q);
+    }
     const meta = document.createElement("div");
     meta.className = "room-meta";
     const people = document.createElement("span");
@@ -185,25 +218,44 @@
     code.className = "room-code";
     code.append(icon("link", 14), document.createTextNode(` ${r.code}`));
     meta.appendChild(code);
-    a.append(top, t, meta);
+    a.append(top, t, cast, meta);
     return a;
   }
-  function renderRooms(el) {
-    onLobby((m) => {
+  // Channel list with category filter tabs.
+  function renderRooms(el, filterEl) {
+    let filter = "";
+    let last = null;
+    const draw = () => {
+      if (!last) return;
       el.textContent = "";
-      if (!m.rooms.length) {
-        el.innerHTML = '<p class="muted">No channels yet.</p>';
+      const list = last.rooms.filter((r) => !filter || r.category === filter);
+      if (!list.length) {
+        el.innerHTML = '<p class="muted">No channels here yet.</p>';
         return;
       }
-      m.rooms.forEach((r) => el.appendChild(roomCard(r)));
-    });
+      list.forEach((r) => el.appendChild(roomCard(r)));
+    };
+    if (filterEl) {
+      ["", ...CATEGORIES].forEach((c) => {
+        const b = document.createElement("button");
+        b.className = "tab" + (c === filter ? " active" : "");
+        b.textContent = c || "All";
+        b.addEventListener("click", () => {
+          filter = c;
+          for (const x of filterEl.children) x.classList.toggle("active", x === b);
+          draw();
+        });
+        filterEl.appendChild(b);
+      });
+    }
+    onLobby((m) => { last = m; draw(); });
   }
 
-  async function createRoom(title) {
+  async function createRoom(title, category) {
     const res = await fetch(HTTP + "/rooms", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ title }),
+      body: JSON.stringify({ title, category }),
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error || "Couldn't create the room.");
@@ -211,7 +263,7 @@
     return data;
   }
 
-  window.RC = { WS, HTTP, uptime, fmBadge, icon, hydrateIcons, flagEl, countryName, FLAGS, avatar, nameLine, onLobby, renderRooms, createRoom };
+  window.RC = { WS, HTTP, uptime, fmBadge, catChip, CATEGORIES, icon, hydrateIcons, flagEl, countryName, FLAGS, avatar, nameLine, onLobby, renderRooms, createRoom };
   hydrateIcons();
   connectLobby();
 })();
