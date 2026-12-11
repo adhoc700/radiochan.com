@@ -367,6 +367,8 @@
     let sort = "trending";
     let last = null;
     const seenNew = new Set();
+    const PAGE = 40;
+    let shown = PAGE, pager = null;
     const draw = () => {
       if (!last) return;
       const head = document.getElementById("channels-count");
@@ -374,13 +376,23 @@
       const q = opts.search ? opts.search.value : "";
       const rooms = last.rooms.map((r) => ({ ...r }));
       markNew(rooms);
-      let list = rooms.filter((r) => !filter || r.category === filter);
-      if (q.trim()) list = searchRooms(list, q);
-      else list.sort(ORDER[sort]);
-      // New channels always lead, newest first, whatever the order.
-      list = [...list.filter((r) => r.isNew).sort((a, b) => b.createdAt - a.createdAt), ...list.filter((r) => !r.isNew)];
+      const arrange = (xs) => {
+        xs = q.trim() ? searchRooms(xs, q) : xs.sort(ORDER[sort]);
+        // New channels always lead, newest first, whatever the order.
+        return [...xs.filter((r) => r.isNew).sort((a, b) => b.createdAt - a.createdAt), ...xs.filter((r) => !r.isNew)];
+      };
+      // A category shows its own channels first and then carries on into
+      // everything else, so the list never dead-ends.
+      const main = arrange(rooms.filter((r) => !filter || r.category === filter));
+      const rest = filter ? arrange(rooms.filter((r) => r.category !== filter)) : [];
+      const note = (text) => { const e = document.createElement("div"); e.className = "rooms-note"; e.textContent = text; return e; };
+      const items = [];
+      if (filter && !main.length && rest.length) items.push(note(`no ${filter.toLowerCase()} channels right now. here's everything else`));
+      items.push(...main);
+      if (filter && main.length && rest.length) items.push(note("more channels"));
+      items.push(...rest);
       el.textContent = "";
-      if (!list.length) {
+      if (!main.length && !rest.length) {
         const e = document.createElement("div");
         e.className = "rooms-empty";
         e.textContent = q.trim() ? "nothing matches that. try a frequency, a title or a host's name" : "no channels live right now, start one and it shows up here";
@@ -388,7 +400,9 @@
         return;
       }
       const cur = opts.current ? opts.current() : "";
-      list.forEach((r) => {
+      // Long lists are built a page at a time as you scroll.
+      items.slice(0, shown).forEach((r) => {
+        if (r instanceof Node) return el.appendChild(r);
         const card = roomCard(r);
         // the entrance plays once per new channel, not on every refresh
         if (r.isNew && !seenNew.has(r.code)) { seenNew.add(r.code); card.classList.add("enter"); }
@@ -400,6 +414,14 @@
         }
         el.appendChild(card);
       });
+      if (items.length > shown) {
+        const more = document.createElement("div");
+        more.className = "rooms-more";
+        el.appendChild(more);
+        if (pager) pager.disconnect();
+        pager = new IntersectionObserver((es) => { if (es.some((x) => x.isIntersecting)) { shown += PAGE; draw(); } }, { rootMargin: "600px" });
+        pager.observe(more);
+      }
     };
     const tabs = (host, items, get, set) => {
       items.forEach(([val, label, tip]) => {
@@ -410,6 +432,7 @@
         if (tip) b.title = tip;
         b.addEventListener("click", () => {
           set(val);
+          shown = PAGE;
           for (const x of host.children) x.classList.toggle("active", x === b);
           draw();
         });
@@ -418,7 +441,7 @@
     };
     if (filterEl) tabs(filterEl, [["", "all"], ...CATEGORIES.map((c) => [c, c])], () => filter, (v) => { filter = v; });
     if (opts.sortEl) tabs(opts.sortEl, SORTS, () => sort, (v) => { sort = v; });
-    if (opts.search) opts.search.addEventListener("input", draw);
+    if (opts.search) opts.search.addEventListener("input", () => { shown = PAGE; draw(); });
     onLobby((m) => { last = m; draw(); });
     setInterval(draw, 15000); // lets the "new" highlight run out on time
     return draw;
