@@ -1107,38 +1107,67 @@
   // A small visual echo of chat. Each one takes a free lane so they never
   // overlap, and there are hard limits (per message, per person, and overall)
   // so it can't be used to flood the screen.
-  const LANES = 9;
+  const LANES = 8;
   const laneFree = new Array(LANES).fill(0);
   const floatBy = new Map();
   let floatLive = 0, floatBudget = [];
+  const rnd = (a, b) => a + Math.random() * (b - a);
   function floatEmoji(em, from) {
     const layer = $("float-layer");
     if (!layer || document.hidden || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const now = performance.now();
     floatBudget = floatBudget.filter((t) => now - t < 3000);
     const mine = (floatBy.get(from) || []).filter((t) => now - t < 4000);
-    if (floatLive >= 12 || floatBudget.length >= 8 || mine.length >= 3) return;
+    if (floatLive >= LANES || floatBudget.length >= 6 || mine.length >= 2) return;
     const free = [];
     for (let i = 0; i < LANES; i++) if (laneFree[i] <= now) free.push(i);
     if (!free.length) return;
     const lane = free[Math.floor(Math.random() * free.length)];
-    laneFree[lane] = now + 1700;
+    const dur = rnd(4200, 7600);
+    // The lane is this emoji's own column until it has gone, and everything it
+    // does (drift, swing, spin, size) stays inside it, so two can never touch.
+    laneFree[lane] = now + dur + 150;
     floatBudget.push(now); mine.push(now); floatBy.set(from, mine);
+    const W = layer.clientWidth, H = layer.clientHeight;
+    const laneW = W / LANES;
+    const size = Math.min(rnd(24, 46), laneW * 0.55);
+    const room = Math.max(0, (laneW - size * 1.35) / 2); // how far it may wander sideways
     const el = document.createElement("span");
     el.className = "float-emo";
     el.appendChild(RC.emojiImg(em));
     el.firstChild.loading = "eager";
-    el.style.left = ((lane + 0.5) / LANES) * 100 + "%";
-    el.style.setProperty("--sway", (Math.random() * 28 - 14).toFixed(0) + "px");
-    el.style.setProperty("--dur", (5.2 + Math.random() * 1.6).toFixed(2) + "s");
-    el.style.fontSize = (26 + Math.random() * 12).toFixed(0) + "px";
+    el.style.left = (lane + 0.5) * laneW + "px";
+    el.style.fontSize = size.toFixed(0) + "px";
+    // a random path: 5 to 7 waypoints, each with its own sideways drift, tilt and size
+    const steps = 5 + Math.floor(Math.random() * 3);
+    const top = rnd(0.55, 1.05) * H; // some drift off the top, some fade out midway
+    const spin = Math.random() < 0.3 ? (Math.random() < 0.5 ? -360 : 360) : 0;
+    let rot = rnd(-25, 25), dir = Math.random() < 0.5 ? -1 : 1;
+    const frames = [];
+    for (let k = 0; k <= steps; k++) {
+      const p = k / steps;
+      const x = k === 0 ? rnd(-room, room) * 0.4 : dir * rnd(0.35, 1) * room;
+      dir = -dir;
+      rot += rnd(-38, 38);
+      const sc = k === 0 ? 0.4 : rnd(0.85, 1.25);
+      const y = -(Math.pow(p, rnd(0.8, 1.15)) * top + 48);
+      frames.push({
+        offset: p,
+        transform: `translate(calc(-50% + ${x.toFixed(1)}px), ${y.toFixed(1)}px) rotate(${(rot + spin * p).toFixed(1)}deg) scale(${sc.toFixed(2)})`,
+        opacity: k === 0 ? 0 : k === steps ? 0 : k === 1 ? 0.9 : rnd(0.55, 0.85),
+        easing: "ease-in-out",
+      });
+    }
     floatLive++;
-    el.addEventListener("animationend", () => { el.remove(); floatLive--; });
     layer.appendChild(el);
+    const done = () => { if (el.isConnected) { el.remove(); floatLive--; } };
+    if (el.animate) el.animate(frames, { duration: dur, fill: "forwards" }).onfinish = done;
+    setTimeout(done, dur + 400);
   }
+  // one float per message, however many emoji it has
   function floatFrom(text, from) {
-    const found = withEmoji(text || "").match(EMOJI_RE) || [];
-    [...new Set(found)].slice(0, 3).forEach((em, i) => setTimeout(() => floatEmoji(em, from), i * 260));
+    const found = withEmoji(text || "").match(EMOJI_RE);
+    if (found) floatEmoji(found[0], from);
   }
 
   // Soft two-tone chime made on the fly (no audio file), fading out slowly.
