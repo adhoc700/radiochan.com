@@ -8,7 +8,7 @@
   <link rel="icon" type="image/png" href="/assets/icon-192.png">
   <link rel="apple-touch-icon" href="/assets/icon-192.png">
   <script>if (!/^\/(room|channel)\/[a-z0-9]{3,12}\/?$/.test(location.pathname)) location.replace("/channels/");</script>
-  <link rel="stylesheet" href="/assets/style.css?v=43">
+  <link rel="stylesheet" href="/assets/style.css?v=45">
 </head>
 <body>
   <div id="app" class="app">
@@ -20,7 +20,7 @@
       <div class="top-right">
         <button id="reports-btn" class="btn ghost slim" hidden title="Reports"><i data-icon="alert" data-size="15"></i> <span id="report-count" class="pill">0</span></button>
         <button id="voice-btn" class="btn ghost slim" title="Sound settings" aria-haspopup="dialog"><i data-icon="sliders" data-size="15"></i> <span class="lbl">sound</span></button>
-        <button id="channel-btn" class="btn ghost slim" title="Channel settings" hidden><i data-icon="gear" data-size="15"></i> <span class="lbl">channel</span></button>
+        <button id="channel-btn" class="btn ghost slim" title="Host settings" hidden><i data-icon="gear" data-size="15"></i> <span class="lbl">host settings</span></button>
         <button id="report-ch-btn" class="btn ghost slim icon-only" title="Report this channel" aria-label="Report this channel" hidden><i data-icon="flag" data-size="15"></i></button>
         <button id="browse-btn" class="btn slim browse-white" title="Browse channels while this one keeps playing"><i data-icon="grid" data-size="15"></i> <span class="lbl">browse channels</span></button>
         <button id="leave-room" class="btn slim leave-red" title="Leave channel"><i data-icon="leave" data-size="15"></i> <span class="lbl">leave channel</span></button>
@@ -172,8 +172,8 @@
     </div>
   </div>
 
-  <div id="channel-panel" class="sound-panel" role="dialog" aria-label="Channel settings" hidden>
-    <div class="sound-head"><span>channel</span><button id="channel-close" class="icon-btn" aria-label="Close"><i data-icon="x" data-size="16"></i></button></div>
+  <div id="channel-panel" class="sound-panel" role="dialog" aria-label="Host settings" hidden>
+    <div class="sound-head"><span>host settings</span><button id="channel-close" class="icon-btn" aria-label="Close"><i data-icon="x" data-size="16"></i></button></div>
     <div id="channel-body" class="sound-body"></div>
   </div>
 
@@ -211,6 +211,6 @@
   <script src="/assets/emoji.js?v=2"></script>
   <script src="/assets/pics.js?v=2"></script>
   <script src="/assets/voice.js?v=23"></script>
-  <script src="/assets/app.js?v=44"></script>
+  <script src="/assets/app.js?v=45"></script>
 </body>
 </html>
