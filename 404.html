@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#0b0a0b">
   <title>radiochan · channel</title>
   <script>if (!/^\/(room|channel)\/[a-z0-9]{3,12}\/?$/.test(location.pathname)) location.replace("/channels/");</script>
-  <link rel="stylesheet" href="/assets/style.css?v=21">
+  <link rel="stylesheet" href="/assets/style.css?v=22">
 </head>
 <body>
   <div id="app" class="app">
@@ -31,6 +31,7 @@
             <span id="info-flags-wrap" class="info-item"><span id="info-flags" class="flags"></span></span>
             <span class="info-item"><span id="info-uptime">0m 00s</span> live</span>
             <span class="info-item"><span id="info-count">0</span> listening</span>
+            <span class="info-item" id="private-tag" hidden title="Audio and chat are encrypted on people's devices. The server only relays ciphertext"><i data-icon="lock" data-size="13"></i> private, end-to-end encrypted</span>
             <span class="info-item" id="one-voice-tag" hidden title="When people talk over each other, the first voice stays clear">one voice at a time</span>
             <span class="info-item" id="cat-wrap"><span id="cat-chip"></span><select id="cat-select" class="cat-select" hidden aria-label="Channel category"><option value="">add category</option><option value="Just Chatting">just chatting</option><option value="Debate">debate</option></select></span>
           </div>
@@ -125,8 +126,8 @@
   <div id="audio-sink" hidden></div>
 
   <script src="/assets/config.js?v=16"></script>
-  <script src="/assets/common.js?v=21"></script>
+  <script src="/assets/common.js?v=22"></script>
   <script src="/assets/voice.js?v=20"></script>
-  <script src="/assets/app.js?v=21"></script>
+  <script src="/assets/app.js?v=22"></script>
 </body>
 </html>

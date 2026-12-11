@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>radiochan</title>
   <meta name="description" content="radiochan: radio channels on your browser. Hop on stage and talk, or just listen.">
-  <link rel="stylesheet" href="/assets/style.css?v=21">
+  <link rel="stylesheet" href="/assets/style.css?v=22">
 </head>
 <body>
   <header class="top">
@@ -32,6 +32,7 @@
       <input id="room-title" maxlength="60" placeholder="late night talk" required>
       <label for="room-cat">Category</label>
       <select id="room-cat"><option value="">None</option><option>Just Chatting</option><option>Debate</option></select>
+      <button type="button" id="room-private" class="sw-row sw-inline" role="switch" aria-checked="false"><span class="sw-text"><span class="sw-label">private</span><span class="sw-desc">hidden from the directory and end-to-end encrypted. only people with your invite link can listen</span></span><span class="sw"></span></button>
       <p class="muted" style="font-size:.85rem">It gets a random FM number. You'll be the host, and this browser remembers it, so there's no password.</p>
       <p id="create-error" class="error" hidden></p>
       <div class="row">
@@ -42,7 +43,7 @@
   </dialog>
 
   <script src="/assets/config.js?v=16"></script>
-  <script src="/assets/common.js?v=21"></script>
-  <script src="/assets/home.js?v=16"></script>
+  <script src="/assets/common.js?v=22"></script>
+  <script src="/assets/home.js?v=22"></script>
 </body>
 </html>

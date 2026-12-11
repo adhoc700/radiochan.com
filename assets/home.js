@@ -6,6 +6,10 @@
   const dlg = $("create-dialog");
   const open = () => { $("create-error").hidden = true; $("room-title").value = ""; dlg.showModal(); };
   $("create-btn").addEventListener("click", open);
+  $("room-private").addEventListener("click", () => {
+    const b = $("room-private");
+    b.setAttribute("aria-checked", b.getAttribute("aria-checked") === "true" ? "false" : "true");
+  });
   if (new URLSearchParams(location.search).get("create")) open();
 
   $("create-form").addEventListener("submit", async (e) => {
@@ -15,8 +19,16 @@
     if (!title) return;
     $("create-go").disabled = true;
     try {
-      const room = await RC.createRoom(title, $("room-cat").value);
-      location.href = `/channel/${room.code}/`;
+      const priv = $("room-private").getAttribute("aria-checked") === "true";
+      const room = await RC.createRoom(title, $("room-cat").value, priv);
+      // A private channel's key is made here and lives only in the link's #
+      // part, which browsers never send to a server.
+      let frag = "";
+      if (priv) {
+        const b = crypto.getRandomValues(new Uint8Array(32));
+        frag = "#k=" + btoa(String.fromCharCode(...b)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+      }
+      location.href = `/channel/${room.code}/${frag}`;
     } catch (err) {
       $("create-error").textContent = err.message;
       $("create-error").hidden = false;
