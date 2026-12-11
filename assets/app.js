@@ -392,6 +392,7 @@
     rerouteAll();
     renderSound();
     renderChannel();
+    renderDesc();
     render();
   }
 
@@ -399,6 +400,15 @@
     switch (m.t) {
       case "pong":
         onPong();
+        break;
+      case "poll":
+        setPoll(m.poll);
+        break;
+      case "timer":
+        setTimer(m.timer);
+        break;
+      case "msgReport":
+        onMsgReport(m.report);
         break;
       case "settings":
         applySettings(m.settings);
@@ -416,6 +426,8 @@
       }
       case "pin":
         setPin(m.pin);
+        setPoll(m.poll);
+        setTimer(m.timer);
         break;
       case "closed":
         closeReason = m.reason || "";
@@ -445,6 +457,7 @@
         amMod = !!m.mod;
         devKey = m.devKey || "";
         setPin(m.pin || null);
+        setPoll(m.poll || null); setTimer(m.timer || null);
         curFm = m.fm || curFm;
         setTitle(m.title, m.fm);
         category = m.category || "";
@@ -574,6 +587,17 @@
       b.appendChild(icon("micOff", 15));
       p.appendChild(b);
     }
+    else {
+      // host, co-host or mod: a small mark where the muted mark would sit
+      const role = u.owner ? "host" : u.host ? "co-host" : u.mod ? "mod" : "";
+      if (role) {
+        const b = document.createElement("span");
+        b.className = "badge role-badge " + (u.owner ? "r-host" : u.host ? "r-cohost" : "r-mod");
+        b.title = role;
+        b.appendChild(icon(u.mod && !u.host ? "hammer" : "crown", 15));
+        p.appendChild(b);
+      }
+    }
     if (!u.stage && u.hand) {
       p.classList.add("hand-up");
       const b = document.createElement("span");
@@ -591,13 +615,6 @@
     dot.className = "talk-dot";
     wrap.append(cv, p, dot);
     d.append(wrap, nameLine(u));
-    const role = u.owner ? "host" : u.host ? "co-host" : u.mod ? "mod" : "";
-    if (role) {
-      const r = document.createElement("span");
-      r.className = "role";
-      r.textContent = role;
-      d.appendChild(r);
-    }
     if (u.chatMuted) d.classList.add("chat-muted");
     d.addEventListener("click", (e) => openMenu(u, e));
     return d;
@@ -646,6 +663,7 @@
     $("hand-btn").hidden = !me || onStage || amHost || amMod;
     $("hand-btn").querySelector(".dock-label").textContent = mine && mine.hand ? "lower hand" : "raise hand";
     $("hand-btn").classList.toggle("raised", !!(mine && mine.hand));
+    $("code-btn").hidden = !me;
     $("stage-btn").hidden = !me || onStage || !(amHost || amMod) || stage.length >= STAGE_MAX;
     $("mute-btn").hidden = !onStage;
     $("leave-stage-btn").hidden = !onStage;
@@ -810,7 +828,7 @@
 
 
   $("code-btn").addEventListener("click", async () => {
-    try { await navigator.clipboard.writeText(LINK); toast("Channel link copied."); }
+    try { await navigator.clipboard.writeText(LINK); toast("channel link copied"); }
     catch { toast(LINK); }
   });
 
@@ -844,7 +862,7 @@
     queueChatRender();
   }
   function sysMsg(text) {
-    chat.push({ id: "sys" + Math.random(), sys: true, text, at: Date.now() });
+    chat.push({ id: "sys" + Math.random(), sys: true, only: true, text, at: Date.now() });
     queueChatRender();
   }
   function queueChatRender() {
@@ -877,15 +895,24 @@
     const parent = c.replyTo ? byId.get(c.replyTo) : null;
     const pinged = (c.mentions || []).includes(me) || (parent && isMine(parent) && !isMine(c));
     if (c.sys) {
-      const d = document.createElement("div");
-      d.className = "msg sys" + (pinged ? " pinged" : "");
-      renderMentions(d, c.text);
+      let d;
+      if (c.report) d = reportCard(c);
+      else if (c.cmds) d = cmdsCard();
+      else {
+        d = document.createElement("div");
+        d.className = "msg sys" + (pinged ? " pinged" : "");
+        const line = document.createElement("div");
+        renderMentions(line, c.text);
+        d.appendChild(line);
+      }
+      if (c.only) { d.classList.add("only"); d.appendChild(onlyTag(c.hostsOnly)); }
       return d;
     }
     const row = document.createElement("div");
     row.className = "msg" + (pinged ? " pinged" : "") + (c.deleted ? " gone" : "");
     row.dataset.id = c.id;
-    const pf = avatar(c.name, "chat-pfp" + (c.owner ? " owner" : ""));
+    const pf = avatar(c.name, "chat-pfp");
+    pf.dataset.uid = c.from;
     pf.addEventListener("click", (e) => openUserFromChat(c, e));
     const body = document.createElement("div");
     body.className = "msg-body";
@@ -927,6 +954,7 @@
     };
     act("smile", "React", (e) => { if (!me) return openTuneIn(); openPicker(e.currentTarget, (em) => send({ t: "react", id: c.id, emoji: em })); });
     act("reply", "Reply", () => startReply(c));
+    if (!isMine(c)) act("flag", "Report", () => { if (!me) return openTuneIn(); if (confirmInline("report this message to the hosts?", "report")) send({ t: "reportMsg", id: c.id }); });
     if (amHost || amMod) act("pin", pin && pin.id === c.id ? "Unpin" : "Pin", () => send({ t: "pin", id: pin && pin.id === c.id ? null : c.id }));
     if (isMine(c) || amHost || amMod) act("trash", "Delete", () => { if (confirmInline("delete this message?", "delete")) send({ t: "del", id: c.id }); }, true);
     head.appendChild(acts);
@@ -1050,7 +1078,8 @@
     const ql = q.trim().toLowerCase().replace(/:/g, "");
     let lastCat = -1, shown = 0;
     for (const [em, names, words, cat] of EMO.list) {
-      if (ql && !names.includes(ql) && !words.includes(ql)) continue;
+      if (ql ? !names.includes(ql) && !words.includes(ql) : cat < 0) continue;
+      if (ql && cat < 0 && !names.includes(ql)) continue;
       if (!ql && cat !== lastCat) {
         lastCat = cat;
         const h = document.createElement("div");
@@ -1201,62 +1230,208 @@
     });
   }
 
-  // @ autocomplete: type "@" and pick a name.
+  // ---------- suggestions above the chat box: @names, :emoji: and /commands ----------
   const suggest = document.createElement("div");
   suggest.className = "suggest";
   suggest.hidden = true;
   $("chat-form").before(suggest);
-  let sugItems = [];
-  let sugIdx = 0;
-  function mentionQuery() {
+  let sugItems = [], sugIdx = 0, sugTok = null;
+  const isStaff = () => amHost || amMod;
+  const CMDS = [
+    { name: "poll", staff: true, desc: "ask everyone a question with two answers",
+      args: [{ key: "q", ph: "question", max: 120, req: true, grow: true }, { key: "a", ph: "yes", max: 40 }, { key: "b", ph: "no", max: 40 }],
+      run: (v) => send({ t: "poll", q: v.q, a: v.a || "yes", b: v.b || "no" }) },
+    { name: "endpoll", staff: true, desc: "close the poll and post the result", run: () => send({ t: "poll", end: true }) },
+    { name: "timer", staff: true, desc: "start a countdown everyone can see",
+      args: [{ key: "min", ph: "minutes", max: 6, req: true, num: true }],
+      run: (v) => { const n = parseFloat(String(v.min).replace(",", ".")); if (!(n > 0)) return localNote("give the timer a number of minutes, like /timer 5"); send({ t: "timer", op: "start", min: n }); } },
+    { name: "pausetimer", staff: true, desc: "pause the countdown", run: () => send({ t: "timer", op: "pause" }) },
+    { name: "resumetimer", staff: true, desc: "carry on from where it paused", run: () => send({ t: "timer", op: "resume" }) },
+    { name: "cleartimer", staff: true, desc: "remove the timer", run: () => send({ t: "timer", op: "clear" }) },
+    { name: "cmds", desc: "list the commands (only you see it)", run: () => { chat.push({ id: "sys" + Math.random(), sys: true, only: true, cmds: true, text: "", at: Date.now() }); queueChatRender(); } },
+  ];
+  const cmdsForMe = () => CMDS.filter((c) => !c.staff || isStaff());
+  function localNote(text) { chat.push({ id: "sys" + Math.random(), sys: true, only: true, text, at: Date.now() }); queueChatRender(); }
+
+  function tokenBefore() {
     const inp = $("chat-input");
     const before = inp.value.slice(0, inp.selectionStart);
-    const m = before.match(/@([^@]{0,24})$/);
-    return m ? m[1] : null;
+    let m;
+    if ((m = before.match(/^\/([a-z]*)$/i))) return { kind: "cmd", q: m[1].toLowerCase(), len: m[0].length };
+    if ((m = before.match(/(?:^|\s):([a-z0-9_+-]{2,30})$/i))) return { kind: "emoji", q: m[1].toLowerCase(), len: m[1].length + 1 };
+    if ((m = before.match(/@([^@]{0,24})$/))) return { kind: "mention", q: m[1].toLowerCase(), len: m[0].length };
+    return null;
   }
   function updateSuggest() {
-    const q = mentionQuery();
-    if (q === null) { suggest.hidden = true; return; }
-    const ql = q.toLowerCase();
-    sugItems = users.filter((u) => u.id !== me && u.name.toLowerCase().startsWith(ql)).slice(0, 6);
-    if ("host".startsWith(ql) && users.some((u) => u.host && u.id !== me)) sugItems.push({ id: "host", name: "host" });
+    sugTok = me ? tokenBefore() : null;
+    sugItems = [];
+    if (sugTok) {
+      const q = sugTok.q;
+      if (sugTok.kind === "cmd") sugItems = cmdsForMe().filter((c) => c.name.startsWith(q));
+      else if (sugTok.kind === "emoji") {
+        const starts = [], has = [];
+        for (const e of EMO.list) {
+          const names = e[1].split(" ");
+          const s = names.find((n) => n.startsWith(q));
+          if (s) starts.push({ em: e[0], name: s });
+          else if (has.length < 8) { const h = names.find((n) => n.includes(q)); if (h) has.push({ em: e[0], name: h }); }
+          if (starts.length >= 8) break;
+        }
+        starts.sort((a, b) => a.name.length - b.name.length);
+        sugItems = [...starts, ...has].slice(0, 8);
+      } else {
+        sugItems = users.filter((u) => u.id !== me && u.name.toLowerCase().startsWith(q)).slice(0, 6);
+        if ("host".startsWith(q) && users.some((u) => u.host && u.id !== me)) sugItems.push({ id: "host", name: "host" });
+      }
+    }
     if (!sugItems.length) { suggest.hidden = true; return; }
     sugIdx = Math.min(sugIdx, sugItems.length - 1);
     suggest.textContent = "";
-    sugItems.forEach((u, i) => {
+    suggest.dataset.kind = sugTok.kind;
+    sugItems.forEach((it, i) => {
       const b = document.createElement("button");
       b.type = "button";
       b.className = i === sugIdx ? "active" : "";
-      if (u.id !== "host") { const f = flagEl(u.flag); if (f) b.appendChild(f); }
-      b.appendChild(document.createTextNode(u.name));
+      if (sugTok.kind === "cmd") {
+        const n = document.createElement("span"); n.className = "sug-cmd"; n.textContent = "/" + it.name;
+        b.appendChild(n);
+        for (const a of it.args || []) { const p = document.createElement("span"); p.className = "sug-arg"; p.textContent = a.ph; b.appendChild(p); }
+        const d = document.createElement("span"); d.className = "sug-desc"; d.textContent = it.desc;
+        b.appendChild(d);
+      } else if (sugTok.kind === "emoji") {
+        b.append(RC.emojiImg(it.em), document.createTextNode(` :${it.name}:`));
+      } else {
+        if (it.id !== "host") { const f = flagEl(it.flag); if (f) b.appendChild(f); }
+        b.appendChild(document.createTextNode(it.name));
+      }
       b.addEventListener("mousedown", (e) => { e.preventDefault(); pickSuggest(i); });
       suggest.appendChild(b);
     });
     suggest.hidden = false;
   }
-  function pickSuggest(i) {
+  function replaceToken(text) {
     const inp = $("chat-input");
     const pos = inp.selectionStart;
-    const before = inp.value.slice(0, pos).replace(/@([^@]{0,24})$/, "@" + sugItems[i].name + " ");
+    const before = inp.value.slice(0, pos - sugTok.len) + text;
     inp.value = before + inp.value.slice(pos);
     inp.setSelectionRange(before.length, before.length);
     suggest.hidden = true;
     inp.focus();
+    growInput(); paintCount();
   }
-  $("chat-input").addEventListener("input", () => { sugIdx = 0; updateSuggest(); });
+  function pickSuggest(i) {
+    const it = sugItems[i];
+    if (!it || !sugTok) return;
+    if (sugTok.kind === "cmd") { suggest.hidden = true; $("chat-input").value = ""; growInput(); return startCmd(it); }
+    if (sugTok.kind === "emoji") return replaceToken(it.em + " ");
+    replaceToken("@" + it.name + " ");
+  }
+  // typing the closing colon of a known name turns it into the emoji right away
+  function colonSwap() {
+    const inp = $("chat-input");
+    const pos = inp.selectionStart;
+    const m = inp.value.slice(0, pos).match(/:([a-z0-9_+-]{1,40}):$/i);
+    const em = m && EMO_BY_NAME.get(m[1].toLowerCase());
+    if (!em) return;
+    const before = inp.value.slice(0, pos - m[0].length) + em;
+    inp.value = before + inp.value.slice(pos);
+    inp.setSelectionRange(before.length, before.length);
+  }
+  // the box grows with what you type, up to about six lines, then scrolls
+  function growInput() {
+    const inp = $("chat-input");
+    inp.style.height = "auto";
+    const h = Math.min(inp.scrollHeight, 132);
+    inp.style.height = h + "px";
+    inp.classList.toggle("multi", h > 48);
+    inp.style.overflowY = inp.scrollHeight > 132 ? "auto" : "hidden";
+  }
+  $("chat-input").addEventListener("input", () => { colonSwap(); sugIdx = 0; updateSuggest(); growInput(); });
   $("chat-input").addEventListener("blur", () => setTimeout(() => (suggest.hidden = true), 100));
   $("chat-input").addEventListener("keydown", (e) => {
-    if (suggest.hidden) return;
-    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-      e.preventDefault();
-      sugIdx = (sugIdx + (e.key === "ArrowDown" ? 1 : -1) + sugItems.length) % sugItems.length;
-      updateSuggest();
-    } else if (e.key === "Tab" || e.key === "Enter") {
-      e.preventDefault();
-      e.stopImmediatePropagation();
-      pickSuggest(sugIdx);
+    if (!suggest.hidden) {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        sugIdx = (sugIdx + (e.key === "ArrowDown" ? 1 : -1) + sugItems.length) % sugItems.length;
+        return updateSuggest();
+      }
+      if (e.key === "Tab" || e.key === "Enter") { e.preventDefault(); return pickSuggest(sugIdx); }
+      if (e.key === "Escape") { suggest.hidden = true; return; }
     }
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("chat-form").requestSubmit(); }
   });
+
+  // ---------- command mode: the command's name, then a small box per argument ----------
+  let cmdOn = null;
+  function startCmd(c, preset = {}) {
+    if (!c.args) return c.run({});
+    cmdOn = c;
+    const bar = $("cmd-bar");
+    bar.textContent = "";
+    const name = document.createElement("span");
+    name.className = "cmd-name";
+    name.textContent = "/" + c.name;
+    bar.appendChild(name);
+    c.args.forEach((a, i) => {
+      const inp = document.createElement("input");
+      inp.className = "cmd-arg" + (a.grow ? " grow" : "");
+      inp.placeholder = a.ph;
+      inp.maxLength = a.max;
+      inp.dataset.key = a.key;
+      inp.autocomplete = "off";
+      if (a.num) inp.inputMode = "decimal";
+      if (preset[a.key]) inp.value = preset[a.key];
+      inp.setAttribute("aria-label", a.ph);
+      inp.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") { e.preventDefault(); submitCmd(); }
+        else if (e.key === "Escape" || (e.key === "Backspace" && i === 0 && !inp.value)) { e.preventDefault(); endCmd(true); }
+        else if (e.key === "Backspace" && !inp.value && i > 0) { e.preventDefault(); bar.querySelectorAll("input")[i - 1].focus(); }
+      });
+      bar.appendChild(inp);
+    });
+    const x = document.createElement("button");
+    x.type = "button"; x.className = "icon-btn cmd-x"; x.title = "cancel"; x.appendChild(icon("x", 13));
+    x.addEventListener("click", () => endCmd(true));
+    bar.appendChild(x);
+    bar.hidden = false;
+    $("chat-input").hidden = true;
+    $("emoji-btn").hidden = true;
+    $("chat-form").classList.add("cmd");
+    const first = [...bar.querySelectorAll("input")].find((el) => !el.value) || bar.querySelector("input");
+    first.focus();
+  }
+  function endCmd(focus) {
+    cmdOn = null;
+    $("cmd-bar").hidden = true;
+    $("chat-input").hidden = false;
+    $("emoji-btn").hidden = false;
+    $("chat-form").classList.remove("cmd");
+    if (focus) $("chat-input").focus();
+  }
+  function submitCmd() {
+    const c = cmdOn;
+    if (!c) return;
+    const v = {};
+    for (const el of $("cmd-bar").querySelectorAll("input")) {
+      v[el.dataset.key] = el.value.trim();
+      const a = c.args.find((x) => x.key === el.dataset.key);
+      if (a.req && !v[a.key]) { el.focus(); el.classList.remove("shake"); void el.offsetWidth; el.classList.add("shake"); return; }
+    }
+    endCmd(true);
+    c.run(v);
+  }
+  // a command typed out in full: "/timer 5" or "/poll question | yes | no"
+  function runTyped(text) {
+    const m = text.match(/^\/([a-z]+)\s*(.*)$/i);
+    const c = m && cmdsForMe().find((x) => x.name === m[1].toLowerCase());
+    if (!c) return localNote(m && CMDS.some((x) => x.name === m[1].toLowerCase()) ? "only hosts and mods can use that command" : "that isn't a command. type /cmds to see them");
+    if (!c.args) return c.run({});
+    const parts = c.args.length > 1 ? m[2].split("|").map((x) => x.trim()) : [m[2].trim()];
+    const v = {};
+    c.args.forEach((a, i) => { v[a.key] = (parts[i] || "").slice(0, a.max); });
+    if (c.args.some((a) => a.req && !v[a.key])) return startCmd(c, v);
+    c.run(v);
+  }
 
   function openUserFromChat(c, e) {
     const u = users.find((x) => x.id === c.from);
@@ -1278,14 +1453,16 @@
 
   $("chat-form").addEventListener("submit", (e) => {
     e.preventDefault();
-    const v = $("chat-input").value.trim();
     if (!me) return openTuneIn();
+    if (cmdOn) return submitCmd();
+    const v = $("chat-input").value.trim();
     if (!v) return;
+    const done = () => { $("chat-input").value = ""; growInput(); paintCount(); suggest.hidden = true; };
+    if (v.startsWith("/")) { done(); return runTyped(v); }
     const rid = replyTo ? replyTo.id : undefined;
     if (isPrivate) { if (e2ee) sealText(v).then((enc) => send({ t: "chat", enc, replyTo: rid })); }
     else send({ t: "chat", text: v, replyTo: rid });
-    $("chat-input").value = "";
-    paintCount();
+    done();
     cancelReply();
   });
   // character limit: quiet until you get close
@@ -1296,6 +1473,207 @@
     el.classList.toggle("near", n >= CHAT_MAX - 25);
   }
   $("chat-input").addEventListener("input", paintCount);
+
+  // ---------- channel description: a card at the top of chat that folds to an icon ----------
+  const DESC_MAX = 280;
+  let descOpen = null, descEdit = false;
+  function renderDesc() {
+    const text = (settings && settings.desc) || "";
+    const saved = localStorage.getItem("rc_desc_" + CODE);
+    // open by default when there is something to read, folded when there isn't
+    if (descOpen === null) descOpen = saved ? saved === "1" : !!text;
+    const card = $("desc-card"), btn = $("desc-btn");
+    btn.classList.toggle("on", descOpen);
+    btn.setAttribute("aria-expanded", String(descOpen));
+    card.hidden = !descOpen;
+    if (!descOpen) return;
+    if (descEdit && card.querySelector("textarea")) return; // don't wipe what a host is typing
+    card.textContent = "";
+    const body = document.createElement("div");
+    body.className = "desc-text";
+    if (descEdit && amHost) {
+      const ta = document.createElement("textarea");
+      ta.maxLength = DESC_MAX; ta.rows = 3; ta.value = text; ta.placeholder = "what is this channel about?";
+      const n = document.createElement("span"); n.className = "desc-n";
+      const paint = () => { n.textContent = `${ta.value.length} / ${DESC_MAX}`; };
+      ta.addEventListener("input", paint); paint();
+      const row = document.createElement("div"); row.className = "desc-row";
+      const save = document.createElement("button"); save.type = "button"; save.className = "btn slim primary"; save.textContent = "save";
+      const cancel = document.createElement("button"); cancel.type = "button"; cancel.className = "btn slim ghost"; cancel.textContent = "cancel";
+      const finish = () => { descEdit = false; renderDesc(); };
+      save.addEventListener("click", () => { send({ t: "host", action: "settings", desc: ta.value }); finish(); });
+      cancel.addEventListener("click", finish);
+      ta.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); save.click(); } else if (e.key === "Escape") finish(); });
+      row.append(n, cancel, save);
+      card.append(ta, row);
+      setTimeout(() => ta.focus(), 0);
+      return;
+    }
+    if (text) RC.emojify(body, text);
+    else { const i = document.createElement("i"); i.textContent = "no description set"; body.appendChild(i); body.classList.add("empty"); }
+    card.appendChild(body);
+    if (amHost) {
+      const ed = document.createElement("button");
+      ed.type = "button"; ed.className = "icon-btn desc-edit"; ed.title = "edit description"; ed.appendChild(icon("pencil", 13));
+      ed.addEventListener("click", () => { descEdit = true; renderDesc(); });
+      card.appendChild(ed);
+    }
+  }
+  $("desc-btn").addEventListener("click", () => {
+    descOpen = !descOpen;
+    descEdit = false;
+    localStorage.setItem("rc_desc_" + CODE, descOpen ? "1" : "0");
+    renderDesc();
+  });
+
+  // ---------- poll: one card above the pinned message ----------
+  let poll = null;
+  function setPoll(p) { poll = p || null; renderPoll(); }
+  function renderPoll() {
+    const card = $("poll-card");
+    card.hidden = !poll;
+    if (!poll) return;
+    const n = [0, 0];
+    for (const v of Object.values(poll.votes || {})) n[v === 1 ? 1 : 0]++;
+    const total = n[0] + n[1];
+    const mine = devKey && poll.votes ? poll.votes[devKey] : undefined;
+    if (card.dataset.id !== poll.id) {
+      card.dataset.id = poll.id;
+      card.textContent = "";
+      const head = document.createElement("div"); head.className = "poll-head";
+      const q = document.createElement("div"); q.className = "poll-q";
+      head.append(icon("bars", 14), q);
+      const end = document.createElement("button");
+      end.type = "button"; end.className = "icon-btn poll-end"; end.title = "close the poll"; end.appendChild(icon("x", 13));
+      end.addEventListener("click", () => { if (confirmInline("close the poll and post the result?", "close")) send({ t: "poll", end: true }); });
+      head.appendChild(end);
+      card.appendChild(head);
+      [0, 1].forEach((i) => {
+        const b = document.createElement("button");
+        b.type = "button"; b.className = "poll-opt"; b.dataset.i = i;
+        const fill = document.createElement("i"); fill.className = "poll-fill";
+        const l = document.createElement("span"); l.className = "poll-label";
+        const c = document.createElement("span"); c.className = "poll-n";
+        b.append(fill, l, c);
+        b.addEventListener("click", () => { if (!me) return openTuneIn(); send({ t: "vote", id: poll.id, i }); });
+        card.appendChild(b);
+      });
+      const foot = document.createElement("div"); foot.className = "poll-foot";
+      card.appendChild(foot);
+    }
+    card.querySelector(".poll-q").textContent = "";
+    RC.emojify(card.querySelector(".poll-q"), poll.q);
+    card.querySelector(".poll-end").hidden = !isStaff();
+    card.querySelectorAll(".poll-opt").forEach((b, i) => {
+      const pct = total ? Math.round((n[i] / total) * 100) : 0;
+      b.querySelector(".poll-fill").style.width = pct + "%";
+      const l = b.querySelector(".poll-label"); l.textContent = ""; RC.emojify(l, poll.opts[i]);
+      b.querySelector(".poll-n").textContent = total ? `${pct}%` : "";
+      b.classList.toggle("mine", mine === i);
+      b.title = `${n[i]} ${n[i] === 1 ? "vote" : "votes"}`;
+    });
+    card.querySelector(".poll-foot").textContent = `${total} ${total === 1 ? "vote" : "votes"} · asked by ${poll.by}${mine === undefined ? " · tap an answer to vote" : ""}`;
+  }
+
+  // ---------- timer: a countdown under the speakers ----------
+  let timer = null, timerSkew = 0;
+  function setTimer(t) {
+    timer = t || null;
+    if (t && t.now) timerSkew = t.now - Date.now();
+    paintTimer();
+  }
+  function paintTimer() {
+    const box = $("timer");
+    const now = Date.now() + timerSkew;
+    let left = timer ? (timer.paused ? timer.left : timer.endsAt - now) : 0;
+    // it stays on "time's up" for a few seconds, then gets out of the way
+    if (!timer || (!timer.paused && left < -8000)) { box.hidden = true; return; }
+    left = Math.max(0, left);
+    box.hidden = false;
+    const secs = Math.ceil(left / 1000);
+    RC.roll($("t-min"), String(Math.floor(secs / 60)).padStart(2, "0"));
+    RC.roll($("t-sec"), String(secs % 60).padStart(2, "0"));
+    $("t-fill").style.width = Math.max(0, Math.min(100, (left / timer.total) * 100)) + "%";
+    const done = !timer.paused && left <= 0;
+    box.classList.toggle("done", done);
+    box.classList.toggle("paused", !!timer.paused);
+    box.classList.toggle("low", !done && secs <= 10);
+    $("t-state").textContent = done ? "time's up" : timer.paused ? "paused" : "";
+    const ctl = $("t-ctl");
+    const want = isStaff() ? (done ? "d" : timer.paused ? "p" : "r") : "";
+    if (ctl.dataset.k !== want) {
+      ctl.dataset.k = want;
+      ctl.textContent = "";
+      const btn = (ic, title, op) => { const b = document.createElement("button"); b.type = "button"; b.className = "icon-btn"; b.title = title; b.appendChild(icon(ic, 14)); b.addEventListener("click", () => send({ t: "timer", op })); ctl.appendChild(b); };
+      if (want === "r") btn("pause", "pause", "pause");
+      if (want === "p") btn("play", "resume", "resume");
+      if (want) btn("x", "clear the timer", "clear");
+    }
+  }
+  setInterval(paintTimer, 250);
+
+  // ---------- a reported message: the hosts get a card asking them to look ----------
+  function onMsgReport(r) {
+    chat.push({ id: "rep" + r.id, sys: true, only: true, hostsOnly: true, report: r, text: "", at: r.at });
+    queueChatRender();
+    playPing();
+    if (!document.body.classList.contains("chat-open")) { unread++; renderUnread(); }
+  }
+  function reportCard(c) {
+    const r = c.report;
+    const d = document.createElement("div");
+    d.className = "msg sys report-msg";
+    const head = document.createElement("div"); head.className = "rm-head";
+    head.append(icon("flag", 14), document.createTextNode(` ${r.by} reported a message from ${r.targetName}`));
+    const live = chat.find((x) => x.id === r.msgId);
+    const q = document.createElement("div"); q.className = "rm-quote";
+    const txt = live && !live.deleted ? live.text || r.text : r.text;
+    if (live && live.deleted) q.textContent = "message deleted";
+    else if (txt) RC.emojify(q, txt);
+    else q.textContent = "encrypted message";
+    q.addEventListener("click", () => jumpTo(r.msgId));
+    const ask = document.createElement("div"); ask.className = "rm-ask";
+    ask.textContent = c.done ? c.done : "take a look and decide whether to act on it";
+    d.append(head, q, ask);
+    if (!c.done) {
+      const row = document.createElement("div"); row.className = "rm-acts";
+      const u = users.find((x) => x.id === r.target);
+      const act = (label, fn, bad) => { const b = document.createElement("button"); b.type = "button"; b.className = "btn slim" + (bad ? " leave-red" : " ghost"); b.textContent = label; b.addEventListener("click", (e) => { e.stopPropagation(); fn(); queueChatRender(); }); row.appendChild(b); };
+      if (live && !live.deleted) act("delete message", () => { send({ t: "del", id: r.msgId }); c.done = "you deleted the message"; });
+      if (u && !u.owner && !u.chatMuted) act("mute in chat", () => { send({ t: "host", action: "chatMute", target: u.id }); c.done = `you muted ${u.name} in chat`; });
+      if (u && !u.owner) act("kick", () => { send({ t: "host", action: "kick", target: u.id }); c.done = `you kicked ${u.name}`; }, true);
+      act("dismiss", () => { c.done = "dismissed"; });
+      d.appendChild(row);
+    }
+    return d;
+  }
+  function onlyTag(hosts) {
+    const o = document.createElement("div");
+    o.className = "only-you";
+    o.append(icon("eye", 11), document.createTextNode(hosts ? " only hosts and mods can see this" : " only you can see this"));
+    return o;
+  }
+  function cmdsCard() {
+    const d = document.createElement("div");
+    d.className = "msg sys cmds-msg";
+    const h = document.createElement("div"); h.className = "rm-head"; h.textContent = "commands";
+    d.appendChild(h);
+    for (const c of cmdsForMe()) {
+      const row = document.createElement("button");
+      row.type = "button"; row.className = "cmds-row";
+      const n = document.createElement("span"); n.className = "sug-cmd"; n.textContent = "/" + c.name;
+      row.appendChild(n);
+      for (const a of c.args || []) { const p = document.createElement("span"); p.className = "sug-arg"; p.textContent = a.ph; row.appendChild(p); }
+      const ds = document.createElement("span"); ds.className = "sug-desc"; ds.textContent = c.desc;
+      row.appendChild(ds);
+      row.addEventListener("click", () => { if (c.args) startCmd(c); else c.run({}); });
+      d.appendChild(row);
+    }
+    const tip = document.createElement("div"); tip.className = "rm-ask";
+    tip.textContent = "in chat: type : for emoji, @ to ping someone, **bold**, *italic*, __underline__";
+    d.appendChild(tip);
+    return d;
+  }
 
   // ---------- controls ----------
   $("hand-btn").addEventListener("click", () => {
@@ -2188,6 +2566,14 @@
     stepFocus(t, levels);
     if (!browsing) drawWave(levels);
     if (browsing) { stepMini(levels); requestAnimationFrame(vizLoop); return; }
+    // in chat, a speaker's picture glows with their voice as it happens
+    for (const el of document.querySelectorAll("#chat-log .chat-pfp[data-uid]")) {
+      const L = levels.get(el.dataset.uid) || 0;
+      if (L > 0.03) {
+        el.style.boxShadow = `0 0 0 ${(1.5 + L * 1.5).toFixed(1)}px hsl(${142 - L * 6} 70% ${40 + L * 18}%), 0 0 ${(4 + L * 14).toFixed(0)}px hsl(140 80% 50% / ${(0.25 + L * 0.5).toFixed(2)})`;
+        el.style.transform = `scale(${(1 + L * 0.06).toFixed(3)})`;
+      } else if (el.style.boxShadow) { el.style.boxShadow = ""; el.style.transform = ""; }
+    }
     for (const cv of document.querySelectorAll("canvas.viz")) {
       const pfp = cv.nextElementSibling;
       const dot = pfp && pfp.nextElementSibling;
