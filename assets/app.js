@@ -35,6 +35,7 @@
   let users = [];
   let hostOnline = false;
   let liveSince = 0;
+  let category = "";
   const chat = []; // chat history incl. system lines, oldest first
   let replyTo = null;
   let reports = [];
@@ -61,36 +62,34 @@
 
   // ---------- join form ----------
   $("name").value = localStorage.getItem("rc_name") || "";
-  function fillFlags() {
-    const sel = $("flag-select");
-    const saved = localStorage.getItem("rc_flag") || "auto";
-    sel.textContent = "";
-    const opt = (value, text) => { const o = document.createElement("option"); o.value = value; o.textContent = text; sel.appendChild(o); };
-    opt("auto", detected && FLAGS.has(detected) ? `Auto: ${countryName(detected)}` : "Auto");
-    opt("none", "No flag");
-    [...FLAGS].map((c) => [c, countryName(c)]).sort((a, b) => a[1].localeCompare(b[1])).forEach(([c, n]) => opt(c, n));
-    sel.value = [...sel.options].some((o) => o.value === saved) ? saved : "auto";
-    previewFlag();
-  }
-  function chosenFlag() {
-    const v = $("flag-select").value;
-    return v === "auto" ? detected : v === "none" ? "" : v;
-  }
+  // Flag comes from the connection's country and can't be changed.
   function previewFlag() {
     const p = $("flag-preview");
     p.textContent = "";
-    const f = flagEl(chosenFlag());
-    if (f) p.appendChild(f);
+    const f = flagEl(detected);
+    if (f) { p.appendChild(f); p.title = countryName(detected); }
   }
-  $("flag-select").addEventListener("change", previewFlag);
-  fillFlags();
+
+  function openTuneIn() {
+    if (me) return;
+    $("join-view").hidden = false;
+    $("tunein-btn").hidden = true;
+    setTimeout(() => $("name").focus(), 30);
+  }
+  function closeTuneIn() {
+    $("join-view").hidden = true;
+    $("tunein-btn").hidden = !!me;
+  }
+  $("tunein-close").addEventListener("click", closeTuneIn);
+  $("join-view").addEventListener("click", (e) => { if (e.target === $("join-view") && !$("join-btn").disabled) closeTuneIn(); });
+  $("tunein-btn").addEventListener("click", openTuneIn);
+  openTuneIn();
 
   $("join-form").addEventListener("submit", (e) => {
     e.preventDefault();
     const name = $("name").value.trim();
     if (!name) return;
     localStorage.setItem("rc_name", name);
-    localStorage.setItem("rc_flag", $("flag-select").value);
     audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
     audioCtx.resume();
     wantJoin = true;
@@ -99,14 +98,7 @@
   });
 
   function sendJoin() {
-    const v = $("flag-select").value;
-    send({
-      t: "join",
-      name: localStorage.getItem("rc_name"),
-      deviceId,
-      hostToken,
-      flag: v === "auto" ? "auto" : v === "none" ? "" : v,
-    });
+    send({ t: "join", name: localStorage.getItem("rc_name"), deviceId, hostToken });
   }
 
   function showJoinError(text) {
@@ -178,15 +170,25 @@
     switch (m.t) {
       case "hello":
         setTitle(m.title, m.fm);
-        if (m.country && m.country !== detected) { detected = m.country; fillFlags(); }
+        category = m.category || "";
+        if (m.country !== undefined && m.country !== detected) { detected = m.country; previewFlag(); }
+        if (!me) {
+          // Not tuned in yet: show the channel, but play nothing.
+          chat.length = 0;
+          for (const c of m.chat || []) chat.push(c);
+          queueChatRender();
+          setState(m);
+        }
         break;
       case "welcome":
         me = m.you;
         amHost = m.host;
         amOwner = m.owner;
         setTitle(m.title, m.fm);
+        category = m.category || "";
         $("join-view").hidden = true;
-        $("app").hidden = false;
+        $("tunein-btn").hidden = true;
+        document.body.classList.add("tuned");
         $("reports-btn").hidden = !amHost;
         chat.length = 0;
         for (const c of m.chat || []) chat.push(c);
@@ -196,6 +198,10 @@
         break;
       case "state":
         setState(m);
+        break;
+      case "category":
+        category = m.category || "";
+        render();
         break;
       case "chat":
         chatMsg(m.msg);
@@ -236,8 +242,10 @@
         wantJoin = false;
         teardownMedia();
         me = null;
-        $("app").hidden = true;
-        $("join-view").hidden = false;
+        document.body.classList.remove("tuned");
+        render();
+        openTuneIn();
+        $("join-btn").disabled = true;
         showJoinError(m.reason);
         break;
       case "reports":
@@ -260,7 +268,7 @@
     hostOnline = !!m.hostOnline;
     liveSince = m.liveSince || 0;
     render();
-    if (subReady || users.some((u) => u.stage && u.track && u.id !== me)) syncSubscriptions();
+    if (me && (subReady || users.some((u) => u.stage && u.track && u.id !== me))) syncSubscriptions();
   }
 
   function person(u) {
@@ -288,7 +296,15 @@
       b.appendChild(icon("hand", 15));
       p.appendChild(b);
     }
-    d.append(p, nameLine(u, u.id === me ? " (you)" : ""));
+    const wrap = document.createElement("div");
+    wrap.className = "pfp-wrap";
+    const cv = document.createElement("canvas");
+    cv.className = "viz";
+    cv.dataset.uid = u.id;
+    const dot = document.createElement("span");
+    dot.className = "talk-dot";
+    wrap.append(cv, p, dot);
+    d.append(wrap, nameLine(u, u.id === me ? " (you)" : ""));
     d.addEventListener("click", (e) => openMenu(u, e));
     return d;
   }
@@ -325,13 +341,19 @@
     const up = $("info-uptime");
     if (liveSince) { up.dataset.since = liveSince; up.textContent = RC.uptime(liveSince); }
     $("info-count").textContent = users.length;
+    const chip = $("cat-chip");
+    chip.textContent = "";
+    if (category && !amHost) chip.appendChild(RC.catChip(category));
+    $("cat-select").hidden = !amHost;
+    if (amHost && document.activeElement !== $("cat-select")) $("cat-select").value = category;
+    $("cat-wrap").hidden = !amHost && !category;
 
     const mine = myUser();
     const onStage = !!(mine && mine.stage);
-    $("hand-btn").hidden = onStage || amHost;
+    $("hand-btn").hidden = !me || onStage || amHost;
     $("hand-btn").querySelector("span:last-child").textContent = mine && mine.hand ? "Lower hand" : "Raise hand";
-    $("hand-btn").classList.toggle("primary", !!(mine && mine.hand));
-    $("stage-btn").hidden = onStage || (hostOnline && !amHost) || stage.length >= STAGE_MAX;
+    $("hand-btn").classList.toggle("raised", !!(mine && mine.hand));
+    $("stage-btn").hidden = !me || onStage || (hostOnline && !amHost) || stage.length >= STAGE_MAX;
     $("mute-btn").hidden = !onStage;
     $("leave-stage-btn").hidden = !onStage;
     const hm = mine && mine.hostMuted;
@@ -345,6 +367,7 @@
   // ---------- user menu ----------
   function openMenu(u, ev) {
     ev.stopPropagation();
+    if (!me) return openTuneIn();
     const menu = $("menu");
     menu.textContent = "";
     const title = document.createElement("div");
@@ -443,8 +466,10 @@
   }
   $("reports-btn").addEventListener("click", () => { renderReports(); $("reports-dialog").showModal(); });
 
+  $("cat-select").addEventListener("change", (e) => send({ t: "host", action: "category", category: e.target.value }));
+
   $("code-btn").addEventListener("click", async () => {
-    try { await navigator.clipboard.writeText(LINK); toast("Room link copied."); }
+    try { await navigator.clipboard.writeText(LINK); toast("Channel link copied."); }
     catch { toast(LINK); }
   });
 
@@ -661,6 +686,7 @@
   $("chat-form").addEventListener("submit", (e) => {
     e.preventDefault();
     const v = $("chat-input").value.trim();
+    if (!me) return openTuneIn();
     if (!v) return;
     send({ t: "chat", text: v, replyTo: replyTo ? replyTo.id : undefined });
     $("chat-input").value = "";
@@ -890,37 +916,127 @@
     meters.clear();
   }
 
-  // ---------- speaking indicator ----------
+  // ---------- speaking visuals ----------
+  // Each speaker's level is measured from their audio, normalised against an
+  // adaptive noise floor, then smoothed (fast attack, slow release). It drives
+  // a glow ring that warms from deep red to bright rose, white sound-wave bars
+  // and ripples drawn behind the avatar, and a small green "talking" dot.
   function watchLevel(uid, stream) {
     if (!audioCtx) return;
     try {
       const src = audioCtx.createMediaStreamSource(stream);
       const an = audioCtx.createAnalyser();
       an.fftSize = 512;
+      an.smoothingTimeConstant = 0.6;
       src.connect(an);
-      meters.set(uid, { an, stream, buf: new Uint8Array(an.fftSize) });
+      meters.set(uid, {
+        an, stream,
+        time: new Uint8Array(an.fftSize),
+        freq: new Uint8Array(an.frequencyBinCount),
+        floor: 2, peak: 20, level: 0,
+      });
     } catch (e) {
       console.warn("meter failed", e);
     }
   }
 
-  const speaking = new Set();
-  function paintSpeaking() {
-    for (const el of document.querySelectorAll(".pfp[data-uid]")) {
-      el.classList.toggle("speaking", speaking.has(el.dataset.uid));
-    }
+  function measure(uid, m) {
+    const u = users.find((x) => x.id === uid);
+    const silent = !u || !u.stage || u.muted || u.hostMuted || (uid === me && selfMuted);
+    m.an.getByteTimeDomainData(m.time);
+    let sum = 0;
+    for (const v of m.time) sum += (v - 128) * (v - 128);
+    const rms = Math.sqrt(sum / m.time.length);
+    // noise floor follows quiet quickly and loud very slowly; peak decays slowly
+    m.floor = rms < m.floor ? m.floor + (rms - m.floor) * 0.2 : m.floor + (rms - m.floor) * 0.002;
+    m.peak = Math.max(rms, m.peak * 0.997, m.floor + 12);
+    let target = silent ? 0 : Math.min(1, Math.max(0, (rms - m.floor - 1.2) / (m.peak - m.floor)));
+    target = Math.pow(target, 0.7);
+    m.level += (target - m.level) * (target > m.level ? 0.45 : 0.08);
+    if (m.level < 0.004) m.level = 0;
+    return m.level;
   }
-  setInterval(() => {
-    speaking.clear();
-    for (const [uid, m] of meters) {
-      const u = users.find((x) => x.id === uid);
-      if (!u || !u.stage || u.muted || u.hostMuted) continue;
-      if (uid === me && selfMuted) continue;
-      m.an.getByteTimeDomainData(m.buf);
-      let sum = 0;
-      for (const v of m.buf) sum += (v - 128) * (v - 128);
-      if (Math.sqrt(sum / m.buf.length) > 4) speaking.add(uid);
+
+  const DPR = Math.min(window.devicePixelRatio || 1, 2);
+  function drawViz(cv, pfp, dot, m, t) {
+    const L = m ? m.level : 0;
+    const size = pfp.offsetWidth;
+    const pad = Math.round(size * 0.42);
+    const W = size + pad * 2;
+    if (cv.width !== W * DPR) {
+      cv.width = cv.height = W * DPR;
+      cv.style.width = cv.style.height = W + "px";
+      cv.style.left = cv.style.top = -pad + "px";
     }
-    paintSpeaking();
-  }, 120);
+    const ctx = cv.getContext("2d");
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    ctx.clearRect(0, 0, W, W);
+    pfp.style.transform = `scale(${1 + L * 0.045})`;
+    dot.style.opacity = L > 0.06 ? Math.min(1, 0.4 + L) : 0;
+    dot.style.transform = `scale(${0.8 + L * 0.6})`;
+    dot.style.background = `hsl(${145 - L * 25} 75% ${50 + L * 12}%)`;
+    dot.style.boxShadow = `0 0 ${6 + L * 14}px hsl(${145 - L * 25} 85% 55% / ${0.5 + L * 0.4})`;
+    if (L <= 0) return;
+    const c = W / 2;
+    const r = size / 2;
+
+    // ripples: thin white rings drifting outward
+    for (let i = 0; i < 3; i++) {
+      const ph = ((t / 1400) + i / 3) % 1;
+      ctx.beginPath();
+      ctx.arc(c, c, r + 6 + ph * pad * 0.85, 0, Math.PI * 2);
+      ctx.strokeStyle = `rgba(255,255,255,${(1 - ph) * 0.22 * L})`;
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+    }
+
+    // sound-wave bars around the avatar (mirrored spectrum), slowly rotating
+    if (m.freq) {
+      m.an.getByteFrequencyData(m.freq);
+      const N = 64;
+      const bins = 48;
+      const rot = t / 9000;
+      ctx.lineCap = "round";
+      for (let i = 0; i < N; i++) {
+        const k = i < N / 2 ? i : N - 1 - i;
+        const v = m.freq[2 + Math.floor((k / (N / 2)) * bins)] / 255;
+        const len = 2 + v * v * pad * 0.75 * (0.35 + L * 0.65);
+        const a = rot + (i / N) * Math.PI * 2;
+        const r1 = r + 7;
+        ctx.beginPath();
+        ctx.moveTo(c + Math.cos(a) * r1, c + Math.sin(a) * r1);
+        ctx.lineTo(c + Math.cos(a) * (r1 + len), c + Math.sin(a) * (r1 + len));
+        ctx.strokeStyle = `rgba(255,255,255,${0.25 + 0.55 * L * v + 0.1})`;
+        ctx.lineWidth = Math.max(1.4, size / 52);
+        ctx.stroke();
+      }
+    }
+
+    // glow ring: deep blood red when soft, warming to bright rose when loud
+    const hue = 356 + L * 8;
+    const light = 42 + L * 26;
+    ctx.beginPath();
+    ctx.arc(c, c, r + 3, 0, Math.PI * 2);
+    ctx.strokeStyle = `hsl(${hue % 360} 80% ${light}%)`;
+    ctx.lineWidth = 2.5 + L * 2.5;
+    ctx.shadowColor = `hsl(${hue % 360} 90% ${light}% / ${0.6 + L * 0.3})`;
+    ctx.shadowBlur = 10 + L * 26;
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+  }
+
+  function vizLoop(t) {
+    const levels = new Map();
+    for (const [uid, m] of meters) levels.set(uid, measure(uid, m));
+    for (const cv of document.querySelectorAll("canvas.viz")) {
+      const pfp = cv.nextElementSibling;
+      const dot = pfp && pfp.nextElementSibling;
+      if (!pfp || !dot) continue;
+      const m = meters.get(cv.dataset.uid);
+      drawViz(cv, pfp, dot, m && levels.has(cv.dataset.uid) ? m : null, t);
+    }
+    requestAnimationFrame(vizLoop);
+  }
+  requestAnimationFrame(vizLoop);
+  function paintSpeaking() {}
 })();

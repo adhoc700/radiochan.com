@@ -137,6 +137,14 @@
     for (const el of document.querySelectorAll("[data-since]")) el.textContent = uptime(+el.dataset.since);
   }, 1000);
 
+  const CATEGORIES = ["Just Chatting", "Debate"];
+  function catChip(c) {
+    const b = document.createElement("span");
+    b.className = "cat";
+    b.textContent = c;
+    return b;
+  }
+
   function fmBadge(fm) {
     const b = document.createElement("span");
     b.className = "fm";
@@ -152,6 +160,7 @@
     const top = document.createElement("div");
     top.className = "room-top";
     top.appendChild(fmBadge(r.fm));
+    if (r.category) top.appendChild(catChip(r.category));
     if (r.listeners > 0) {
       const live = document.createElement("span");
       live.className = "live-tag";
@@ -188,22 +197,41 @@
     a.append(top, t, meta);
     return a;
   }
-  function renderRooms(el) {
-    onLobby((m) => {
+  // Channel list with category filter tabs.
+  function renderRooms(el, filterEl) {
+    let filter = "";
+    let last = null;
+    const draw = () => {
+      if (!last) return;
       el.textContent = "";
-      if (!m.rooms.length) {
-        el.innerHTML = '<p class="muted">No channels yet.</p>';
+      const list = last.rooms.filter((r) => !filter || r.category === filter);
+      if (!list.length) {
+        el.innerHTML = '<p class="muted">No channels here yet.</p>';
         return;
       }
-      m.rooms.forEach((r) => el.appendChild(roomCard(r)));
-    });
+      list.forEach((r) => el.appendChild(roomCard(r)));
+    };
+    if (filterEl) {
+      ["", ...CATEGORIES].forEach((c) => {
+        const b = document.createElement("button");
+        b.className = "tab" + (c === filter ? " active" : "");
+        b.textContent = c || "All";
+        b.addEventListener("click", () => {
+          filter = c;
+          for (const x of filterEl.children) x.classList.toggle("active", x === b);
+          draw();
+        });
+        filterEl.appendChild(b);
+      });
+    }
+    onLobby((m) => { last = m; draw(); });
   }
 
-  async function createRoom(title) {
+  async function createRoom(title, category) {
     const res = await fetch(HTTP + "/rooms", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ title }),
+      body: JSON.stringify({ title, category }),
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error || "Couldn't create the room.");
@@ -211,7 +239,7 @@
     return data;
   }
 
-  window.RC = { WS, HTTP, uptime, fmBadge, icon, hydrateIcons, flagEl, countryName, FLAGS, avatar, nameLine, onLobby, renderRooms, createRoom };
+  window.RC = { WS, HTTP, uptime, fmBadge, catChip, CATEGORIES, icon, hydrateIcons, flagEl, countryName, FLAGS, avatar, nameLine, onLobby, renderRooms, createRoom };
   hydrateIcons();
   connectLobby();
 })();
