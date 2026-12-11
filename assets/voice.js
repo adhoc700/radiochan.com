@@ -5,7 +5,7 @@
 (() => {
   "use strict";
   const BASE = "/assets/voice/";
-  const VER = "?v=3";
+  const VER = "?v=4";
   const DEFAULTS = { ns: true, level: true, polish: true, echo: true, anon: false, clarity: false, night: false, headphones: false };
   const settings = Object.assign({}, DEFAULTS);
   try { Object.assign(settings, JSON.parse(localStorage.getItem("rc_voice") || "{}")); } catch {}

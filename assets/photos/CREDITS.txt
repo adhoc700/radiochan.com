@@ -1844,3 +1844,8 @@ watch-3: "Casio Baby-G Puppy's." by MIKI Yoshihito, https://www.flickr.com/photo
 watch-4: "La 30a Cursa El Corte Inglés" by Börkur Sigurbjörnsson, https://www.flickr.com/photos/borkurdotnet/2501780488
 watch-5: "Old Clock in Detroit Airport" by Michael Coté, https://www.flickr.com/photos/cote/328771600
 watch-6: "41mph - fuck, I didn't realize we skied that fast" by ukdiveboy, https://www.flickr.com/photos/riksagar/8583515151
+
+Channel theme pictures (assets/themes), same source and licence, darkened and resized:
+curtain: "Closed red curtain at the Coolidge Corner Theatre - landscape" by Ben Becker, https://www.flickr.com/photos/brokentrinkets/3074888459
+rome: "Roman Forum and Colosseum" by Robert Lowe, https://www.flickr.com/photos/rmlowe/4424877349
+nyc: "Manhattan at Night" by Sven Lohmeyer, https://www.flickr.com/photos/schwenno/4820370475
