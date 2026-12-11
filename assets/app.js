@@ -199,6 +199,7 @@
         break;
       case "chat":
         chatMsg(m.msg);
+        if ((m.msg.mentions || []).includes(me)) playPing();
         break;
       case "rtc": {
         const p = pending.get(m.id);
@@ -489,14 +490,15 @@
   }
 
   function chatRow(c, depth, byId) {
+    const pinged = (c.mentions || []).includes(me);
     if (c.sys) {
       const d = document.createElement("div");
-      d.className = "msg sys";
+      d.className = "msg sys" + (pinged ? " pinged" : "");
       d.textContent = c.text;
       return d;
     }
     const row = document.createElement("div");
-    row.className = "msg" + (depth ? " reply" : "");
+    row.className = "msg" + (depth ? " reply" : "") + (pinged ? " pinged" : "");
     row.style.setProperty("--depth", depth);
     const pf = avatar(c.name, "chat-pfp" + (c.owner ? " owner" : ""));
     pf.addEventListener("click", (e) => openUserFromChat(c, e));
@@ -532,11 +534,111 @@
     }
     const t = document.createElement("div");
     t.className = "text";
-    t.textContent = c.text;
+    renderMentions(t, c.text);
     body.appendChild(t);
     row.append(pf, body);
     return row;
   }
+
+  // Highlight "@Name" (anyone in the room or in chat) and "@host".
+  function renderMentions(el, text) {
+    const names = [...new Set([...users.map((u) => u.name), ...chat.filter((c) => !c.sys).map((c) => c.name), "host", "hosts"])]
+      .sort((a, b) => b.length - a.length)
+      .map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+    const re = new RegExp(`@(${names.join("|")})`, "gi");
+    let last = 0;
+    for (const m of text.matchAll(re)) {
+      if (m.index > last) el.appendChild(document.createTextNode(text.slice(last, m.index)));
+      const s = document.createElement("span");
+      s.className = "mention";
+      s.textContent = m[0];
+      el.appendChild(s);
+      last = m.index + m[0].length;
+    }
+    if (last < text.length) el.appendChild(document.createTextNode(text.slice(last)));
+  }
+
+  // Soft two-tone chime made on the fly (no audio file), fading out slowly.
+  let lastPingSound = 0;
+  function playPing() {
+    const now = Date.now();
+    if (now - lastPingSound < 6000 || !audioCtx) return;
+    lastPingSound = now;
+    const t0 = audioCtx.currentTime + 0.01;
+    const out = audioCtx.createGain();
+    out.gain.value = 0.16;
+    out.connect(audioCtx.destination);
+    [[659.25, 0], [987.77, 0.09]].forEach(([freq, delay]) => {
+      const o = audioCtx.createOscillator();
+      const g = audioCtx.createGain();
+      o.type = "sine";
+      o.frequency.value = freq;
+      g.gain.setValueAtTime(0.0001, t0 + delay);
+      g.gain.exponentialRampToValueAtTime(1, t0 + delay + 0.025);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + delay + 2.4);
+      o.connect(g);
+      g.connect(out);
+      o.start(t0 + delay);
+      o.stop(t0 + delay + 2.5);
+    });
+  }
+
+  // @ autocomplete: type "@" and pick a name.
+  const suggest = document.createElement("div");
+  suggest.className = "suggest";
+  suggest.hidden = true;
+  $("chat-form").before(suggest);
+  let sugItems = [];
+  let sugIdx = 0;
+  function mentionQuery() {
+    const inp = $("chat-input");
+    const before = inp.value.slice(0, inp.selectionStart);
+    const m = before.match(/@([^@]{0,24})$/);
+    return m ? m[1] : null;
+  }
+  function updateSuggest() {
+    const q = mentionQuery();
+    if (q === null) { suggest.hidden = true; return; }
+    const ql = q.toLowerCase();
+    sugItems = users.filter((u) => u.id !== me && u.name.toLowerCase().startsWith(ql)).slice(0, 6);
+    if ("host".startsWith(ql) && users.some((u) => u.host && u.id !== me)) sugItems.push({ id: "host", name: "host" });
+    if (!sugItems.length) { suggest.hidden = true; return; }
+    sugIdx = Math.min(sugIdx, sugItems.length - 1);
+    suggest.textContent = "";
+    sugItems.forEach((u, i) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = i === sugIdx ? "active" : "";
+      if (u.id !== "host") { const f = flagEl(u.flag); if (f) b.appendChild(f); }
+      b.appendChild(document.createTextNode(u.name));
+      b.addEventListener("mousedown", (e) => { e.preventDefault(); pickSuggest(i); });
+      suggest.appendChild(b);
+    });
+    suggest.hidden = false;
+  }
+  function pickSuggest(i) {
+    const inp = $("chat-input");
+    const pos = inp.selectionStart;
+    const before = inp.value.slice(0, pos).replace(/@([^@]{0,24})$/, "@" + sugItems[i].name + " ");
+    inp.value = before + inp.value.slice(pos);
+    inp.setSelectionRange(before.length, before.length);
+    suggest.hidden = true;
+    inp.focus();
+  }
+  $("chat-input").addEventListener("input", () => { sugIdx = 0; updateSuggest(); });
+  $("chat-input").addEventListener("blur", () => setTimeout(() => (suggest.hidden = true), 100));
+  $("chat-input").addEventListener("keydown", (e) => {
+    if (suggest.hidden) return;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      sugIdx = (sugIdx + (e.key === "ArrowDown" ? 1 : -1) + sugItems.length) % sugItems.length;
+      updateSuggest();
+    } else if (e.key === "Tab" || e.key === "Enter") {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      pickSuggest(sugIdx);
+    }
+  });
 
   function openUserFromChat(c, e) {
     const u = users.find((x) => x.id === c.from);

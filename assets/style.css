@@ -312,3 +312,20 @@ label { display: block; font-size: .82rem; color: var(--muted); margin: .8rem 0 
   .audience-wrap .person { width: 88px; }
   .code-chip .code-text { display: none; }
 }
+
+/* ---------- mentions & pings ---------- */
+.mention { color: #ff8a8d; background: rgba(200,29,37,.16); border-radius: 5px; padding: 0 .2rem; font-weight: 600; }
+.msg.pinged { background: rgba(164,22,26,.14); box-shadow: inset 2px 0 0 var(--blood-hi); }
+.msg.pinged:hover { background: rgba(164,22,26,.2); }
+.msg.sys.pinged { color: #ffb3b5; border-radius: 8px; }
+.suggest {
+  margin: 0 .7rem; border: 1px solid var(--line); border-bottom: 0; border-radius: 10px 10px 0 0;
+  background: var(--panel-2); padding: .25rem;
+}
+.suggest button {
+  display: flex; align-items: center; gap: .45rem; width: 100%;
+  background: none; border: 0; color: var(--text); font: inherit; text-align: left;
+  padding: .4rem .55rem; border-radius: 7px; cursor: pointer;
+}
+.suggest button.active, .suggest button:hover { background: rgba(255,255,255,.07); }
+.suggest .flag { width: 18px; height: 13.5px; border-radius: 3px; }

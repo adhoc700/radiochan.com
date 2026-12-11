@@ -166,9 +166,7 @@
     meta.className = "room-meta";
     const people = document.createElement("span");
     people.append(icon("users", 15), document.createTextNode(` ${r.listeners}`));
-    const stage = document.createElement("span");
-    stage.append(icon("mic", 15), document.createTextNode(` ${r.speakers} on stage`));
-    meta.append(people, stage);
+    meta.append(people);
     if (r.liveSince) {
       const up = document.createElement("span");
       const lbl = document.createElement("span");
