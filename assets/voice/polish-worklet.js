@@ -43,14 +43,16 @@
   // Tone bands: centre, Q, filter type, target level (dB, relative to the
   // voice's own mid bands) and how far the band may be moved (dB down / up).
   // Targets follow the long-term average speech spectrum of a close, clean
-  // recording, tilted a little toward presence and air and away from mud.
+  // recording, then lean the way ears like a voice: a little more chest
+  // (115 Hz), less boxiness (250-600 Hz), more presence where consonants live
+  // (3.5 kHz, kept modest because the ear tires fastest there) and more air.
   const BANDS = [
-    { f: 115, q: 0.9, type: "peak", target: -1.0, lo: -3, hi: 2 },
-    { f: 250, q: 1.0, type: "peak", target: 3.0, lo: -4, hi: 3 },
-    { f: 600, q: 1.0, type: "peak", target: 3.0, lo: -4, hi: 4 },
+    { f: 115, q: 0.9, type: "peak", target: 0.0, lo: -3, hi: 3 },
+    { f: 250, q: 1.0, type: "peak", target: 2.0, lo: -4, hi: 3 },
+    { f: 600, q: 1.0, type: "peak", target: 2.5, lo: -4, hi: 4 },
     { f: 1500, q: 1.0, type: "peak", target: -3.0, lo: -4, hi: 4 },
-    { f: 3500, q: 1.0, type: "peak", target: -7.0, lo: -5, hi: 6 },
-    { f: 8500, q: 0.7, type: "hishelf", target: -13.0, lo: -5, hi: 6 },
+    { f: 3500, q: 1.0, type: "peak", target: -6.0, lo: -5, hi: 5 },
+    { f: 8500, q: 0.7, type: "hishelf", target: -11.0, lo: -5, hi: 4 },
   ];
 
   const TARGET = -19.5;   // speech-gated level target before the compressor
@@ -82,7 +84,7 @@
       this.cSibA = Math.exp(-1 / (0.001 * fs)); this.cSibR = Math.exp(-1 / (0.06 * fs));
       this.cEnv = Math.exp(-1 / (0.008 * fs));
       // compressor
-      this.cEnvDb = -90; this.cA = Math.exp(-1 / (0.006 * fs)); this.cR = Math.exp(-1 / (0.14 * fs));
+      this.cEnvDb = -90; this.cA = Math.exp(-1 / (0.012 * fs)); this.cR = Math.exp(-1 / (0.14 * fs));
       // limiter
       this.la = Math.max(8, Math.round((fs * LOOKAHEAD_MS) / 1000));
       this.dl = new Float32Array(this.la); this.gr = new Float32Array(this.la).fill(1); this.li = 0;
