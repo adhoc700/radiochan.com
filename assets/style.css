@@ -1421,21 +1421,29 @@ body.browsing .toast { bottom: calc(118px + env(safe-area-inset-bottom, 0px)); }
 .audience-wrap .pfp .badge.hand svg { width: 17px; height: 17px; }
 @media (max-width: 720px) { .pfp .badge.hand svg { width: 17px; height: 17px; } }
 
-/* ---------- v47: picture themes ---------- */
-/* A darkened picture behind the stage that fades to the page's black before
-   the listening section, so the controls and names always stay readable. */
+/* ---------- v48: picture themes ---------- */
+/* A darkened, very slightly blurred and grainy picture behind the stage. The
+   shade on top of it is solid black well before the bottom edge, so it melts
+   into the listening section with no visible line. */
+:root { --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 .16 0'/%3E%3C/filter%3E%3Crect width='220' height='220' filter='url(%23n)'/%3E%3C/svg%3E"); }
 .stage-wrap { position: relative; z-index: 0; }
-.stage-wrap::before {
-  content: ""; position: absolute; z-index: -1; inset: -1.4rem -1.4rem 0; pointer-events: none;
+.stage-wrap::before, .stage-wrap::after { content: ""; position: absolute; z-index: -1; inset: -1.4rem -1.4rem 0; pointer-events: none; opacity: 0; transition: opacity .7s ease; }
+.stage-wrap::before { inset: -1.6rem -1.8rem 0; background: var(--theme-img, none) center 35% / cover no-repeat; filter: blur(1.6px) saturate(.92); }
+.stage-wrap::after {
+  inset: -1.6rem -1.8rem -2px;
   background-image:
-    linear-gradient(to bottom, rgba(11,10,11,.62) 0%, rgba(11,10,11,.46) 30%, rgba(11,10,11,.6) 58%, rgba(11,10,11,.9) 84%, var(--bg) 100%),
+    linear-gradient(to bottom, rgba(11,10,11,.6) 0%, rgba(11,10,11,.44) 28%, rgba(11,10,11,.6) 52%, rgba(11,10,11,.86) 70%, var(--bg) 86%, var(--bg) 100%),
     radial-gradient(120% 90% at 50% 35%, transparent 40%, rgba(11,10,11,.55) 100%),
-    var(--theme-img, none);
-  background-size: cover; background-position: center 35%;
-  opacity: 0; transition: opacity .7s ease;
+    var(--grain);
+  background-size: auto, auto, 220px 220px;
+  -webkit-mask-image: none;
 }
+.stage-wrap::after { background-blend-mode: normal, normal, normal; }
 .stage-wrap.themed::before { opacity: 1; }
-.stage-wrap.themed { padding-bottom: 1.6rem; }
+.stage-wrap.themed::after { opacity: 1; }
+.stage-wrap.themed { padding-bottom: 2.6rem; }
 .stage-wrap.themed .nameline, .stage-wrap.themed .channel-info, .stage-wrap.themed .enc-line, .stage-wrap.themed .dock-label, .stage-wrap.themed .empty-stage { text-shadow: 0 1px 8px rgba(0,0,0,.85); }
-@media (max-width: 720px) { .stage-wrap::before { inset: -1rem -1rem 0; } }
-.room-card.has-theme { background-image: linear-gradient(90deg, rgba(11,10,11,.9) 0%, rgba(11,10,11,.72) 45%, rgba(11,10,11,.5) 100%), var(--card-img); background-size: cover; background-position: center; }
+.room-card.has-theme { position: relative; isolation: isolate; overflow: hidden; }
+.room-card.has-theme::before, .room-card.has-theme::after { content: ""; position: absolute; z-index: -1; pointer-events: none; }
+.room-card.has-theme::before { inset: -6px; background: var(--card-img) center / cover no-repeat; filter: blur(1.6px) saturate(.92); }
+.room-card.has-theme::after { inset: 0; background-image: linear-gradient(90deg, rgba(11,10,11,.9) 0%, rgba(11,10,11,.72) 45%, rgba(11,10,11,.52) 100%), var(--grain); background-size: auto, 220px 220px; }
