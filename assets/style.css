@@ -1403,3 +1403,4 @@ body.browsing .toast { bottom: calc(118px + env(safe-area-inset-bottom, 0px)); }
 .prof-zoom-row input[type=range] { flex: 1; padding: 0; border: 0; background: none; accent-color: #fff; height: 18px; }
 .room-card .room-meta > span + span::before { content: none; }
 .room-card .room-meta { gap: .9rem; }
+.pfp > span:first-child { font-weight: 500; font-size: 1.14em; letter-spacing: -.01em; }
