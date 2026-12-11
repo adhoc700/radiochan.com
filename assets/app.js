@@ -122,14 +122,15 @@
       c.mentions = [...(c.mentions || []), me];
       if (fresh) playPing();
     }
+    if (fresh) floatFrom(c.text, c.from);
     for (const o of chat) if (o.replyTo === c.id) o.replySnippet = c.text.slice(0, 80);
     if (c.replyTo && !c.replySnippet) { const par = chat.find((o) => o.id === c.replyTo); if (par && par.text) c.replySnippet = par.text.slice(0, 80); }
     queueChatRender();
   }
   function onPrivate(m) {
     isPrivate = !!m.private;
-    $("enc-voice").lastChild.textContent = isPrivate ? " voice end-to-end encrypted · aes-256-gcm" : " voice encrypted in transit · dtls-srtp";
-    $("enc-chat").lastChild.textContent = isPrivate ? " chat end-to-end encrypted · aes-256-gcm" : " chat encrypted in transit · tls 1.3";
+    $("enc-voice").lastChild.textContent = isPrivate ? " voice aes-256-gcm end-to-end encrypted" : " voice dtls-srtp aes-gcm encrypted in transit";
+    $("enc-chat").lastChild.textContent = isPrivate ? " chat aes-256-gcm end-to-end encrypted" : " chat tls 1.3 encrypted in transit";
     $("enc-voice").classList.toggle("e2e", isPrivate);
     $("enc-chat").classList.toggle("e2e", isPrivate);
     if (!isPrivate) return true;
@@ -320,6 +321,20 @@
       case "settings":
         applySettings(m.settings);
         break;
+      case "reacts": {
+        const c = chat.find((x) => x.id === m.id);
+        if (c) { c.reactions = m.reactions; queueChatRender(); }
+        if (m.added) floatEmoji(m.emoji, m.by);
+        break;
+      }
+      case "del": {
+        const c = chat.find((x) => x.id === m.id);
+        if (c) { c.deleted = true; c.text = ""; delete c.enc; delete c.reactions; c.mentions = []; queueChatRender(); }
+        break;
+      }
+      case "pin":
+        setPin(m.pin);
+        break;
       case "closed":
         closeReason = m.reason || "";
         break;
@@ -330,6 +345,7 @@
         oneVoice = !!m.oneVoice;
         onPrivate(m);
         if (m.settings) settings = m.settings;
+        if (!me) setPin(m.pin || null);
         if (m.country !== undefined && m.country !== detected) { detected = m.country; previewFlag(); }
         if (!me) {
           // Not tuned in yet: show the channel, but play nothing.
@@ -345,6 +361,8 @@
         amHost = m.host;
         amOwner = m.owner;
         amMod = !!m.mod;
+        devKey = m.devKey || "";
+        setPin(m.pin || null);
         curFm = m.fm || curFm;
         setTitle(m.title, m.fm);
         category = m.category || "";
@@ -393,7 +411,7 @@
         renderGap();
         break;
       case "onStage":
-        selfMuted = false;
+        selfMuted = true; // you arrive muted; the mic opens only when you unmute
         startPublishing().then(rerouteAll);
         break;
       case "offStage":
@@ -537,10 +555,10 @@
 
     const mine = myUser();
     const onStage = !!(mine && mine.stage);
-    $("hand-btn").hidden = !me || onStage || amHost;
+    $("hand-btn").hidden = !me || onStage || amHost || amMod;
     $("hand-btn").querySelector(".dock-label").textContent = mine && mine.hand ? "lower hand" : "raise hand";
     $("hand-btn").classList.toggle("raised", !!(mine && mine.hand));
-    $("stage-btn").hidden = !me || onStage || !amHost || stage.length >= STAGE_MAX;
+    $("stage-btn").hidden = !me || onStage || !(amHost || amMod) || stage.length >= STAGE_MAX;
     $("mute-btn").hidden = !onStage;
     $("leave-stage-btn").hidden = !onStage;
     const hm = mine && mine.hostMuted;
@@ -581,7 +599,7 @@
 
     if (u.id === me) {
       if (u.stage) add("down", "Leave stage", () => send({ t: "leaveStage" }));
-      else if (amHost) add("up", "Join stage", () => send({ t: "joinStage" }));
+      else if (amHost || amMod) add("up", "Join stage", () => send({ t: "joinStage" }));
       else add("hand", u.hand ? "Lower hand" : "Raise hand", () => send({ t: "hand", up: !u.hand }));
     } else {
       const row = document.createElement("div");
@@ -605,7 +623,7 @@
       // hosts and co-hosts moderate everyone below them; mods moderate listeners and speakers
       const canMod = !u.owner && ((amHost && (!u.host || amOwner)) || (amMod && !u.host && !u.mod));
       if (canMod) {
-        if (!u.stage) add("up", "Bring to stage", host("invite"));
+        if (!u.stage && u.hand) add("up", "Bring to stage", host("invite"));
         if (!u.stage && u.hand) add("hand", "Lower their hand", host("lowerHand"));
         if (u.stage && !u.hostMuted) add("micOff", "Mute voice", host("mute"));
         if (u.stage && u.hostMuted) add("mic", "Unmute voice", host("unmute"));
@@ -694,14 +712,32 @@
   });
 
   // ---------- chat ----------
-  // Messages are shown as threads: a reply sits under the message it answers,
-  // indented one step per level (capped), with a thin thread line.
-  const MAX_DEPTH = 4;
+  // Messages run in time order. A reply carries a small quote of what it
+  // answers (tap it to jump there), so a reply to an old message still lands
+  // at the bottom where people are reading.
+  const CHAT_KEEP = 30;
+  const CHAT_MAX = 500;
   let renderQueued = false;
+  let pin = null;
+  let devKey = "";
+  const EMO = window.RC_EMOJI || { cats: [], list: [] };
+  const EMO_BY_NAME = new Map();
+  for (const e of EMO.list) for (const n of e[1].split(" ")) EMO_BY_NAME.set(n, e[0]);
+  const EMOJI_RE = /\p{Extended_Pictographic}(?:️|\p{Emoji_Modifier}|‍\p{Extended_Pictographic})*/gu;
+  const withEmoji = (text) => text.replace(/:([a-z0-9_+-]{1,40}):/gi, (m, n) => EMO_BY_NAME.get(n.toLowerCase()) || m);
+
+  function trimChat() {
+    let n = 0;
+    for (let i = chat.length - 1; i >= 0; i--) {
+      if (!chat[i].sys && ++n > CHAT_KEEP) { chat.splice(0, i + 1); break; }
+    }
+    while (chat.length > 80) chat.shift();
+  }
   function chatMsg(c) {
     chat.push(c);
     if (!document.body.classList.contains("chat-open") && !c.sys) { unread++; renderUnread(); }
-    while (chat.length > 300) chat.shift();
+    trimChat();
+    if (!c.sys && !c.enc) floatFrom(c.text, c.from);
     queueChatRender();
   }
   function sysMsg(text) {
@@ -713,30 +749,30 @@
     renderQueued = true;
     requestAnimationFrame(() => { renderQueued = false; renderChat(); });
   }
+  const isMine = (c) => !!c && (c.from === me || (devKey && c.dev === devKey));
 
   function renderChat() {
     const log = $("chat-log");
     const stick = log.scrollHeight - log.scrollTop - log.clientHeight < 60;
     const byId = new Map(chat.map((c) => [c.id, c]));
-    const kids = new Map();
-    const roots = [];
-    for (const c of chat) {
-      if (c.replyTo && byId.has(c.replyTo)) {
-        if (!kids.has(c.replyTo)) kids.set(c.replyTo, []);
-        kids.get(c.replyTo).push(c);
-      } else roots.push(c);
-    }
     log.textContent = "";
-    const walk = (c, depth) => {
-      log.appendChild(chatRow(c, depth, byId));
-      for (const k of kids.get(c.id) || []) walk(k, Math.min(depth + 1, MAX_DEPTH));
-    };
-    roots.forEach((c) => walk(c, 0));
+    for (const c of chat) log.appendChild(chatRow(c, byId));
     if (stick) log.scrollTop = log.scrollHeight;
+    renderPin();
   }
 
-  function chatRow(c, depth, byId) {
-    const pinged = (c.mentions || []).includes(me);
+  function jumpTo(id) {
+    const el = document.querySelector(`#chat-log [data-id="${id}"]`);
+    if (!el) return toast("that message is gone");
+    el.scrollIntoView({ block: "center", behavior: "smooth" });
+    el.classList.remove("flash");
+    void el.offsetWidth;
+    el.classList.add("flash");
+  }
+
+  function chatRow(c, byId) {
+    const parent = c.replyTo ? byId.get(c.replyTo) : null;
+    const pinged = (c.mentions || []).includes(me) || (parent && isMine(parent) && !isMine(c));
     if (c.sys) {
       const d = document.createElement("div");
       d.className = "msg sys" + (pinged ? " pinged" : "");
@@ -744,8 +780,8 @@
       return d;
     }
     const row = document.createElement("div");
-    row.className = "msg" + (depth ? " reply" : "") + (pinged ? " pinged" : "");
-    row.style.setProperty("--depth", depth);
+    row.className = "msg" + (pinged ? " pinged" : "") + (c.deleted ? " gone" : "");
+    row.dataset.id = c.id;
     const pf = avatar(c.name, "chat-pfp" + (c.owner ? " owner" : ""));
     pf.addEventListener("click", (e) => openUserFromChat(c, e));
     const body = document.createElement("div");
@@ -763,26 +799,92 @@
     time.className = "time";
     time.textContent = new Date(c.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
     head.appendChild(time);
-    const rb = document.createElement("button");
-    rb.className = "icon-btn reply-btn";
-    rb.title = "Reply";
-    rb.appendChild(icon("reply", 15));
-    rb.addEventListener("click", () => startReply(c));
-    head.appendChild(rb);
     body.appendChild(head);
-    // a reply whose parent scrolled out of history still shows what it answered
-    if (c.replyTo && !byId.has(c.replyTo) && c.replyName) {
-      const q = document.createElement("div");
+
+    if (c.deleted) {
+      const t = document.createElement("div");
+      t.className = "text deleted";
+      t.textContent = "message deleted";
+      body.appendChild(t);
+      row.append(pf, body);
+      return row;
+    }
+
+    // actions: react, reply, pin (hosts and mods), delete (yours, or any for hosts and mods)
+    const acts = document.createElement("div");
+    acts.className = "msg-acts";
+    const act = (ic, title, fn, bad) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "icon-btn" + (bad ? " bad" : "");
+      b.title = title;
+      b.appendChild(icon(ic, 15));
+      b.addEventListener("click", (e) => { e.stopPropagation(); fn(e); });
+      acts.appendChild(b);
+    };
+    act("smile", "React", (e) => { if (!me) return openTuneIn(); openPicker(e.currentTarget, (em) => send({ t: "react", id: c.id, emoji: em })); });
+    act("reply", "Reply", () => startReply(c));
+    if (amHost || amMod) act("pin", pin && pin.id === c.id ? "Unpin" : "Pin", () => send({ t: "pin", id: pin && pin.id === c.id ? null : c.id }));
+    if (isMine(c) || amHost || amMod) act("trash", "Delete", () => { if (confirmInline("delete this message?", "delete")) send({ t: "del", id: c.id }); }, true);
+    head.appendChild(acts);
+
+    if (c.replyTo) {
+      const q = document.createElement("button");
+      q.type = "button";
       q.className = "quote";
-      q.textContent = `${c.replyName}: ${c.replySnippet || ""}`;
+      const src = parent && !parent.deleted ? withEmoji(parent.text || "") : c.replySnippet || "";
+      q.append(icon("reply", 12), document.createTextNode(` ${parent ? parent.name : c.replyName || "someone"}${src ? ": " + src.slice(0, 90) : parent && parent.deleted ? ": message deleted" : ""}`));
+      q.addEventListener("click", (e) => { e.stopPropagation(); jumpTo(c.replyTo); });
       body.appendChild(q);
     }
     const t = document.createElement("div");
     t.className = "text";
-    renderMentions(t, c.text);
+    if (c.enc && c.text === "") t.textContent = e2ee ? "…" : "encrypted message";
+    else renderRich(t, withEmoji(c.text));
     body.appendChild(t);
+
+    const rx = c.reactions ? Object.entries(c.reactions) : [];
+    if (rx.length) {
+      const bar = document.createElement("div");
+      bar.className = "reacts";
+      for (const [em, who2] of rx) {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "react" + (who2.includes(devKey) ? " mine" : "");
+        const e1 = document.createElement("span"); e1.className = "emo"; e1.textContent = em;
+        const n1 = document.createElement("span"); n1.textContent = who2.length;
+        b.append(e1, n1);
+        b.addEventListener("click", (e) => { e.stopPropagation(); if (!me) return openTuneIn(); send({ t: "react", id: c.id, emoji: em }); });
+        bar.appendChild(b);
+      }
+      body.appendChild(bar);
+    }
     row.append(pf, body);
+    row.addEventListener("click", () => {
+      for (const o of document.querySelectorAll(".msg.show-acts")) if (o !== row) o.classList.remove("show-acts");
+      row.classList.toggle("show-acts");
+    });
     return row;
+  }
+
+  // **bold**, *italic* or _italic_, __underline__, ~~strike~~, plus @mentions.
+  const MD = [
+    [/\*\*([^\n]+?)\*\*/, "b"], [/__([^\n]+?)__/, "u"], [/~~([^\n]+?)~~/, "s"],
+    [/\*([^\s*][^\n*]*?)\*/, "i"], [/(?<![A-Za-z0-9])_([^\s_][^\n_]*?)_(?![A-Za-z0-9])/, "i"],
+  ];
+  function renderRich(el, text, depth = 0) {
+    let best = null, tag = "";
+    if (depth < 4) for (const [re, tg] of MD) {
+      const m = re.exec(text);
+      if (m && (!best || m.index < best.index)) { best = m; tag = tg; }
+    }
+    if (!best) return renderMentions(el, text);
+    if (best.index) renderMentions(el, text.slice(0, best.index));
+    const n = document.createElement(tag);
+    renderRich(n, best[1], depth + 1);
+    el.appendChild(n);
+    const rest = text.slice(best.index + best[0].length);
+    if (rest) renderRich(el, rest, depth);
   }
 
   // Highlight "@Name" (anyone in the room or in chat) and "@host".
@@ -801,6 +903,143 @@
       last = m.index + m[0].length;
     }
     if (last < text.length) el.appendChild(document.createTextNode(text.slice(last)));
+  }
+
+  // ---------- pinned message ----------
+  // One line by default; tap to open the whole thing, tap again to fold it.
+  let pinOpen = false;
+  function renderPin() {
+    const bar = $("pin-bar");
+    bar.hidden = !pin;
+    if (!pin) return;
+    bar.classList.toggle("open", pinOpen);
+    const txt = $("pin-text");
+    txt.textContent = "";
+    const b = document.createElement("b");
+    b.textContent = pin.name + " ";
+    txt.appendChild(b);
+    const span = document.createElement("span");
+    if (pin.enc && !pin.text) span.textContent = e2ee ? "…" : "encrypted message";
+    else renderRich(span, withEmoji(pin.text || ""));
+    txt.appendChild(span);
+    $("pin-x").hidden = !(amHost || amMod);
+  }
+  async function setPin(p) {
+    pin = p;
+    pinOpen = false;
+    if (pin && pin.enc && e2ee) {
+      try {
+        const d = unb64u(pin.enc);
+        pin.text = new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: d.slice(0, 12) }, e2ee.chatKey, d.slice(12)));
+      } catch { pin.text = "(couldn't decrypt this message)"; }
+    }
+    queueChatRender();
+  }
+  $("pin-bar").addEventListener("click", () => { pinOpen = !pinOpen; renderPin(); });
+  $("pin-x").addEventListener("click", (e) => { e.stopPropagation(); send({ t: "pin", id: null }); });
+
+  // ---------- emoji picker ----------
+  let pickCb = null;
+  function buildPicker(q) {
+    const grid = $("emoji-grid");
+    grid.textContent = "";
+    const ql = q.trim().toLowerCase().replace(/:/g, "");
+    let lastCat = -1, shown = 0;
+    for (const [em, names, words, cat] of EMO.list) {
+      if (ql && !names.includes(ql) && !words.includes(ql)) continue;
+      if (!ql && cat !== lastCat) {
+        lastCat = cat;
+        const h = document.createElement("div");
+        h.className = "emoji-cat";
+        h.textContent = EMO.cats[cat];
+        grid.appendChild(h);
+      }
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "emo";
+      b.textContent = em;
+      b.title = ":" + names.split(" ")[0] + ":";
+      b.dataset.e = em;
+      grid.appendChild(b);
+      if (++shown >= (ql ? 240 : 2000)) break;
+    }
+    if (!shown) { const n = document.createElement("div"); n.className = "emoji-cat"; n.textContent = "nothing matches"; grid.appendChild(n); }
+  }
+  function openPicker(anchor, cb) {
+    const pop = $("emoji-pop");
+    pickCb = cb;
+    $("emoji-search").value = "";
+    buildPicker("");
+    pop.hidden = false;
+    document.body.classList.add("emoji-open");
+    const r = anchor.getBoundingClientRect(), w = pop.offsetWidth, h = pop.offsetHeight;
+    pop.style.left = Math.max(8, Math.min(r.right - w, innerWidth - w - 8)) + "px";
+    pop.style.top = (r.top - h - 8 > 8 ? r.top - h - 8 : Math.min(r.bottom + 8, innerHeight - h - 8)) + "px";
+    if (matchMedia("(hover: hover)").matches) $("emoji-search").focus();
+  }
+  function closePicker() { $("emoji-pop").hidden = true; document.body.classList.remove("emoji-open"); pickCb = null; }
+  $("emoji-grid").addEventListener("click", (e) => {
+    const b = e.target.closest("button.emo");
+    if (!b || !pickCb) return;
+    const cb = pickCb;
+    const keep = cb.keepOpen;
+    cb(b.dataset.e);
+    if (!keep) closePicker();
+  });
+  $("emoji-search").addEventListener("input", (e) => buildPicker(e.target.value));
+  $("emoji-pop").addEventListener("click", (e) => e.stopPropagation());
+  document.addEventListener("click", () => { if (!$("emoji-pop").hidden) closePicker(); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") closePicker(); });
+  $("emoji-btn").addEventListener("click", (e) => {
+    e.stopPropagation();
+    if (!$("emoji-pop").hidden) return closePicker();
+    const cb = (em) => {
+      const inp = $("chat-input");
+      const a = inp.selectionStart ?? inp.value.length, b = inp.selectionEnd ?? a;
+      if (inp.value.length + em.length > CHAT_MAX) return;
+      inp.value = inp.value.slice(0, a) + em + inp.value.slice(b);
+      inp.setSelectionRange(a + em.length, a + em.length);
+      paintCount();
+    };
+    cb.keepOpen = true;
+    openPicker(e.currentTarget, cb);
+  });
+
+  // ---------- emoji drifting up behind the stage ----------
+  // A small visual echo of chat. Each one takes a free lane so they never
+  // overlap, and there are hard limits (per message, per person, and overall)
+  // so it can't be used to flood the screen.
+  const LANES = 9;
+  const laneFree = new Array(LANES).fill(0);
+  const floatBy = new Map();
+  let floatLive = 0, floatBudget = [];
+  function floatEmoji(em, from) {
+    const layer = $("float-layer");
+    if (!layer || document.hidden || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const now = performance.now();
+    floatBudget = floatBudget.filter((t) => now - t < 3000);
+    const mine = (floatBy.get(from) || []).filter((t) => now - t < 4000);
+    if (floatLive >= 12 || floatBudget.length >= 8 || mine.length >= 3) return;
+    const free = [];
+    for (let i = 0; i < LANES; i++) if (laneFree[i] <= now) free.push(i);
+    if (!free.length) return;
+    const lane = free[Math.floor(Math.random() * free.length)];
+    laneFree[lane] = now + 1700;
+    floatBudget.push(now); mine.push(now); floatBy.set(from, mine);
+    const el = document.createElement("span");
+    el.className = "float-emo";
+    el.textContent = em;
+    el.style.left = ((lane + 0.5) / LANES) * 100 + "%";
+    el.style.setProperty("--sway", (Math.random() * 28 - 14).toFixed(0) + "px");
+    el.style.setProperty("--dur", (5.2 + Math.random() * 1.6).toFixed(2) + "s");
+    el.style.fontSize = (26 + Math.random() * 12).toFixed(0) + "px";
+    floatLive++;
+    el.addEventListener("animationend", () => { el.remove(); floatLive--; });
+    layer.appendChild(el);
+  }
+  function floatFrom(text, from) {
+    const found = withEmoji(text || "").match(EMOJI_RE) || [];
+    [...new Set(found)].slice(0, 3).forEach((em, i) => setTimeout(() => floatEmoji(em, from), i * 260));
   }
 
   // Soft two-tone chime made on the fly (no audio file), fading out slowly.
@@ -912,8 +1151,17 @@
     if (isPrivate) { if (e2ee) sealText(v).then((enc) => send({ t: "chat", enc, replyTo: rid })); }
     else send({ t: "chat", text: v, replyTo: rid });
     $("chat-input").value = "";
+    paintCount();
     cancelReply();
   });
+  // character limit: quiet until you get close
+  function paintCount() {
+    const n = $("chat-input").value.length, el = $("chat-count");
+    el.hidden = n < CHAT_MAX - 100;
+    el.textContent = `${n} / ${CHAT_MAX}`;
+    el.classList.toggle("near", n >= CHAT_MAX - 25);
+  }
+  $("chat-input").addEventListener("input", paintCount);
 
   // ---------- controls ----------
   $("hand-btn").addEventListener("click", () => {
@@ -1037,11 +1285,14 @@
     if (mine && mine.hostMuted) return;
     publishing = true;
     try {
-      micCap = await getMic();
-      if (!publishing) { closeCap(); return; }
-      const track = micCap.stream.getAudioTracks()[0];
-      try { track.contentHint = "speech"; } catch {}
-      watchLevel(me, micCap.stream);
+      let track = "audio";
+      if (!selfMuted) {
+        micCap = await getMic();
+        if (!publishing) { closeCap(); return; }
+        track = micCap.stream.getAudioTracks()[0];
+        try { track.contentHint = "speech"; } catch {}
+        watchLevel(me, micCap.stream);
+      }
       if (isPrivate) await setupE2ee();
       pubPC = new RTCPeerConnection(pcConfig());
       const tr = pubPC.addTransceiver(track, {
