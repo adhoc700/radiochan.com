@@ -316,7 +316,6 @@
   // ---------- channel browser: categories, search, order, new channels ----------
   const SORTS = [
     ["trending", "trending", "channels that are pulling people in and keeping them"],
-    ["buzzing", "buzzing", "the most talk and chat right now"],
     ["marathon", "longest running", "on air the longest without a break"],
     ["gems", "hidden gems", "the quietest rooms first"],
   ];
