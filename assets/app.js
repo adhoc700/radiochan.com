@@ -305,7 +305,7 @@
     const dot = document.createElement("span");
     dot.className = "talk-dot";
     wrap.append(cv, p, dot);
-    d.append(wrap, nameLine(u, u.id === me ? " (you)" : ""));
+    d.append(wrap, nameLine(u));
     d.addEventListener("click", (e) => openMenu(u, e));
     return d;
   }
@@ -389,6 +389,24 @@
       else if (amHost) add("volume", "Join stage", () => send({ t: "joinStage" }));
       else add("hand", u.hand ? "Lower hand" : "Raise hand", () => send({ t: "hand", up: !u.hand }));
     } else {
+      const row = document.createElement("div");
+      row.className = "vol-row";
+      const cur = vols.has(u.id) ? vols.get(u.id) : 1;
+      const lbl = document.createElement("span");
+      lbl.className = "vol-val";
+      lbl.textContent = Math.round(cur * 100) + "%";
+      const range = document.createElement("input");
+      range.type = "range"; range.min = "0"; range.max = "200"; range.step = "5";
+      range.value = String(Math.round(cur * 100));
+      range.setAttribute("aria-label", `Volume for ${u.name}`);
+      range.addEventListener("input", () => { lbl.textContent = range.value + "%"; setVolume(u.id, Number(range.value) / 100); });
+      row.append(icon("volume", 16), range, lbl);
+      row.addEventListener("click", (e) => e.stopPropagation());
+      menu.appendChild(row);
+      const hint = document.createElement("div");
+      hint.className = "vol-hint";
+      hint.textContent = "only changes it for you";
+      menu.appendChild(hint);
       const canMod = amHost && !u.owner && (!u.host || amOwner);
       if (canMod) {
         if (!u.stage) add("up", "Invite to stage", host("invite"));
@@ -834,7 +852,7 @@
     if (subPC) subPC.close();
     subPC = null;
     subReady = null;
-    for (const p of pulled.values()) p.audio.remove();
+    for (const p of pulled.values()) { if (p.gain) p.gain.disconnect(); p.audio.remove(); }
     pulled.clear();
     midToTrack.clear();
   }
@@ -851,6 +869,7 @@
       p.stream = stream;
       p.audio.srcObject = stream;
       p.audio.play().catch(() => { $("sound-btn").hidden = false; });
+      applyVolume(p);
       watchLevel(p.speaker, stream);
     };
     subPC.onconnectionstatechange = () => {
@@ -879,6 +898,7 @@
     const liveNames = new Set(live.map((u) => u.track));
     for (const [name, p] of pulled) {
       if (!liveNames.has(name)) {
+        if (p.gain) p.gain.disconnect();
         p.audio.srcObject = null;
         p.audio.remove();
         pulled.delete(name);
@@ -908,6 +928,32 @@
       await subPC.setLocalDescription({ type: "answer", sdp: tuneOpus(answer.sdp) });
       await rtc("renegotiate", { sdp: { type: "answer", sdp: subPC.localDescription.sdp } });
     }
+  }
+
+  // ---------- per-person volume (only on this device) ----------
+  // 0-100% uses the audio element; above 100% routes through a WebAudio gain
+  // (the element stays attached but muted, which Chrome needs for remote audio).
+  const vols = new Map();
+  function applyVolume(p) {
+    const v = vols.has(p.speaker) ? vols.get(p.speaker) : 1;
+    if (v <= 1) {
+      if (p.gain) { p.gain.disconnect(); p.gain = null; }
+      p.audio.muted = false;
+      p.audio.volume = v;
+      return;
+    }
+    if (!p.stream) return;
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    if (!p.gain) {
+      p.gain = audioCtx.createGain();
+      audioCtx.createMediaStreamSource(p.stream).connect(p.gain).connect(audioCtx.destination);
+    }
+    p.gain.gain.value = v;
+    p.audio.muted = true;
+  }
+  function setVolume(uid, v) {
+    vols.set(uid, v);
+    for (const p of pulled.values()) if (p.speaker === uid) applyVolume(p);
   }
 
   function teardownMedia() {
@@ -972,7 +1018,7 @@
     const ctx = cv.getContext("2d");
     ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
     ctx.clearRect(0, 0, W, W);
-    pfp.style.transform = `scale(${1 + L * 0.045})`;
+    pfp.style.transform = `scale(${1 + L * 0.12})`;
     dot.style.opacity = L > 0.06 ? Math.min(1, 0.4 + L) : 0;
     dot.style.transform = `scale(${0.8 + L * 0.6})`;
     dot.style.background = `hsl(${145 - L * 25} 75% ${50 + L * 12}%)`;
