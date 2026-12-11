@@ -1050,3 +1050,4 @@ body.browsing .site-foot.browse-foot { display: flex; }
 .rooms-note:first-child { padding-top: .2rem; }
 .rooms-more { height: 1px; }
 body.browsing .toast { bottom: calc(118px + env(safe-area-inset-bottom, 0px)); }
+.person > :not(.pfp-wrap) { transform: translateY(var(--push, 0px)); }
