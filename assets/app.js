@@ -630,15 +630,20 @@
   }
 
   // ---------- themes: a darkened picture behind the stage ----------
-  const THEME_IDS = ["curtain", "rome", "nyc"];
+  let themePick = false;
   function paintTheme() {
     const wrap = document.querySelector(".stage-wrap");
     if (!wrap) return;
-    const th = THEME_IDS.includes(settings.theme) ? settings.theme : "";
+    const th = RC.themeUrl(settings.theme) ? settings.theme : "";
     if (wrap.dataset.theme === th) return;
     wrap.dataset.theme = th;
     wrap.classList.toggle("themed", !!th);
-    wrap.style.setProperty("--theme-img", th ? `url(/assets/themes/${th}.webp)` : "none");
+    wrap.style.setProperty("--theme-img", th ? `url("${RC.themeUrl(th)}")` : "none");
+    let src = wrap.querySelector(".theme-src");
+    if (RC.isOv(th)) {
+      if (!src) { src = document.createElement("a"); src.className = "theme-src"; src.target = "_blank"; src.rel = "noopener noreferrer"; src.textContent = "picture source"; wrap.appendChild(src); }
+      src.href = "https://openverse.org/image/" + th.slice(3);
+    } else if (src) src.remove();
   }
 
   function render() {
@@ -1080,15 +1085,33 @@
   // ---------- pictures: one library for profile pictures and stickers ----------
   const PICS = window.RC_PICS || { cats: [], list: [] };
   const PIC_NAMES = new Set(PICS.list.map((p) => p[0]));
-  const stickerOf = (text) => { const m = /^\[sticker:([a-z0-9-]{1,60})\]$/.exec(text || ""); return m && PIC_NAMES.has(m[1]) ? m[1] : ""; };
+  const stickerOf = (text) => { const m = /^\[sticker:([a-z0-9-]{1,60})\]$/.exec(text || ""); return m && (PIC_NAMES.has(m[1]) || RC.isOv(m[1])) ? m[1] : ""; };
   function stickerImg(name) {
     const im = document.createElement("img");
-    im.className = "sticker"; im.alt = name.replace(/-\d+$/, "").replace(/-/g, " "); im.title = im.alt; im.draggable = false; im.loading = "lazy";
+    im.className = "sticker"; im.alt = RC.isOv(name) ? "sticker" : name.replace(/-\d+$/, "").replace(/-/g, " "); im.title = im.alt; im.draggable = false; im.loading = "lazy";
     im.src = RC.picUrl(name);
     return im;
   }
   // a searchable grid of the library; it only draws what you scroll to
-  function picPanel(onPick) {
+  // Online search (Openverse: openly licensed pictures, mature results left
+  // out). The search goes straight from this browser; pictures other people
+  // see are relayed by the room server.
+  const OV_BLOCK = /\b(porn\w*|nud(e|es|ity)|naked|sex\w*|xxx|hentai|nsfw|boob\w*|tits?|penis|vagina|genital\w*|erotic\w*|fetish\w*|gore|corpse|beheading|lingerie|topless|bikini|nazi|swastika|hitler)\b/i;
+  const ovCache = new Map();
+  async function ovSearch(q) {
+    q = q.trim().toLowerCase().slice(0, 60);
+    if (q.length < 2 || OV_BLOCK.test(q)) return [];
+    if (ovCache.has(q)) return ovCache.get(q);
+    const r = await fetch(`https://api.openverse.org/v1/images/?q=${encodeURIComponent(q)}&page_size=20&mature=false`, { headers: { Accept: "application/json" }, referrerPolicy: "no-referrer", credentials: "omit" });
+    if (r.status === 429) throw new Error("busy");
+    if (!r.ok) throw new Error("failed");
+    const j = await r.json();
+    const out = (j.results || []).filter((x) => x && !x.mature && /^[0-9a-f-]{36}$/.test(x.id) && !OV_BLOCK.test(`${x.title || ""} ${(x.tags || []).map((t) => t.name).join(" ")}`))
+      .map((x) => ({ n: "ov-" + x.id, thumb: x.thumbnail || `https://api.openverse.org/v1/images/${x.id}/thumb/`, title: `${x.title || "picture"}${x.creator ? " by " + x.creator : ""}` }));
+    ovCache.set(q, out);
+    return out;
+  }
+  function picPanel(onPick, opts = {}) {
     const wrap = document.createElement("div"); wrap.className = "pic-panel";
     const search = document.createElement("input");
     search.type = "search"; search.placeholder = "search pictures"; search.autocomplete = "off"; search.setAttribute("aria-label", "Search pictures");
@@ -1124,11 +1147,40 @@
       // what the photo is of comes before photos that merely contain it
       if (words.length) items.sort((a, b) => (b[2].startsWith(words[0]) - a[2].startsWith(words[0])));
       else if (cat < 0) items = mixed();
+      if (opts.onlineOnly) items = [];
       grid.textContent = ""; shown = 0; grid.scrollTop = 0;
-      if (!items.length) { const e = document.createElement("div"); e.className = "pic-empty"; e.textContent = "nothing matches that"; grid.appendChild(e); }
-      else more();
+      if (items.length) more();
+      online(search.value);
       for (const t of tabs.children) t.classList.toggle("active", Number(t.dataset.c) === cat && !words.length);
     }
+    // results from the web follow the library's own, a moment after typing stops
+    let ovTimer = 0, ovSeq = 0;
+    function note(text, cls) { const e = document.createElement("div"); e.className = "pic-empty" + (cls ? " " + cls : ""); e.textContent = text; grid.appendChild(e); return e; }
+    function online(raw) {
+      clearTimeout(ovTimer);
+      const q = raw.trim(), seq = ++ovSeq;
+      if (q.length < 2) { if (!items.length) note(opts.onlineOnly ? "type to search for a background" : "nothing matches that"); return; }
+      const wait = note("searching the web", "pic-web");
+      ovTimer = setTimeout(async () => {
+        let res = [], err = "";
+        try { res = await ovSearch(q); } catch (e) { err = e.message === "busy" ? "too many searches, try again in a minute" : "web search isn't reachable right now"; }
+        if (seq !== ovSeq) return;
+        wait.remove();
+        if (err) return void note(err, "pic-web");
+        if (!res.length) return void note(items.length ? "nothing more on the web" : "nothing matches that", "pic-web");
+        note("from the web, via openverse", "pic-web");
+        const frag = document.createDocumentFragment();
+        for (const x of res) {
+          const b = document.createElement("button");
+          b.type = "button"; b.className = "pic web"; b.dataset.n = x.n; b.title = x.title;
+          const im = document.createElement("img"); im.alt = x.title; im.loading = "lazy"; im.draggable = false; im.referrerPolicy = "no-referrer"; im.src = x.thumb;
+          im.addEventListener("error", () => b.remove());
+          b.appendChild(im); frag.appendChild(b);
+        }
+        grid.appendChild(frag);
+      }, 500);
+    }
+    if (opts.onlineOnly) { tabs.hidden = true; search.placeholder = "search for a background"; }
     ["all", ...PICS.cats].forEach((name, i) => {
       const t = document.createElement("button");
       t.type = "button"; t.className = "pic-tab"; t.dataset.c = i - 1; t.textContent = name;
@@ -2011,7 +2063,7 @@
   // off); unmuting asks for it again and swaps it into the same connection.
   $("mute-btn").addEventListener("click", async () => {
     selfMuted = !selfMuted;
-    if (selfMuted || !pubSender) uiSound(selfMuted ? "mute" : "unmute");
+    uiSound(selfMuted ? "mute" : "unmute"); // at once, never waiting for the mic to open
     send({ t: "selfMute", muted: selfMuted });
     render();
     if (selfMuted) {
@@ -2030,7 +2082,6 @@
       try { track.contentHint = "speech"; } catch {}
       await pubSender.replaceTrack(track);
       watchLevel(me, micCap.stream);
-      uiSound("unmute");
     } catch (err) {
       toast("Couldn't turn your mic back on: " + err.message);
       selfMuted = true;
@@ -2653,7 +2704,7 @@
   function renderChannel() {
     if (!channelOpen) return;
     const body = $("channel-body");
-    const typing = document.activeElement && document.activeElement.id === "set-title";
+    const typing = document.activeElement && (document.activeElement.id === "set-title" || document.activeElement.closest(".theme-picker"));
     if (typing) return;
     body.textContent = "";
     const set = (patch) => send({ t: "host", action: "settings", ...patch });
@@ -2670,10 +2721,19 @@
     cat.addEventListener("change", () => set({ category: cat.value }));
     field("category", cat);
     const theme = document.createElement("select");
-    for (const [v, t] of [["", "none"], ["curtain", "curtain"], ["rome", "fallen rome"], ["nyc", "new york city"]]) { const o = document.createElement("option"); o.value = v; o.textContent = t; theme.appendChild(o); }
-    theme.value = settings.theme || "";
-    theme.addEventListener("change", () => set({ theme: theme.value }));
+    for (const [v, t] of [["", "none"], ["curtain", "curtain"], ["rome", "fallen rome"], ["nyc", "new york city"], ["custom", "custom theme"]]) { const o = document.createElement("option"); o.value = v; o.textContent = t; theme.appendChild(o); }
+    const custom = RC.isOv(settings.theme);
+    theme.value = custom || themePick ? "custom" : settings.theme || "";
+    theme.addEventListener("change", () => { themePick = theme.value === "custom"; if (themePick) renderChannel(); else set({ theme: theme.value }); });
     field("theme", theme);
+    if (themePick || custom) {
+      // a custom theme is any picture from the web search; it gets the same
+      // darkening, blur, grain and fade as the built-in ones
+      const box = document.createElement("div"); box.className = "theme-picker";
+      const panel = picPanel((n) => { themePick = false; set({ theme: n }); }, { onlineOnly: true });
+      box.appendChild(panel); body.appendChild(box);
+      panel.reset();
+    }
     body.appendChild(switchRow("one voice at a time", "when people talk over each other, the first voice stays clear and the rest are turned down until there's a gap. hosts are never turned down", settings.oneVoice, (v) => set({ oneVoice: v })));
     body.appendChild(switchRow("voice changers", "let speakers use anonymous voice. off means everyone speaks in their own voice", settings.allowChangers, (v) => set({ allowChangers: v })));
     if (amOwner) {
