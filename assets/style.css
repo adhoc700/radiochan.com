@@ -733,3 +733,10 @@ html, body { height: 100dvh; }
 .sw-row.locked { opacity: .55; }
 .cast-role { font-size: .66rem; letter-spacing: .08em; color: var(--muted); }
 .room-card .room-cast { flex-wrap: wrap; }
+
+/* smaller flags; speaker focus is animated in script */
+.flag { width: 18px; height: 13.5px; border-radius: 3px; }
+.msg-head .flag { width: 16px; height: 12px; }
+.flag-row .flag { width: 28px; height: 21px; }
+.pfp-wrap { will-change: transform; }
+.audience-wrap .person { opacity: 1 !important; }
