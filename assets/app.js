@@ -1107,7 +1107,7 @@
     if (!r.ok) throw new Error("failed");
     const j = await r.json();
     const out = (j.results || []).filter((x) => x && !x.mature && /^[0-9a-f-]{36}$/.test(x.id) && !OV_BLOCK.test(`${x.title || ""} ${(x.tags || []).map((t) => t.name).join(" ")}`))
-      .map((x) => ({ n: "ov-" + x.id, thumb: x.thumbnail || `https://api.openverse.org/v1/images/${x.id}/thumb/`, title: `${x.title || "picture"}${x.creator ? " by " + x.creator : ""}` }));
+      .map((x) => ({ n: "ov-" + x.id, title: `${x.title || "picture"}${x.creator ? " by " + x.creator : ""}` }));
     ovCache.set(q, out);
     return out;
   }
@@ -1173,7 +1173,7 @@
         for (const x of res) {
           const b = document.createElement("button");
           b.type = "button"; b.className = "pic web"; b.dataset.n = x.n; b.title = x.title;
-          const im = document.createElement("img"); im.alt = x.title; im.loading = "lazy"; im.draggable = false; im.referrerPolicy = "no-referrer"; im.src = x.thumb;
+          const im = document.createElement("img"); im.alt = x.title; im.loading = "lazy"; im.draggable = false; im.src = RC.picUrl(x.n);
           im.addEventListener("error", () => b.remove());
           b.appendChild(im); frag.appendChild(b);
         }
