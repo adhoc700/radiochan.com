@@ -484,6 +484,78 @@
   const tosAccepted = () => localStorage.getItem("rc_tos") === "1";
 
   window.RC = { tosAccepted, WS, HTTP, uptime, fmBadge, catChip, CATEGORIES, icon, hydrateIcons, picUrl, picOk, flagEl, countryName, FLAGS, avatar, nameLine, onLobby, renderRooms, createRoom, roll, emojiImg, emojify, EMOJI_RE };
+  // ---------- quiet key sounds while typing anywhere on the site ----------
+  let keyCtx = null, keyNoise = null, lastKey = 0;
+  function keySound(key) {
+    try {
+      keyCtx = keyCtx || new (window.AudioContext || window.webkitAudioContext)();
+      if (keyCtx.state === "suspended") keyCtx.resume();
+    } catch { return; }
+    const c = keyCtx;
+    if (!keyNoise) {
+      keyNoise = c.createBuffer(1, Math.floor(c.sampleRate * 0.06), c.sampleRate);
+      const d = keyNoise.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    }
+    const now = performance.now();
+    const quick = now - lastKey < 45; // held keys and fast bursts stay gentle
+    lastKey = now;
+    const t = c.currentTime + 0.002;
+    const kind = key === " " ? "space" : key === "Enter" ? "enter" : key === "Backspace" || key === "Delete" ? "back" : "key";
+    const tone = { key: 2100 + Math.random() * 700, space: 950 + Math.random() * 150, back: 1350 + Math.random() * 200, enter: 800 + Math.random() * 100 }[kind];
+    const body = { key: 175, space: 105, back: 135, enter: 92 }[kind] * (0.96 + Math.random() * 0.08);
+    const vol = (quick ? 0.5 : 1) * (kind === "key" ? 0.05 : 0.065);
+    // the click: a breath of filtered noise
+    const src = c.createBufferSource(); src.buffer = keyNoise;
+    const bp = c.createBiquadFilter(); bp.type = "bandpass"; bp.frequency.value = tone; bp.Q.value = 1.1;
+    const g = c.createGain();
+    g.gain.setValueAtTime(vol, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + (kind === "key" ? 0.03 : 0.05));
+    src.connect(bp); bp.connect(g); g.connect(c.destination);
+    src.start(t); src.stop(t + 0.06);
+    // the body: a soft low thump under it
+    const o = c.createOscillator(), og = c.createGain();
+    o.type = "sine";
+    o.frequency.setValueAtTime(body * 1.6, t);
+    o.frequency.exponentialRampToValueAtTime(body, t + 0.03);
+    og.gain.setValueAtTime(vol * 1.6, t);
+    og.gain.exponentialRampToValueAtTime(0.0001, t + (kind === "enter" ? 0.12 : 0.06));
+    o.connect(og); og.connect(c.destination);
+    o.start(t); o.stop(t + 0.14);
+  }
+  // every other button gets a soft tap; the round stage buttons have their own sounds
+  const OWN_SOUND = "#hand-btn, #stage-btn, #leave-stage-btn, #mute-btn, #code-btn, #chat-toggle, #mini-mute";
+  function tapSound(strong) {
+    try {
+      keyCtx = keyCtx || new (window.AudioContext || window.webkitAudioContext)();
+      if (keyCtx.state === "suspended") keyCtx.resume();
+    } catch { return; }
+    const c = keyCtx, t = c.currentTime + 0.003;
+    const f = strong ? 740 : 1040;
+    [[f, 1, 0.11], [f * 1.5, 0.35, 0.07]].forEach(([freq, v, dur]) => {
+      const o = c.createOscillator(), g = c.createGain();
+      o.type = "sine";
+      o.frequency.setValueAtTime(freq * 1.04, t);
+      o.frequency.exponentialRampToValueAtTime(freq, t + 0.03);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.055 * v, t + 0.008);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      o.connect(g); g.connect(c.destination);
+      o.start(t); o.stop(t + dur + 0.03);
+    });
+  }
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest && e.target.closest("button, a.btn, .btn, a.room-card, .room-card, [role=button]");
+    if (!b || b.disabled || b.matches(OWN_SOUND)) return;
+    tapSound(b.matches(".primary, .leave-red, .room-card, a.room-card"));
+  }, true);
+  document.addEventListener("keydown", (e) => {
+    const el = e.target;
+    if (!el || !el.matches || !el.matches("textarea, input:not([type=checkbox]):not([type=range]):not([type=radio])")) return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key.length === 1 || e.key === "Enter" || e.key === "Backspace" || e.key === "Delete") keySound(e.key);
+  }, true);
+
   hydrateIcons();
   connectLobby();
 })();
