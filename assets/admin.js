@@ -41,7 +41,7 @@
     for (const r of data.reports) {
       const card = el("div", "report-card");
       const head = el("div", "report-head");
-      head.append(el("span", "rc-fm", r.fm ? `${r.fm} fm` : ""), el("b", "", `“${r.title}”`), el("span", "muted", `${ago(r.at)} · ${r.open ? `${r.listeners} listening` : "channel closed"}${r.private ? " · private" : ""}`));
+      head.append(el("span", "rc-fm", r.fm ? `${r.fm} fm` : ""), el("b", "", `“${r.title}”`), el("span", "muted", `${ago(r.at)}   ${r.open ? `${r.listeners} listening` : "channel closed"}${r.private ? "   private" : ""}`));
       const what = el("p", "", r.kind === "message" ? `${r.by} reported a message from ${r.targetName}` : r.kind === "person" ? `${r.by} reported ${r.targetName} (${r.targetRole})` : `${r.by} reported the channel${r.host ? `, hosted by ${r.host}` : ""}`);
       const cnt = tally.get(r.code + "|" + r.targetId).size;
       if (cnt > 1) what.append(el("span", "report-n", ` ${cnt} people reported this`));
