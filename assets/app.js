@@ -194,6 +194,9 @@
   function paintNameField(forceOpen) {
     const saved = localStorage.getItem("rc_name") || "";
     const known = !!saved && !forceOpen;
+    const agreed = RC.tosAccepted();
+    $("tos-field").hidden = agreed;
+    $("tos-check").required = !agreed;
     $("name-field").hidden = known;
     $("name-change").hidden = !known;
     $("join-label").textContent = known ? `Tune in as ${saved}` : "Tune in";
@@ -222,20 +225,51 @@
   $("tunein-close").addEventListener("click", closeTuneIn);
   $("join-view").addEventListener("click", (e) => { if (e.target === $("join-view") && !$("join-btn").disabled) closeTuneIn(); });
   $("tunein-btn").addEventListener("click", openTuneIn);
-  openTuneIn();
 
+  function joinNow(fromTap) {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    audioCtx.resume().catch(() => {});
+    if (fromTap) startBackground(); // must start inside a tap
+    wantJoin = true;
+    $("join-error").hidden = true;
+    if (ws && ws.readyState === 1) sendJoin();
+    else if (!ws || ws.readyState > 1) connect(); // while it's still connecting, onopen sends the join
+  }
   $("join-form").addEventListener("submit", (e) => {
     e.preventDefault();
     const name = $("name").value.trim();
     if (!name) return;
+    if (!RC.tosAccepted()) {
+      if (!$("tos-check").checked) return;
+      localStorage.setItem("rc_tos", "1");
+    }
     localStorage.setItem("rc_name", name);
-    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
-    audioCtx.resume();
-    startBackground(); // must start inside this tap
-    wantJoin = true;
-    $("join-error").hidden = true;
-    if (ws && ws.readyState === 1) sendJoin(); else connect();
+    joinNow(true);
   });
+
+  // After the first visit there is no popup: with a saved name the channel is
+  // joined as soon as the page opens. Browsers only start sound after a tap or
+  // click on the site, so if this page was opened cold the first tap anywhere
+  // turns the sound on (and a button says so).
+  function autoJoin() {
+    if (me || leaving) return;
+    closeTuneIn();
+    $("tunein-btn").hidden = true;
+    joinNow(false);
+    const unlock = () => {
+      document.removeEventListener("pointerdown", unlock, true);
+      document.removeEventListener("keydown", unlock, true);
+      if (audioCtx) audioCtx.resume().catch(() => {});
+      for (const p of pulled.values()) p.audio.play().catch(() => {});
+      if (me) startBackground();
+      $("sound-btn").hidden = true;
+    };
+    document.addEventListener("pointerdown", unlock, true);
+    document.addEventListener("keydown", unlock, true);
+    setTimeout(() => { if (me && audioCtx && audioCtx.state !== "running") $("sound-btn").hidden = false; }, 1200);
+  }
+  if (localStorage.getItem("rc_name") && RC.tosAccepted()) autoJoin();
+  else openTuneIn();
 
   function sendJoin() {
     send({ t: "join", name: localStorage.getItem("rc_name"), deviceId, hostToken });
@@ -623,6 +657,7 @@
     renderGap();
     if (browsing && !me) exitBrowse();
     $("browse-btn").hidden = !me;
+    $("report-ch-btn").hidden = !me || amOwner;
     paintMini();
     if (soundOpen && onStage !== lastOnStage) renderSound();
     lastOnStage = onStage;
@@ -717,11 +752,21 @@
     $("report-reason").value = "";
     $("report-dialog").showModal();
   }
+  let reportChannel = false;
+  $("report-ch-btn").addEventListener("click", () => {
+    reportTarget = null;
+    reportChannel = true;
+    $("report-name").textContent = "this channel";
+    $("report-reason").value = "";
+    $("report-dialog").showModal();
+  });
   $("report-dialog").addEventListener("close", () => {
-    if ($("report-dialog").returnValue === "send" && reportTarget) {
-      send({ t: "report", target: reportTarget.id, reason: $("report-reason").value });
+    if ($("report-dialog").returnValue === "send") {
+      if (reportTarget) send({ t: "report", target: reportTarget.id, reason: $("report-reason").value });
+      else if (reportChannel) send({ t: "report", channel: true, reason: $("report-reason").value });
     }
     reportTarget = null;
+    reportChannel = false;
   });
 
   function renderReports() {

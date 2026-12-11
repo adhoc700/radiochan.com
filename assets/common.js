@@ -437,7 +437,11 @@
     return data;
   }
 
-  window.RC = { WS, HTTP, uptime, fmBadge, catChip, CATEGORIES, icon, hydrateIcons, flagEl, countryName, FLAGS, avatar, nameLine, onLobby, renderRooms, createRoom, roll, emojiImg, emojify, EMOJI_RE };
+  // The 18+ and terms confirmation is ticked once, the first time someone
+  // tunes in, and remembered in this browser.
+  const tosAccepted = () => localStorage.getItem("rc_tos") === "1";
+
+  window.RC = { tosAccepted, WS, HTTP, uptime, fmBadge, catChip, CATEGORIES, icon, hydrateIcons, flagEl, countryName, FLAGS, avatar, nameLine, onLobby, renderRooms, createRoom, roll, emojiImg, emojify, EMOJI_RE };
   hydrateIcons();
   connectLobby();
 })();

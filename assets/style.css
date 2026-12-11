@@ -1001,3 +1001,26 @@ img.emoji { height: 1.2em; width: 1.2em; margin: 0 .06em; vertical-align: -.24em
 .legal a { color: #ff9c9f; }
 .link-btn { all: unset; display: block; margin: .7rem auto 0; font-size: .78rem; color: var(--muted); cursor: pointer; text-transform: lowercase; } .link-btn:hover { color: var(--text); } #name-field[hidden], .link-btn[hidden] { display: none; } #join-label { text-transform: none; }
 .tunein.closed #join-form, .tunein.closed .terms-note, .tunein.closed #host-note, .tunein.closed .sub { display: none !important; } .tunein.closed #closed-go { margin-top: 1.1rem; text-decoration: none; } .tunein.closed .error { color: var(--muted); }
+
+/* ---------- v30: report inbox ---------- */
+.app .top-right .btn.slim.icon-only { width: 34px; padding: 0; justify-content: center; }
+.admin-key { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; }
+.admin-key p { flex-basis: 100%; }
+.admin-key input { flex: 1 1 220px; }
+.report-card { border: 1px solid var(--line); border-radius: 14px; padding: .9rem 1.05rem; margin: 0 0 .8rem; background: rgba(255,255,255,.02); }
+.report-head { display: flex; flex-wrap: wrap; gap: .3rem .7rem; align-items: baseline; }
+.report-head .muted { font-size: .8rem; }
+.report-card p { margin: .45rem 0; }
+.report-reason { color: #fff !important; }
+.report-n { color: #ff9c9f; font-weight: 600; font-size: .82rem; }
+.report-chat { border-left: 2px solid var(--line); padding-left: .7rem; margin: .5rem 0; font-size: .86rem; color: var(--muted); display: grid; gap: .2rem; overflow-wrap: anywhere; }
+.report-card .row { display: flex; gap: .5rem; flex-wrap: wrap; margin-top: .7rem; }
+.report-card .row a.btn { text-decoration: none; }
+.tos-field { display: flex; align-items: flex-start; gap: .6rem; margin: 1rem 0 0; font-size: .84rem; color: #d5cfd2; line-height: 1.4; cursor: pointer; text-transform: none; }
+.tos-field[hidden] { display: none; }
+.tos-field input { appearance: none; -webkit-appearance: none; flex: none; width: 18px; height: 18px; margin: 1px 0 0; border: 1.5px solid #5a5055; border-radius: 6px; background: transparent; cursor: pointer; display: grid; place-items: center; transition: background .15s, border-color .15s; }
+.tos-field input:checked { background: var(--blood); border-color: var(--blood-hi); }
+.tos-field input:checked::after { content: ""; width: 9px; height: 5px; border-left: 2px solid #fff; border-bottom: 2px solid #fff; transform: rotate(-45deg) translateY(-1px); }
+.tos-field input:focus-visible { outline: 2px solid var(--blood-hi); outline-offset: 2px; }
+.tos-field a { color: #ff9c9f; text-decoration: none; }
+.tos-field a:hover { text-decoration: underline; }
