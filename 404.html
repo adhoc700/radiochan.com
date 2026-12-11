@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>radiochan · channel</title>
   <script>if (!/^\/(room|channel)\/[a-z0-9]{3,12}\/?$/.test(location.pathname)) location.replace("/channels/");</script>
-  <link rel="stylesheet" href="/assets/style.css?v=15">
+  <link rel="stylesheet" href="/assets/style.css?v=16">
 </head>
 <body>
   <div id="app" class="app">
@@ -13,12 +13,11 @@
       <a href="/channels/" class="logo-link"><i data-icon="radio" data-size="22"></i><span class="logo">radio<span>chan</span></span></a>
       <div class="room-head">
         <span class="fm" id="room-fm"></span><h1 id="room-title"></h1>
-        <button id="code-btn" class="code-chip" title="Copy channel link"><i data-icon="copy" data-size="14"></i><span class="copy-label">Copy channel link</span><span class="code-text" id="room-code"></span></button>
-        <button id="leave-room" class="btn ghost slim xs"><i data-icon="leave" data-size="14"></i> leave channel</button>
       </div>
       <div class="top-right">
-        <span class="online"><span class="dot"></span><span data-online>0</span> online</span>
-        <button id="reports-btn" class="btn ghost slim" hidden><i data-icon="alert"></i> <span id="report-count" class="pill">0</span></button>
+        <button id="reports-btn" class="btn ghost slim" hidden title="Reports"><i data-icon="alert" data-size="15"></i> <span id="report-count" class="pill">0</span></button>
+        <button id="code-btn" class="btn ghost slim" title="Copy channel link"><i data-icon="copy" data-size="15"></i> <span class="copy-label">copy link</span><span class="code-text" id="room-code" hidden></span></button>
+        <button id="leave-room" class="btn ghost slim"><i data-icon="leave" data-size="15"></i> leave channel</button>
       </div>
     </header>
 
@@ -27,20 +26,20 @@
         <div class="stage-wrap">
           <div class="sec-head stage-head">
             <div class="channel-info">
-            <span id="info-flags-wrap" class="info-item"><span class="muted">Channel speakers based in</span> <span id="info-flags" class="flags"></span></span>
-            <span class="info-item"><i data-icon="clock" data-size="15"></i> <span id="info-uptime">0m 00s</span></span>
-            <span class="info-item"><i data-icon="users" data-size="15"></i> <span id="info-count">0</span> in channel</span>
-            <span class="info-item" id="cat-wrap"><span id="cat-chip"></span><select id="cat-select" class="cat-select" hidden aria-label="Channel category"><option value="">No category</option><option>Just Chatting</option><option>Debate</option></select></span>
+            <span id="info-flags-wrap" class="info-item"><span id="info-flags" class="flags"></span></span>
+            <span class="info-item"><span id="info-uptime">0m 00s</span> live</span>
+            <span class="info-item"><span id="info-count">0</span> listening</span>
+            <span class="info-item" id="cat-wrap"><span id="cat-chip"></span><select id="cat-select" class="cat-select" hidden aria-label="Channel category"><option value="">add category</option><option value="Just Chatting">just chatting</option><option value="Debate">debate</option></select></span>
           </div>
           </div>
           <div id="stage" class="people"></div>
           <div class="controls">
-            <button id="tunein-btn" class="btn primary" hidden><i data-icon="volume"></i> Tune in</button>
+            <button id="tunein-btn" class="btn primary" hidden><i data-icon="volume"></i> tune in</button>
             <button id="hand-btn" class="btn"><i data-icon="hand"></i> <span>Raise hand</span></button>
             <button id="stage-btn" class="btn" hidden><i data-icon="volume"></i> join stage</button>
             <button id="mute-btn" class="btn" hidden><i data-icon="mic"></i> <span>Mute</span></button>
-            <button id="leave-stage-btn" class="btn danger" hidden><i data-icon="down"></i> Leave stage</button>
-            <button id="sound-btn" class="btn primary" hidden><i data-icon="volume"></i> Tap to turn on sound</button>
+            <button id="leave-stage-btn" class="btn" hidden><i data-icon="down"></i> leave stage</button>
+            <button id="sound-btn" class="btn primary" hidden><i data-icon="volume"></i> tap to turn on sound</button>
           </div>
         </div>
         <div class="audience-wrap">
@@ -101,8 +100,8 @@
   <div id="toast" class="toast" hidden></div>
   <div id="audio-sink" hidden></div>
 
-  <script src="/assets/config.js?v=15"></script>
-  <script src="/assets/common.js?v=15"></script>
-  <script src="/assets/app.js?v=15"></script>
+  <script src="/assets/config.js?v=16"></script>
+  <script src="/assets/common.js?v=16"></script>
+  <script src="/assets/app.js?v=16"></script>
 </body>
 </html>
