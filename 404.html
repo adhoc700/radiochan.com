@@ -8,7 +8,7 @@
   <link rel="icon" type="image/png" href="/assets/icon-192.png">
   <link rel="apple-touch-icon" href="/assets/icon-192.png">
   <script>if (!/^\/(room|channel)\/[a-z0-9]{3,12}\/?$/.test(location.pathname)) location.replace("/channels/");</script>
-  <link rel="stylesheet" href="/assets/style.css?v=39">
+  <link rel="stylesheet" href="/assets/style.css?v=40">
 </head>
 <body>
   <div id="app" class="app">
@@ -22,7 +22,7 @@
         <button id="voice-btn" class="btn ghost slim" title="Sound settings" aria-haspopup="dialog"><i data-icon="sliders" data-size="15"></i> <span class="lbl">sound</span></button>
         <button id="channel-btn" class="btn ghost slim" title="Channel settings" hidden><i data-icon="gear" data-size="15"></i> <span class="lbl">channel</span></button>
         <button id="report-ch-btn" class="btn ghost slim icon-only" title="Report this channel" aria-label="Report this channel" hidden><i data-icon="flag" data-size="15"></i></button>
-        <button id="browse-btn" class="btn slim browse-white" title="Browse channels while this one keeps playing"><i data-icon="fm" data-size="15"></i> <span class="lbl">browse channels</span></button>
+        <button id="browse-btn" class="btn slim browse-white" title="Browse channels while this one keeps playing"><i data-icon="grid" data-size="15"></i> <span class="lbl">browse channels</span></button>
         <button id="leave-room" class="btn slim leave-red" title="Leave channel"><i data-icon="leave" data-size="15"></i> <span class="lbl">leave channel</span></button>
         <span class="online browse-only"><span class="dot"></span><span data-online>0</span> online</span>
       </div>
@@ -97,7 +97,7 @@
     <div id="browse" class="browse" hidden>
       <div class="home-main">
         <section id="rooms">
-          <div class="section-head"><div class="head-left"><h2 id="channels-count">channels</h2><a href="/channels/?create=1" class="btn slim start-btn"><i data-icon="plus" data-size="14"></i> start a channel</a></div><label class="room-search"><i data-icon="search" data-size="15"></i><input id="room-search" type="search" placeholder="search by frequency, title or host" autocomplete="off" aria-label="Search channels"></label><div id="cat-tabs" class="tabs"></div></div>
+          <div class="section-head"><div class="head-left"><h2 id="channels-count">channels</h2><a href="/channels/?create=1" class="btn slim start-btn"><i data-icon="plus" data-size="14"></i> start a channel</a></div><label class="room-search"><i data-icon="search" data-size="15"></i><input id="room-search" type="search" placeholder="search channels" autocomplete="off" aria-label="Search channels"></label><div id="cat-tabs" class="tabs"></div></div>
           <div id="sort-tabs" class="sort-tabs" aria-label="Order"></div>
           <div id="rooms-list" class="rooms-grid"></div>
         </section>
@@ -123,6 +123,7 @@
       <input id="profile-name" maxlength="20" required>
       <label>Picture</label>
       <div class="prof-pic-row"><div id="profile-pic"></div><span class="muted">pick one below, it shows next to your name everywhere</span><button type="button" id="profile-nopic" class="btn ghost slim" hidden>use my initial</button></div>
+      <div id="profile-zoom-row" class="prof-zoom-row" hidden><span>zoom</span><input type="range" id="profile-zoom" min="100" max="300" step="5" value="100" aria-label="Zoom"><span class="muted">drag the picture to move it</span></div>
       <div id="profile-pics"></div>
       <p class="muted" style="font-size:.85rem">kept in this browser and used in every channel. your flag comes from your connection and can't be changed</p>
       <p id="profile-error" class="error" hidden></p>
@@ -206,10 +207,10 @@
   <div id="audio-sink" hidden></div>
 
   <script src="/assets/config.js?v=16"></script>
-  <script src="/assets/common.js?v=37"></script>
+  <script src="/assets/common.js?v=38"></script>
   <script src="/assets/emoji.js?v=2"></script>
   <script src="/assets/pics.js?v=2"></script>
   <script src="/assets/voice.js?v=23"></script>
-  <script src="/assets/app.js?v=39"></script>
+  <script src="/assets/app.js?v=40"></script>
 </body>
 </html>

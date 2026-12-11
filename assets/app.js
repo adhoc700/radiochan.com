@@ -343,7 +343,7 @@
     const ms = Math.max(1, Math.round(Math.min(...pings)));
     const el = $("info-ping");
     el.hidden = false;
-    $("ping-ms").textContent = ms;
+    RC.roll($("ping-ms"), ms);
     const bars = ms < 90 ? 3 : ms < 220 ? 2 : 1;
     el.dataset.bars = bars;
     el.title = `your connection to the channel: ${ms} ms`;
@@ -814,7 +814,7 @@
       head.textContent = `${r.targetName}: ${r.reason || "(no reason given)"}`;
       const meta = document.createElement("div");
       meta.className = "meta";
-      meta.textContent = `reported by ${r.by} · ${new Date(r.at).toLocaleString()}`;
+      meta.textContent = `reported by ${r.by}   ${new Date(r.at).toLocaleString()}`;
       d.append(head, meta);
       for (const t of r.recentChat || []) {
         const q = document.createElement("q");
@@ -928,13 +928,13 @@
     body.className = "msg-body";
     const head = document.createElement("div");
     head.className = "msg-head";
-    const f = flagEl(c.flag);
-    if (f) head.appendChild(f);
     const who = document.createElement("span");
     who.className = "who";
     who.textContent = c.name;
     who.addEventListener("click", (e) => openUserFromChat(c, e));
     head.appendChild(who);
+    const f = flagEl(c.flag);
+    if (f) head.appendChild(f);
     const time = document.createElement("span");
     time.className = "time";
     time.textContent = new Date(c.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
@@ -1189,8 +1189,8 @@
     txt.before(avatar(pin.name, "chat-pfp pin-pfp", pu ? pu.pic : pin.pic));
     const who = document.createElement("div");
     who.className = "pin-who";
-    const f = flagEl(pin.flag); if (f) who.appendChild(f);
     const b = document.createElement("b"); b.textContent = pin.name; who.appendChild(b);
+    const f = flagEl(pin.flag); if (f) who.appendChild(f);
     const tag = document.createElement("span"); tag.className = "pin-tag"; tag.append(icon("pin", 11), document.createTextNode(" pinned"));
     who.appendChild(tag);
     txt.appendChild(who);
@@ -1353,7 +1353,24 @@
 
   // Soft two-tone chime made on the fly (no audio file), fading out slowly.
   let lastPingSound = 0;
-  // ---------- small sounds for the round buttons: soft bells, each its own shape ----------
+  // ---------- small sounds for the round buttons ----------
+  // Low, soft and unhurried: each tone fades in gently, rings for a while
+  // and leaves a faint echo behind it.
+  let uiBus = null;
+  function uiOut(c) {
+    if (uiBus && uiBus.ctx === c) return uiBus.node;
+    const inp = c.createGain();
+    const lp = c.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = 1500; lp.Q.value = 0.3;
+    const dry = c.createGain(); dry.gain.value = 0.11;
+    const delay = c.createDelay(0.5); delay.delayTime.value = 0.19;
+    const fb = c.createGain(); fb.gain.value = 0.34;
+    const damp = c.createBiquadFilter(); damp.type = "lowpass"; damp.frequency.value = 900;
+    const wet = c.createGain(); wet.gain.value = 0.05;
+    inp.connect(lp); lp.connect(dry); dry.connect(c.destination);
+    lp.connect(delay); delay.connect(damp); damp.connect(fb); fb.connect(delay); damp.connect(wet); wet.connect(c.destination);
+    uiBus = { ctx: c, node: inp };
+    return inp;
+  }
   function uiSound(kind) {
     let c;
     try {
@@ -1361,36 +1378,32 @@
       c = audioCtx;
       if (c.state === "suspended") c.resume();
     } catch { return; }
-    const t0 = c.currentTime + 0.006;
-    const out = c.createGain();
-    out.gain.value = 0.1;
-    const lp = c.createBiquadFilter();
-    lp.type = "lowpass"; lp.frequency.value = 5200;
-    out.connect(lp); lp.connect(c.destination);
-    const note = (f, at, dur, vol = 1, type = "sine", glide = 0) => {
-      const o = c.createOscillator(), g = c.createGain();
-      o.type = type;
-      o.frequency.setValueAtTime(f, t0 + at);
-      if (glide) o.frequency.exponentialRampToValueAtTime(glide, t0 + at + dur * 0.6);
-      g.gain.setValueAtTime(0.0001, t0 + at);
-      g.gain.exponentialRampToValueAtTime(vol, t0 + at + 0.012);
-      g.gain.exponentialRampToValueAtTime(0.0001, t0 + at + dur);
-      o.connect(g); g.connect(out);
-      o.start(t0 + at); o.stop(t0 + at + dur + 0.05);
+    const t0 = c.currentTime + 0.01;
+    const out = uiOut(c);
+    // one soft tone: two sines a hair apart so it shimmers slowly
+    const tone = (f, at, dur, vol = 1, attack = 0.05) => {
+      for (const [mul, v] of [[1, 1], [1.003, 0.6], [2, 0.08]]) {
+        const o = c.createOscillator(), g = c.createGain();
+        o.type = "sine";
+        o.frequency.value = f * mul;
+        g.gain.setValueAtTime(0.0001, t0 + at);
+        g.gain.linearRampToValueAtTime(vol * v, t0 + at + attack);
+        g.gain.setTargetAtTime(0.0001, t0 + at + attack, dur / 4.5);
+        o.connect(g); g.connect(out);
+        o.start(t0 + at); o.stop(t0 + at + attack + dur * 1.6);
+      }
     };
-    // a bell is a tone with two quiet, quicker overtones
-    const bell = (f, at, dur, vol = 1) => { note(f, at, dur, vol); note(f * 2.01, at, dur * 0.5, vol * 0.22); note(f * 3, at, dur * 0.25, vol * 0.07); };
     switch (kind) {
-      case "unmute": bell(587.33, 0, 0.35); bell(880, 0.07, 0.55); break;
-      case "mute": bell(880, 0, 0.22, 0.8); bell(587.33, 0.06, 0.42, 0.8); break;
-      case "copy": bell(1318.5, 0, 0.16, 0.7); bell(1975.5, 0.055, 0.38, 0.6); break;
-      case "leave": bell(659.25, 0, 0.3, 0.8); bell(523.25, 0.09, 0.3, 0.8); bell(392, 0.18, 0.65, 0.8); break;
-      case "join": bell(392, 0, 0.3, 0.8); bell(523.25, 0.08, 0.3, 0.8); bell(783.99, 0.16, 0.75, 0.9); break;
-      case "handUp": note(440, 0, 0.28, 0.8, "triangle", 880); bell(1174.7, 0.13, 0.45, 0.4); break;
-      case "handDown": note(880, 0, 0.26, 0.7, "triangle", 440); break;
-      case "tick": note(1480, 0, 0.07, 0.5); break;
-      // tuning in: a slow, warm chord opening upward
-      case "tunein": bell(261.63, 0, 1.1, 0.7); bell(392, 0.1, 1.1, 0.6); bell(523.25, 0.2, 1.2, 0.6); bell(659.25, 0.3, 1.5, 0.55); bell(987.77, 0.44, 1.8, 0.3); break;
+      case "unmute": tone(220, 0, 1.1); tone(329.63, 0.16, 1.5, 0.9); break;
+      case "mute": tone(329.63, 0, 0.8, 0.8); tone(220, 0.16, 1.4, 0.9); break;
+      case "copy": tone(293.66, 0, 1.0, 0.8); tone(440, 0.02, 1.3, 0.55); break;
+      case "leave": tone(329.63, 0, 0.9, 0.8); tone(261.63, 0.2, 0.9, 0.8); tone(196, 0.4, 1.8, 0.9); break;
+      case "join": tone(196, 0, 1.0, 0.8); tone(246.94, 0.2, 1.0, 0.8); tone(293.66, 0.4, 2.0, 0.9); break;
+      case "handUp": tone(246.94, 0, 0.8, 0.8); tone(369.99, 0.18, 1.4, 0.8); break;
+      case "handDown": tone(349.23, 0, 0.7, 0.7); tone(261.63, 0.18, 1.2, 0.8); break;
+      case "tick": tone(233.08, 0, 0.5, 0.7, 0.02); break;
+      // tuning in: a slow, warm chord that opens over a couple of seconds
+      case "tunein": tone(110, 0, 3.2, 0.8, 0.35); tone(164.81, 0.18, 3.0, 0.7, 0.35); tone(220, 0.36, 3.0, 0.7, 0.3); tone(277.18, 0.56, 3.0, 0.55, 0.3); tone(329.63, 0.8, 3.4, 0.5, 0.3); break;
     }
   }
 
@@ -1488,8 +1501,8 @@
       } else if (sugTok.kind === "emoji") {
         b.append(RC.emojiImg(it.em), document.createTextNode(` :${it.name}:`));
       } else {
-        if (it.id !== "host") { const f = flagEl(it.flag); if (f) b.appendChild(f); }
         b.appendChild(document.createTextNode(it.name));
+        if (it.id !== "host") { const f = flagEl(it.flag); if (f) b.appendChild(f); }
       }
       b.addEventListener("mousedown", (e) => { e.preventDefault(); pickSuggest(i); });
       suggest.appendChild(b);
@@ -1553,14 +1566,19 @@
     for (const u of who.slice(0, 4)) pf.appendChild(avatar(u.name, "typing-pfp", u.pic));
     const tx = document.createElement("span"); tx.className = "typing-text";
     const n = who.map((u) => u.name);
-    tx.textContent = n.length === 1 ? `${n[0]} is typing` : n.length === 2 ? `${n[0]} and ${n[1]} are typing` : n.length === 3 ? `${n[0]}, ${n[1]} and ${n[2]} are typing` : "several people are typing";
+    if (who.length === 1 && who[0].id === me) n[0] = "you";
+    tx.textContent = n.length === 1 ? `${n[0]} ${n[0] === "you" ? "are" : "is"} typing` : n.length === 2 ? `${n[0]} and ${n[1]} are typing` : n.length === 3 ? `${n[0]}, ${n[1]} and ${n[2]} are typing` : "several people are typing";
     const dots = document.createElement("span"); dots.className = "typing-dots"; dots.append(document.createElement("i"), document.createElement("i"), document.createElement("i"));
     el.append(pf, tx, dots);
   }
   setInterval(paintTyping, 1000);
   function tellTyping() {
     const v = $("chat-input").value;
-    if (!me || !v.trim() || v.startsWith("/") || Date.now() - typingSent < 2500) return;
+    if (!me) return;
+    // you see yourself in the row too, for as long as there is something in the box
+    if (!v.trim() || v.startsWith("/")) { if (typing.delete(me)) paintTyping(); return; }
+    typing.set(me, Date.now() + 4000); paintTyping();
+    if (Date.now() - typingSent < 2500) return;
     typingSent = Date.now();
     send({ t: "typing" });
   }
@@ -1790,7 +1808,9 @@
       card.textContent = "";
       const head = document.createElement("div"); head.className = "poll-head";
       const q = document.createElement("div"); q.className = "poll-q";
-      head.append(icon("bars", 14), q);
+      const tg = document.createElement("div"); tg.className = "pin-tag poll-tag"; tg.append(icon("bars", 11), document.createTextNode(" poll"));
+      card.appendChild(tg);
+      head.append(q);
       const end = document.createElement("button");
       end.type = "button"; end.className = "icon-btn poll-end"; end.title = "close the poll"; end.appendChild(icon("x", 13));
       end.addEventListener("click", () => { if (confirmInline("close the poll and post the result?", "close")) send({ t: "poll", end: true }); });
@@ -1820,7 +1840,7 @@
       b.classList.toggle("mine", mine === i);
       b.title = `${n[i]} ${n[i] === 1 ? "vote" : "votes"}`;
     });
-    card.querySelector(".poll-foot").textContent = `${total} ${total === 1 ? "vote" : "votes"} · asked by ${poll.by}${mine === undefined ? " · tap an answer to vote" : ""}`;
+    card.querySelector(".poll-foot").textContent = `${total} ${total === 1 ? "vote" : "votes"}   asked by ${poll.by}${mine === undefined ? "   tap an answer to vote" : ""}`;
   }
 
   // ---------- timer: a countdown under the speakers ----------
@@ -1958,18 +1978,48 @@
   });
 
   // ---------- profile: the display name lives in this browser ----------
-  let profPic = "", profPanel = null;
+  let profPic = "", profPanel = null, profZ = 100, profX = 50, profY = 50;
+  // the chosen photo plus how far it is zoomed and where it is centred
+  const profValue = () => (profPic && profZ > 100 ? `${profPic}-z${profZ}x${profX}y${profY}` : profPic);
   function paintProfPic() {
     const box = $("profile-pic");
     box.textContent = "";
-    box.appendChild(avatar($("profile-name").value || localStorage.getItem("rc_name") || "?", "prof-pfp", profPic));
+    box.appendChild(avatar($("profile-name").value || localStorage.getItem("rc_name") || "?", "prof-pfp", profValue()));
     $("profile-nopic").hidden = !profPic;
+    $("profile-zoom-row").hidden = !profPic;
+    $("profile-zoom").value = profZ;
+    box.classList.toggle("can-move", !!profPic && profZ > 100);
   }
   $("profile-nopic").addEventListener("click", () => { profPic = ""; paintProfPic(); });
+  $("profile-zoom").addEventListener("input", (e) => { profZ = Math.round(Number(e.target.value) / 5) * 5; paintProfPic(); });
+  // drag the preview to choose which part of the photo stays in the circle
+  let profDrag = null;
+  $("profile-pic").addEventListener("pointerdown", (e) => {
+    if (!profPic || profZ <= 100) return;
+    profDrag = { x: e.clientX, y: e.clientY, px: profX, py: profY };
+    e.currentTarget.setPointerCapture(e.pointerId);
+    e.preventDefault();
+  });
+  $("profile-pic").addEventListener("pointermove", (e) => {
+    if (!profDrag) return;
+    const size = e.currentTarget.offsetWidth, k = 100 / (size * (profZ / 100 - 1));
+    profX = Math.round(Math.max(0, Math.min(100, profDrag.px - (e.clientX - profDrag.x) * k)));
+    profY = Math.round(Math.max(0, Math.min(100, profDrag.py - (e.clientY - profDrag.y) * k)));
+    const im = e.currentTarget.querySelector(".pfp-pic");
+    if (im) im.style.transformOrigin = `${profX}% ${profY}%`;
+  });
+  for (const ev of ["pointerup", "pointercancel"]) $("profile-pic").addEventListener(ev, () => { profDrag = null; });
+  $("profile-pic").addEventListener("wheel", (e) => {
+    if (!profPic) return;
+    e.preventDefault();
+    profZ = Math.max(100, Math.min(300, profZ + (e.deltaY < 0 ? 10 : -10)));
+    paintProfPic();
+  }, { passive: false });
   $("profile-name").addEventListener("input", paintProfPic);
   function openProfile() {
-    profPic = localStorage.getItem("rc_pic") || "";
-    if (!profPanel) { profPanel = picPanel((n) => { profPic = n; paintProfPic(); }); $("profile-pics").appendChild(profPanel); }
+    const pp = RC.picParts(localStorage.getItem("rc_pic") || "");
+    profPic = pp.id; profZ = Math.round(pp.z * 100); profX = pp.x; profY = pp.y;
+    if (!profPanel) { profPanel = picPanel((n) => { profPic = n; profZ = 100; profX = 50; profY = 50; paintProfPic(); }); $("profile-pics").appendChild(profPanel); }
     profPanel.reset();
     $("profile-error").hidden = true;
     $("profile-name").value = localStorage.getItem("rc_name") || "";
@@ -1980,9 +2030,10 @@
     if (e.submitter && e.submitter.value === "cancel") return;
     e.preventDefault();
     const name = $("profile-name").value.trim();
-    if (profPic !== (localStorage.getItem("rc_pic") || "")) {
-      if (profPic) localStorage.setItem("rc_pic", profPic); else localStorage.removeItem("rc_pic");
-      send({ t: "setPic", pic: profPic });
+    const pv = profValue();
+    if (pv !== (localStorage.getItem("rc_pic") || "")) {
+      if (pv) localStorage.setItem("rc_pic", pv); else localStorage.removeItem("rc_pic");
+      send({ t: "setPic", pic: pv });
     }
     if (name && name === localStorage.getItem("rc_name")) return $("profile-dialog").close();
     if (name) send({ t: "rename", name });

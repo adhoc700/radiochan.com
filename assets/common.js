@@ -49,7 +49,7 @@
     pencil: '<path d="M4 20l1-4.5L16.5 4a2 2 0 0 1 2.8 0l.7.7a2 2 0 0 1 0 2.8L8.500 19z"/><path d="M14.500 6l3.500 3.500"/>',
     pause: '<path d="M9 5.500v13"/><path d="M15 5.500v13"/>',
     play: '<path d="M8 5.500l10 6.500-10 6.500z"/>',
-    bars: '<path d="M6 19V11"/><path d="M12 19V5"/><path d="M18 19v-5.500"/>',
+    bars: '<path d="M5 20V11"/><path d="M12 20V4"/><path d="M19 20v-6"/>',
     eye: '<path d="M2.500 12s3.500-6.500 9.500-6.500 9.500 6.500 9.500 6.500-3.500 6.500-9.500 6.500S2.500 12 2.500 12z"/><circle cx="12" cy="12" r="2.800"/>',
     pin: '<path d="M9 4h6l-1 6 3 3H7l3-3z"/><path d="M12 13v7"/>',
     trash: '<path d="M4.5 7h15"/><path d="M9.5 7V5a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v2"/><path d="M6.5 7l.8 11a2 2 0 0 0 2 1.9h5.4a2 2 0 0 0 2-1.9L17.500 7"/>',
@@ -138,6 +138,8 @@
   }
   const picUrl = (n) => `/assets/photos/${n}.webp`;
   const picOk = (n) => typeof n === "string" && /^[a-z0-9-]{1,60}$/.test(n);
+  // "owl-3-z150x40y60" is photo owl-3 zoomed to 150% and centred on 40% / 60%
+  const picParts = (p) => { const m = /^(.*?)(?:-z(\d{3})x(\d{1,3})y(\d{1,3}))?$/.exec(p || ""); return { id: m[1], z: m[2] ? Math.max(1, Math.min(3, m[2] / 100)) : 1, x: m[3] ? Math.min(100, +m[3]) : 50, y: m[4] ? Math.min(100, +m[4]) : 50 }; };
   function avatar(name, cls = "", pic = "") {
     const a = document.createElement("div");
     a.className = "pfp " + cls;
@@ -150,10 +152,14 @@
       // a picture from the site's own library; the letter comes back if it can't load
       const im = document.createElement("img");
       im.className = "pfp-pic"; im.alt = ""; im.draggable = false; im.decoding = "async";
-      im.addEventListener("error", () => { im.remove(); a.classList.remove("has-pic"); });
-      im.src = picUrl(pic);
+      const pp = picParts(pic), clip = document.createElement("span");
+      clip.className = "pfp-clip";
+      im.addEventListener("error", () => { clip.remove(); a.classList.remove("has-pic"); });
+      im.src = picUrl(pp.id);
+      if (pp.z > 1) { im.style.transform = `scale(${pp.z})`; im.style.transformOrigin = `${pp.x}% ${pp.y}%`; }
       a.classList.add("has-pic");
-      a.appendChild(im);
+      clip.appendChild(im);
+      a.appendChild(clip);
     }
     return a;
   }
@@ -161,12 +167,12 @@
   function nameLine(u, suffix = "") {
     const d = document.createElement("div");
     d.className = "nameline";
-    const f = flagEl(u.flag);
-    if (f) d.appendChild(f);
     const n = document.createElement("span");
     n.className = "uname";
     n.textContent = u.name + suffix;
     d.appendChild(n);
+    const f = flagEl(u.flag);
+    if (f) d.appendChild(f);
     return d;
   }
 
@@ -483,7 +489,7 @@
   // tunes in, and remembered in this browser.
   const tosAccepted = () => localStorage.getItem("rc_tos") === "1";
 
-  window.RC = { tosAccepted, WS, HTTP, uptime, fmBadge, catChip, CATEGORIES, icon, hydrateIcons, picUrl, picOk, flagEl, countryName, FLAGS, avatar, nameLine, onLobby, renderRooms, createRoom, roll, emojiImg, emojify, EMOJI_RE };
+  window.RC = { tosAccepted, WS, HTTP, uptime, fmBadge, catChip, CATEGORIES, icon, hydrateIcons, picUrl, picOk, picParts, flagEl, countryName, FLAGS, avatar, nameLine, onLobby, renderRooms, createRoom, roll, emojiImg, emojify, EMOJI_RE };
   // ---------- quiet key sounds while typing anywhere on the site ----------
   let keyCtx = null, keyNoise = null, lastKey = 0;
   function keySound(key) {
@@ -502,15 +508,15 @@
     lastKey = now;
     const t = c.currentTime + 0.002;
     const kind = key === " " ? "space" : key === "Enter" ? "enter" : key === "Backspace" || key === "Delete" ? "back" : "key";
-    const tone = { key: 2100 + Math.random() * 700, space: 950 + Math.random() * 150, back: 1350 + Math.random() * 200, enter: 800 + Math.random() * 100 }[kind];
-    const body = { key: 175, space: 105, back: 135, enter: 92 }[kind] * (0.96 + Math.random() * 0.08);
-    const vol = (quick ? 0.5 : 1) * (kind === "key" ? 0.05 : 0.065);
+    const tone = { key: 950 + Math.random() * 350, space: 520 + Math.random() * 80, back: 700 + Math.random() * 100, enter: 460 + Math.random() * 60 }[kind];
+    const body = { key: 120, space: 82, back: 100, enter: 72 }[kind] * (0.96 + Math.random() * 0.08);
+    const vol = (quick ? 0.5 : 1) * (kind === "key" ? 0.032 : 0.042);
     // the click: a breath of filtered noise
     const src = c.createBufferSource(); src.buffer = keyNoise;
-    const bp = c.createBiquadFilter(); bp.type = "bandpass"; bp.frequency.value = tone; bp.Q.value = 1.1;
+    const bp = c.createBiquadFilter(); bp.type = "bandpass"; bp.frequency.value = tone; bp.Q.value = 0.7;
     const g = c.createGain();
     g.gain.setValueAtTime(vol, t);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + (kind === "key" ? 0.03 : 0.05));
+    g.gain.exponentialRampToValueAtTime(0.0001, t + (kind === "key" ? 0.045 : 0.07));
     src.connect(bp); bp.connect(g); g.connect(c.destination);
     src.start(t); src.stop(t + 0.06);
     // the body: a soft low thump under it
@@ -519,9 +525,9 @@
     o.frequency.setValueAtTime(body * 1.6, t);
     o.frequency.exponentialRampToValueAtTime(body, t + 0.03);
     og.gain.setValueAtTime(vol * 1.6, t);
-    og.gain.exponentialRampToValueAtTime(0.0001, t + (kind === "enter" ? 0.12 : 0.06));
+    og.gain.exponentialRampToValueAtTime(0.0001, t + (kind === "enter" ? 0.2 : 0.1));
     o.connect(og); og.connect(c.destination);
-    o.start(t); o.stop(t + 0.14);
+    o.start(t); o.stop(t + 0.22);
   }
   // every other button gets a soft tap; the round stage buttons have their own sounds
   const OWN_SOUND = "#hand-btn, #stage-btn, #leave-stage-btn, #mute-btn, #code-btn, #chat-toggle, #mini-mute";
@@ -530,19 +536,18 @@
       keyCtx = keyCtx || new (window.AudioContext || window.webkitAudioContext)();
       if (keyCtx.state === "suspended") keyCtx.resume();
     } catch { return; }
-    const c = keyCtx, t = c.currentTime + 0.003;
-    const f = strong ? 740 : 1040;
-    [[f, 1, 0.11], [f * 1.5, 0.35, 0.07]].forEach(([freq, v, dur]) => {
-      const o = c.createOscillator(), g = c.createGain();
-      o.type = "sine";
-      o.frequency.setValueAtTime(freq * 1.04, t);
-      o.frequency.exponentialRampToValueAtTime(freq, t + 0.03);
-      g.gain.setValueAtTime(0.0001, t);
-      g.gain.exponentialRampToValueAtTime(0.055 * v, t + 0.008);
-      g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-      o.connect(g); g.connect(c.destination);
-      o.start(t); o.stop(t + dur + 0.03);
-    });
+    // a low, round "tok", like a fingertip on wood
+    const c = keyCtx, t = c.currentTime + 0.004;
+    const f = strong ? 150 : 190;
+    const o = c.createOscillator(), g = c.createGain();
+    o.type = "sine";
+    o.frequency.setValueAtTime(f * 1.35, t);
+    o.frequency.exponentialRampToValueAtTime(f, t + 0.06);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(strong ? 0.085 : 0.065, t + 0.012);
+    g.gain.setTargetAtTime(0.0001, t + 0.012, 0.05);
+    o.connect(g); g.connect(c.destination);
+    o.start(t); o.stop(t + 0.4);
   }
   document.addEventListener("click", (e) => {
     const b = e.target.closest && e.target.closest("button, a.btn, .btn, a.room-card, .room-card, [role=button]");

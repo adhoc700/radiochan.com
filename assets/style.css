@@ -1370,3 +1370,36 @@ body.browsing .toast { bottom: calc(118px + env(safe-area-inset-bottom, 0px)); }
 .pic:hover { transform: scale(1.08); }
 .pic-grid { grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); }
 .sticker-pop .pic-grid { grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); }
+
+/* ---------- v40: calmer round ---------- */
+.pfp-clip { position: absolute; inset: 0; border-radius: 50%; overflow: hidden; pointer-events: none; }
+.pfp-clip .pfp-pic { display: block; }
+/* rings always sit right on the picture */
+.pfp.cast-pfp.big, .room-card .pfp.cast-pfp.big { box-shadow: 0 0 0 2px var(--blood), 0 8px 22px rgba(0,0,0,.45); }
+/* flags: a little smaller, after the name */
+.flag { width: 15px; height: 11.25px; border-radius: 2.5px; }
+.msg-head .flag, .pin-who .flag, .suggest .flag, .audience-wrap .nameline .flag { width: 14px; height: 10.5px; border-radius: 2.5px; }
+.flag-row .flag { width: 28px; height: 21px; }
+.info-item .flag, .flags .flag { width: 18px; height: 13.5px; }
+.nameline { gap: .35rem; }
+/* poll tag matches the pinned tag */
+.poll-tag { margin: 0 0 -.1rem; }
+.poll-head > .ico { display: none; }
+.poll-foot { white-space: pre-wrap; }
+.report-meta, .rc-meta { white-space: pre-wrap; }
+/* directory search sits in the middle of the row */
+.room-search input::placeholder { text-transform: lowercase; }
+@media (min-width: 861px) {
+  .section-head { position: relative; }
+  .room-search { position: absolute; left: 50%; transform: translateX(-50%); width: min(440px, 34vw); max-width: none; margin: 0; flex: none; }
+  .section-head .tabs { margin-left: auto; }
+}
+/* profile photo zoom */
+#profile-pic.can-move { cursor: grab; touch-action: none; }
+#profile-pic.can-move:active { cursor: grabbing; }
+.pfp.prof-pfp { width: 84px; height: 84px; font-size: 1.8rem; }
+.prof-zoom-row { display: flex; align-items: center; gap: .6rem; margin: -.1rem 0 .7rem; font-size: .76rem; }
+.prof-zoom-row[hidden] { display: none; }
+.prof-zoom-row input[type=range] { flex: 1; padding: 0; border: 0; background: none; accent-color: #fff; height: 18px; }
+.room-card .room-meta > span + span::before { content: none; }
+.room-card .room-meta { gap: .9rem; }
