@@ -1098,100 +1098,81 @@
   // see are relayed by the room server.
   const OV_BLOCK = /\b(porn\w*|nud(e|es|ity)|naked|sex\w*|xxx|hentai|nsfw|boob\w*|tits?|penis|vagina|genital\w*|erotic\w*|fetish\w*|gore|corpse|beheading|lingerie|topless|bikini|nazi|swastika|hitler)\b/i;
   const ovCache = new Map();
-  async function ovSearch(q) {
+  async function ovSearch(q, page = 1) {
     q = q.trim().toLowerCase().slice(0, 60);
-    if (q.length < 2 || OV_BLOCK.test(q)) return [];
-    if (ovCache.has(q)) return ovCache.get(q);
-    const r = await fetch(`https://api.openverse.org/v1/images/?q=${encodeURIComponent(q)}&page_size=20&mature=false`, { headers: { Accept: "application/json" }, referrerPolicy: "no-referrer", credentials: "omit" });
+    if (q.length < 2 || OV_BLOCK.test(q)) return { list: [], more: false };
+    const key = q + "|" + page;
+    if (ovCache.has(key)) return ovCache.get(key);
+    const r = await fetch(`https://api.openverse.org/v1/images/?q=${encodeURIComponent(q)}&page_size=20&page=${page}&mature=false`, { headers: { Accept: "application/json" }, referrerPolicy: "no-referrer", credentials: "omit" });
     if (r.status === 429) throw new Error("busy");
     if (!r.ok) throw new Error("failed");
     const j = await r.json();
-    const out = (j.results || []).filter((x) => x && !x.mature && /^[0-9a-f-]{36}$/.test(x.id) && !OV_BLOCK.test(`${x.title || ""} ${(x.tags || []).map((t) => t.name).join(" ")}`))
+    const list = (j.results || []).filter((x) => x && !x.mature && x.provider !== "wikimedia" && /^[0-9a-f-]{36}$/.test(x.id) && !OV_BLOCK.test(`${x.title || ""} ${(x.tags || []).map((t) => t.name).join(" ")}`))
       .map((x) => ({ n: "ov-" + x.id, title: `${x.title || "picture"}${x.creator ? " by " + x.creator : ""}` }));
-    ovCache.set(q, out);
+    const out = { list, more: page < Math.min(j.page_count || 1, 10) };
+    ovCache.set(key, out);
     return out;
   }
+  // The picture picker: a search of the web's openly licensed pictures, with a
+  // few starter subjects. Used for profile pictures, stickers and custom themes.
+  const PIC_IDEAS = ["cats", "dogs", "nature", "space", "food", "cars", "flowers", "ocean", "art", "sunset"];
+  const THEME_IDEAS = ["city night", "forest", "mountains", "ocean", "space", "red curtain", "ruins", "desert", "rain", "library"];
   function picPanel(onPick, opts = {}) {
     const wrap = document.createElement("div"); wrap.className = "pic-panel";
     const search = document.createElement("input");
-    search.type = "search"; search.placeholder = "search pictures"; search.autocomplete = "off"; search.setAttribute("aria-label", "Search pictures");
+    search.type = "search"; search.placeholder = opts.onlineOnly ? "search for a background" : "search pictures"; search.autocomplete = "off"; search.setAttribute("aria-label", "Search pictures");
     const tabs = document.createElement("div"); tabs.className = "pic-tabs";
     const grid = document.createElement("div"); grid.className = "pic-grid";
-    wrap.append(search, tabs, grid);
-    let cat = -1, items = [], shown = 0;
-    function more() {
+    const by = document.createElement("div"); by.className = "pic-by"; by.textContent = "pictures via openverse";
+    wrap.append(search, tabs, grid, by);
+    const ideas = opts.onlineOnly ? THEME_IDEAS : PIC_IDEAS;
+    let q = "", page = 0, more = false, busy = false, seq = 0, timer = 0;
+    const note = (text) => { const e = document.createElement("div"); e.className = "pic-empty"; e.textContent = text; grid.appendChild(e); return e; };
+    async function load() {
+      if (busy || !more) return;
+      busy = true;
+      const mine = seq, wait = page === 0 ? note("searching") : null;
+      let res = null, err = "";
+      try { res = await ovSearch(q, page + 1); } catch (e) { err = e.message === "busy" ? "too many searches, try again in a minute" : "picture search isn't reachable right now"; }
+      busy = false;
+      if (mine !== seq) return;
+      if (wait) wait.remove();
+      if (err) { more = false; return void note(err); }
+      page++; more = res.more;
+      if (!res.list.length && page === 1) return void note("nothing matches that");
       const frag = document.createDocumentFragment();
-      for (const [n] of items.slice(shown, shown + 96)) {
+      for (const x of res.list) {
         const b = document.createElement("button");
-        b.type = "button"; b.className = "pic"; b.dataset.n = n; b.title = n.replace(/-\d+$/, "").replace(/-/g, " ");
-        const im = document.createElement("img"); im.alt = b.title; im.loading = "lazy"; im.draggable = false; im.src = RC.picUrl(n);
-        b.appendChild(im);
-        frag.appendChild(b);
+        b.type = "button"; b.className = "pic web"; b.dataset.n = x.n; b.title = x.title;
+        const im = document.createElement("img"); im.alt = x.title; im.loading = "lazy"; im.draggable = false; im.src = RC.picUrl(x.n);
+        im.addEventListener("error", () => b.remove());
+        b.appendChild(im); frag.appendChild(b);
       }
-      shown += 96;
       grid.appendChild(frag);
+      // a short first page still fills the box
+      if (more && grid.scrollHeight <= grid.clientHeight + 40) load();
     }
-    // "all" deals the photos out one subject at a time so the first screen is a mix
-    let mix = null;
-    function mixed() {
-      if (mix) return mix;
-      const by = new Map();
-      for (const e of PICS.list) { const k = e[0].replace(/-\d+$/, ""); if (!by.has(k)) by.set(k, []); by.get(k).push(e); }
-      mix = [];
-      for (let i = 0, more = true; more; i++) { more = false; for (const l of by.values()) if (l[i]) { mix.push(l[i]); more = true; } }
-      return mix;
+    function run(text) {
+      clearTimeout(timer);
+      q = text.trim() || ideas[0];
+      seq++; page = 0; more = true; busy = false;
+      grid.textContent = ""; grid.scrollTop = 0;
+      for (const t of tabs.children) t.classList.toggle("active", t.textContent === q);
+      if (OV_BLOCK.test(q)) { more = false; return void note("nothing matches that"); }
+      load();
     }
-    function build() {
-      const words = search.value.toLowerCase().trim().split(/[\s-]+/).filter(Boolean);
-      items = PICS.list.filter(([n, c, k]) => (words.length || cat < 0 || c === cat) && words.every((w) => k.includes(w) || PICS.cats[c].startsWith(w)));
-      // what the photo is of comes before photos that merely contain it
-      if (words.length) items.sort((a, b) => (b[2].startsWith(words[0]) - a[2].startsWith(words[0])));
-      else if (cat < 0) items = mixed();
-      if (opts.onlineOnly) items = [];
-      grid.textContent = ""; shown = 0; grid.scrollTop = 0;
-      if (items.length) more();
-      online(search.value);
-      for (const t of tabs.children) t.classList.toggle("active", Number(t.dataset.c) === cat && !words.length);
-    }
-    // results from the web follow the library's own, a moment after typing stops
-    let ovTimer = 0, ovSeq = 0;
-    function note(text, cls) { const e = document.createElement("div"); e.className = "pic-empty" + (cls ? " " + cls : ""); e.textContent = text; grid.appendChild(e); return e; }
-    function online(raw) {
-      clearTimeout(ovTimer);
-      const q = raw.trim(), seq = ++ovSeq;
-      if (q.length < 2) { if (!items.length) note(opts.onlineOnly ? "type to search for a background" : "nothing matches that"); return; }
-      const wait = note("searching the web", "pic-web");
-      ovTimer = setTimeout(async () => {
-        let res = [], err = "";
-        try { res = await ovSearch(q); } catch (e) { err = e.message === "busy" ? "too many searches, try again in a minute" : "web search isn't reachable right now"; }
-        if (seq !== ovSeq) return;
-        wait.remove();
-        if (err) return void note(err, "pic-web");
-        if (!res.length) return void note(items.length ? "nothing more on the web" : "nothing matches that", "pic-web");
-        note("from the web, via openverse", "pic-web");
-        const frag = document.createDocumentFragment();
-        for (const x of res) {
-          const b = document.createElement("button");
-          b.type = "button"; b.className = "pic web"; b.dataset.n = x.n; b.title = x.title;
-          const im = document.createElement("img"); im.alt = x.title; im.loading = "lazy"; im.draggable = false; im.src = RC.picUrl(x.n);
-          im.addEventListener("error", () => b.remove());
-          b.appendChild(im); frag.appendChild(b);
-        }
-        grid.appendChild(frag);
-      }, 500);
-    }
-    if (opts.onlineOnly) { tabs.hidden = true; search.placeholder = "search for a background"; }
-    ["all", ...PICS.cats].forEach((name, i) => {
+    for (const name of ideas) {
       const t = document.createElement("button");
-      t.type = "button"; t.className = "pic-tab"; t.dataset.c = i - 1; t.textContent = name;
-      t.addEventListener("click", () => { cat = i - 1; search.value = ""; build(); });
+      t.type = "button"; t.className = "pic-tab"; t.textContent = name;
+      t.addEventListener("click", () => { search.value = ""; run(name); });
       tabs.appendChild(t);
-    });
-    search.addEventListener("input", build);
-    search.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); const f = grid.querySelector(".pic"); if (f) f.click(); } });
-    grid.addEventListener("scroll", () => { if (shown < items.length && grid.scrollTop + grid.clientHeight > grid.scrollHeight - 200) more(); });
+    }
+    search.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(() => run(search.value), 500); });
+    search.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); const f = grid.querySelector(".pic"); if (f) f.click(); else run(search.value); } });
+    grid.addEventListener("scroll", () => { if (grid.scrollTop + grid.clientHeight > grid.scrollHeight - 160) load(); });
     grid.addEventListener("click", (e) => { const b = e.target.closest(".pic"); if (b) onPick(b.dataset.n); });
-    wrap.reset = () => { cat = -1; search.value = ""; build(); };
+    let started = false;
+    wrap.reset = () => { if (started && !search.value) return; started = true; search.value = ""; run(""); };
     wrap.search = search;
     return wrap;
   }
