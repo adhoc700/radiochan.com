@@ -198,7 +198,7 @@
     users = m.users || [];
     hostOnline = !!m.hostOnline;
     render();
-    syncSubscriptions();
+    if (subReady || users.some((u) => u.stage && u.track && u.id !== me)) syncSubscriptions();
   }
 
   function colorFor(s) {
@@ -543,15 +543,24 @@
   }
 
   // ---------- listening ----------
+  // Listener side. The SFU session is created lazily, right before the first
+  // pull, because an SFU session with no connected PeerConnection expires.
   function startListening() {
     resetSub();
+    syncSubscriptions();
   }
 
   function resetSub() {
     if (subPC) subPC.close();
+    subPC = null;
+    subReady = null;
     for (const p of pulled.values()) p.audio.remove();
     pulled.clear();
     midToTrack.clear();
+  }
+
+  function ensureSub() {
+    if (subReady) return subReady;
     subPC = new RTCPeerConnection({ iceServers: ICE, bundlePolicy: "max-bundle" });
     subPC.ontrack = (ev) => {
       const name = midToTrack.get(ev.transceiver.mid);
@@ -563,18 +572,28 @@
       p.audio.play().catch(() => { $("sound-btn").hidden = false; });
       watchLevel(p.speaker, stream);
     };
-    subChain = Promise.resolve();
-    subReady = rtc("subSession", {}).then(() => syncSubscriptions()).catch((e) => console.warn("sub session failed", e));
+    subPC.onconnectionstatechange = () => {
+      if (subPC && subPC.connectionState === "failed") { resetSub(); syncSubscriptions(); }
+    };
+    subReady = rtc("subSession", {});
+    return subReady;
   }
 
+  let syncRetry = 0;
   function syncSubscriptions() {
-    if (!subPC || !subReady) return;
-    subChain = subChain.then(doSync).catch((e) => console.warn("sync failed", e));
+    if (!me) return;
+    subChain = subChain.then(doSync).then(
+      () => { syncRetry = 0; },
+      (e) => {
+        console.warn("sync failed, retrying", e);
+        resetSub();
+        if (syncRetry++ < 5) setTimeout(syncSubscriptions, 1000 * syncRetry);
+      }
+    );
   }
 
   async function doSync() {
-    await subReady;
-    if (!subPC) return;
+    if (!me) return;
     const live = users.filter((u) => u.stage && u.track && u.id !== me);
     const liveNames = new Set(live.map((u) => u.track));
 
@@ -589,13 +608,11 @@
     }
 
     // too many dead transceivers piling up: start a fresh session
-    if (midToTrack.size > 40) {
-      resetSub();
-      return;
-    }
+    if (midToTrack.size > 40) resetSub();
 
     const need = live.filter((u) => !pulled.has(u.track));
     if (!need.length) return;
+    await ensureSub();
     const res = await rtc("pull", { speakers: need.map((u) => u.id) });
     for (const t of res.tracks || []) {
       if (t.error || !t.mid) continue;
@@ -617,12 +634,8 @@
 
   function teardownMedia() {
     stopPublishing();
-    if (subPC) subPC.close();
-    subPC = null;
-    subReady = null;
-    for (const p of pulled.values()) p.audio.remove();
-    pulled.clear();
-    midToTrack.clear();
+    resetSub();
+    subChain = Promise.resolve();
     meters.clear();
   }
 
