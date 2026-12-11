@@ -494,3 +494,6 @@ input::placeholder, textarea::placeholder { text-transform: lowercase; }
   .room-card .room-cast { grid-column: 1; grid-row: 2; }
   .rc-side { grid-column: 2; grid-row: 1 / span 2; flex-direction: column; gap: .5rem; }
 }
+/* channel names are shown in quotes */
+.room-title::before, #room-title::before, #join-name.quoted::before { content: "\201C"; }
+.room-title::after, #room-title::after, #join-name.quoted::after { content: "\201D"; }

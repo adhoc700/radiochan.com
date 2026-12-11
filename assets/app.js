@@ -128,6 +128,7 @@
         document.body.classList.remove("tuned");
         openTuneIn();
         $("join-name").textContent = "channel closed";
+        $("join-name").classList.remove("quoted");
         $("join-fm").hidden = true;
         showJoinError("this channel doesn't exist anymore. channels close once everyone leaves, so start a new one from the channels page");
         $("join-btn").disabled = true;
@@ -160,6 +161,7 @@
   function setTitle(t, fm) {
     if (!t) return;
     $("join-name").textContent = t;
+    $("join-name").classList.add("quoted");
     $("room-title").textContent = t;
     $("room-title").title = t;
     const f = fm ? `${fm} FM` : "";
