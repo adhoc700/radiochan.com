@@ -1,0 +1,7 @@
+User-agent: *
+Allow: /
+Disallow: /admin/
+Disallow: /channel/
+Disallow: /room/
+
+Sitemap: https://www.radiochan.com/sitemap.xml
