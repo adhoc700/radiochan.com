@@ -1141,6 +1141,15 @@
         renderSound();
       }));
     }
+    body.appendChild(switchRow("anonymous voice", "changes your pitch and the shape of your voice on your device, with a new random voice each visit. a disguise, not a guarantee: your accent and wording still sound like you", !!S.anon, (v) => { RCVoice.set("anon", v); renderSound(); }));
+    if (S.anon) {
+      const nb = document.createElement("button");
+      nb.type = "button";
+      nb.className = "btn slim ghost new-voice";
+      nb.textContent = "new voice";
+      nb.addEventListener("click", (e) => { e.stopPropagation(); RCVoice.roll(); toast("new voice set. try the mic check"); });
+      body.appendChild(nb);
+    }
     body.appendChild(keep);
 
     sec("how you hear others");
