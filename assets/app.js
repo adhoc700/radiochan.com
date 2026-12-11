@@ -1361,9 +1361,9 @@
   function uiOut(c) {
     if (uiBus && uiBus.ctx === c) return uiBus.node;
     const inp = c.createGain();
-    const lp = c.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = 1500; lp.Q.value = 0.3;
-    const dry = c.createGain(); dry.gain.value = 0.11;
-    const delay = c.createDelay(0.5); delay.delayTime.value = 0.19;
+    const lp = c.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = 950; lp.Q.value = 0.2;
+    const dry = c.createGain(); dry.gain.value = 0.085;
+    const delay = c.createDelay(0.5); delay.delayTime.value = 0.23;
     const fb = c.createGain(); fb.gain.value = 0.34;
     const damp = c.createBiquadFilter(); damp.type = "lowpass"; damp.frequency.value = 900;
     const wet = c.createGain(); wet.gain.value = 0.05;
@@ -1382,8 +1382,8 @@
     const t0 = c.currentTime + 0.01;
     const out = uiOut(c);
     // one soft tone: two sines a hair apart so it shimmers slowly
-    const tone = (f, at, dur, vol = 1, attack = 0.05) => {
-      for (const [mul, v] of [[1, 1], [1.003, 0.6], [2, 0.08]]) {
+    const tone = (f, at, dur, vol = 1, attack = 0.14) => {
+      for (const [mul, v] of [[1, 1], [1.002, 0.55]]) {
         const o = c.createOscillator(), g = c.createGain();
         o.type = "sine";
         o.frequency.value = f * mul;
@@ -1395,16 +1395,17 @@
       }
     };
     switch (kind) {
-      case "unmute": tone(220, 0, 1.1); tone(329.63, 0.16, 1.5, 0.9); break;
-      case "mute": tone(329.63, 0, 0.8, 0.8); tone(220, 0.16, 1.4, 0.9); break;
-      case "copy": tone(293.66, 0, 1.0, 0.8); tone(440, 0.02, 1.3, 0.55); break;
-      case "leave": tone(329.63, 0, 0.9, 0.8); tone(261.63, 0.2, 0.9, 0.8); tone(196, 0.4, 1.8, 0.9); break;
-      case "join": tone(196, 0, 1.0, 0.8); tone(246.94, 0.2, 1.0, 0.8); tone(293.66, 0.4, 2.0, 0.9); break;
-      case "handUp": tone(246.94, 0, 0.8, 0.8); tone(369.99, 0.18, 1.4, 0.8); break;
-      case "handDown": tone(349.23, 0, 0.7, 0.7); tone(261.63, 0.18, 1.2, 0.8); break;
-      case "tick": tone(233.08, 0, 0.5, 0.7, 0.02); break;
-      // tuning in: a slow, warm chord that opens over a couple of seconds
-      case "tunein": tone(110, 0, 3.2, 0.8, 0.35); tone(164.81, 0.18, 3.0, 0.7, 0.35); tone(220, 0.36, 3.0, 0.7, 0.3); tone(277.18, 0.56, 3.0, 0.55, 0.3); tone(329.63, 0.8, 3.4, 0.5, 0.3); break;
+      // warm, close intervals; every one settles upward or onto a resting note
+      case "unmute": tone(196, 0, 1.0, 0.9); tone(293.66, 0.22, 1.3, 0.8); break;
+      case "mute": tone(293.66, 0, 0.9, 0.75); tone(196, 0.22, 1.3, 0.85); break;
+      case "copy": tone(261.63, 0, 1.1, 0.75); tone(329.63, 0.1, 1.2, 0.5); break;
+      case "leave": tone(293.66, 0, 0.9, 0.75); tone(246.94, 0.24, 0.9, 0.75); tone(196, 0.48, 1.5, 0.85); break;
+      case "join": tone(196, 0, 0.9, 0.75); tone(246.94, 0.24, 0.9, 0.75); tone(293.66, 0.48, 1.6, 0.85); break;
+      case "handUp": tone(220, 0, 0.9, 0.75); tone(277.18, 0.2, 1.2, 0.7); break;
+      case "handDown": tone(277.18, 0, 0.8, 0.65); tone(220, 0.2, 1.1, 0.75); break;
+      case "tick": tone(220, 0, 0.5, 0.55, 0.06); break;
+      // tuning in: a slow, warm chord that opens gently
+      case "tunein": tone(130.81, 0, 2.4, 0.75, 0.4); tone(196, 0.22, 2.3, 0.65, 0.4); tone(261.63, 0.44, 2.3, 0.6, 0.35); tone(329.63, 0.7, 2.6, 0.45, 0.35); break;
     }
   }
 
@@ -1960,10 +1961,17 @@
   // off); unmuting asks for it again and swaps it into the same connection.
   $("mute-btn").addEventListener("click", async () => {
     selfMuted = !selfMuted;
-    uiSound(selfMuted ? "mute" : "unmute");
+    if (selfMuted || !pubSender) uiSound(selfMuted ? "mute" : "unmute");
     send({ t: "selfMute", muted: selfMuted });
     render();
-    if (selfMuted) return releaseMic();
+    if (selfMuted) {
+      // nothing is sent from this instant; the device itself is let go a moment
+      // later, because closing it mid-sound makes the speakers hiccup
+      if (pubSender) pubSender.replaceTrack(null).catch(() => {});
+      meters.delete(me);
+      setTimeout(() => { if (selfMuted) releaseMic(); }, 1800);
+      return;
+    }
     if (!pubSender) return;
     try {
       micCap = await getMic();
@@ -1972,6 +1980,7 @@
       try { track.contentHint = "speech"; } catch {}
       await pubSender.replaceTrack(track);
       watchLevel(me, micCap.stream);
+      uiSound("unmute");
     } catch (err) {
       toast("Couldn't turn your mic back on: " + err.message);
       selfMuted = true;
