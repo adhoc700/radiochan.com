@@ -435,6 +435,12 @@
         break;
       case "notice":
         toast(m.text);
+        if ($("profile-dialog").open) { $("profile-error").textContent = m.text; $("profile-error").hidden = false; }
+        break;
+      case "renamed":
+        localStorage.setItem("rc_name", m.name);
+        $("name").value = m.name;
+        if ($("profile-dialog").open) $("profile-dialog").close();
         break;
       case "error":
         showJoinError(m.text);
@@ -546,7 +552,7 @@
     $("info-flags-wrap").hidden = !flags.length;
     const up = $("info-uptime");
     if (liveSince) { up.dataset.since = liveSince; up.textContent = RC.uptime(liveSince); }
-    $("info-count").textContent = users.length;
+    RC.roll($("info-count"), users.length);
     const chip = $("cat-chip");
     chip.textContent = "";
     if (category) chip.appendChild(RC.catChip(category));
@@ -573,6 +579,9 @@
     mb.classList.toggle("on", selfMuted || !!hm);
     $("one-voice-tag").hidden = !oneVoice;
     renderGap();
+    if (browsing && !me) exitBrowse();
+    $("browse-btn").hidden = !me;
+    paintMini();
     if (soundOpen && onStage !== lastOnStage) renderSound();
     lastOnStage = onStage;
   }
@@ -598,6 +607,7 @@
     const host = (action) => () => send({ t: "host", action, target: u.id });
 
     if (u.id === me) {
+      add("user", "Profile", openProfile);
       if (u.stage) add("down", "Leave stage", () => send({ t: "leaveStage" }));
       else if (amHost || amMod) add("up", "Join stage", () => send({ t: "joinStage" }));
       else add("hand", u.hand ? "Lower hand" : "Raise hand", () => send({ t: "hand", up: !u.hand }));
@@ -1194,6 +1204,121 @@
     }
   });
 
+  // ---------- profile: the display name lives in this browser ----------
+  function openProfile() {
+    $("profile-error").hidden = true;
+    $("profile-name").value = localStorage.getItem("rc_name") || "";
+    $("profile-dialog").showModal();
+  }
+  $("profile-form").addEventListener("submit", (e) => {
+    if (e.submitter && e.submitter.value === "cancel") return;
+    e.preventDefault();
+    const name = $("profile-name").value.trim();
+    if (name) send({ t: "rename", name });
+  });
+
+  // ---------- browse channels with the channel still playing ----------
+  // The directory opens inside this page, so the connection and the audio
+  // never stop; the channel shrinks to a small player near the bottom.
+  let browsing = false, browseReady = false, redrawRooms = null;
+  function showBrowse(on) {
+    browsing = on;
+    document.body.classList.toggle("browsing", on);
+    $("browse").hidden = !on;
+    $("mini").hidden = !on;
+    if (on) {
+      closeMenu();
+      if (!browseReady) {
+        browseReady = true;
+        redrawRooms = RC.renderRooms($("rooms-list"), $("cat-tabs"), { search: $("room-search"), sortEl: $("sort-tabs"), current: () => CODE, onCurrent: exitBrowse });
+      } else if (redrawRooms) redrawRooms();
+      document.title = "radiochan";
+      paintMini();
+    } else setTitle(nowTitle, nowFm);
+  }
+  function enterBrowse() {
+    if (browsing || !me) return;
+    history.pushState({ rcBrowse: true }, "", "/channels/");
+    showBrowse(true);
+  }
+  function exitBrowse() {
+    if (!browsing) return;
+    if (history.state && history.state.rcBrowse) history.back(); // popstate does the rest
+    else showBrowse(false);
+  }
+  window.addEventListener("popstate", () => showBrowse(!!(history.state && history.state.rcBrowse) && !!me));
+  $("browse-btn").addEventListener("click", enterBrowse);
+  $("logo-link").addEventListener("click", (e) => {
+    if (!me) return; // not tuned in: the link just goes to the directory
+    e.preventDefault();
+    if (!browsing) enterBrowse();
+  });
+  $("mini-open").addEventListener("click", exitBrowse);
+  $("mini-expand").addEventListener("click", exitBrowse);
+  $("mini-leave").addEventListener("click", () => {
+    leaving = true;
+    wantJoin = false;
+    if (ws) ws.close(1000, "bye");
+    teardownMedia();
+    location.replace("/channels/");
+  });
+  $("mini-mute").addEventListener("click", () => $("mute-btn").click());
+
+  function paintMini() {
+    if (!browsing) return;
+    $("mini-fm").textContent = curFm ? `${curFm} fm` : "";
+    $("mini-name").textContent = nowTitle ? `\u201c${nowTitle}\u201d` : "";
+    const stage = users.filter((u) => u.stage).sort((a, b) => (b.host - a.host) || (a.since - b.since));
+    const cast = $("mini-cast");
+    const want = stage.map((u) => u.id + ":" + u.name).join("|");
+    if (cast.dataset.k !== want) {
+      cast.dataset.k = want;
+      cast.textContent = "";
+      for (const u of stage) {
+        const a = avatar(u.name, "mini-pfp");
+        a.dataset.uid = u.id;
+        a.title = u.name;
+        cast.appendChild(a);
+      }
+    }
+    paintMiniSub();
+    const mine = myUser();
+    const mm = $("mini-mute");
+    mm.hidden = !(mine && mine.stage);
+    if (!mm.hidden) {
+      const off = selfMuted || mine.hostMuted;
+      mm.textContent = "";
+      mm.appendChild(icon(off ? "micOff" : "mic", 17));
+      mm.classList.toggle("off", !!off);
+      mm.disabled = !!mine.hostMuted;
+      mm.title = mine.hostMuted ? "muted by host" : off ? "unmute" : "mute";
+    }
+  }
+  let miniTalker = "";
+  function paintMiniSub() {
+    const u = miniTalker && users.find((x) => x.id === miniTalker);
+    const n = users.length;
+    $("mini-sub").textContent = u ? `${u.name} is talking` : `${n} listening`;
+  }
+  // Called every frame while browsing: each speaker's picture swells with
+  // their voice and whoever leads the room grows, on the same spring as the stage.
+  function stepMini(levels) {
+    let top = "", topP = 0.12;
+    for (const el of $("mini-cast").children) {
+      const uid = el.dataset.uid;
+      const f = focus.get(uid);
+      const L = levels.get(uid) || 0;
+      const fx = f ? f.x : 0;
+      const size = 30 + 7 * fx + 5 * L;
+      el.style.width = el.style.height = size.toFixed(1) + "px";
+      el.style.fontSize = (size * 0.42).toFixed(1) + "px";
+      el.style.boxShadow = `0 0 0 ${(1 + L * 2).toFixed(1)}px rgba(200,29,37,${(0.25 + L * 0.75).toFixed(2)}), 0 0 ${(L * 16).toFixed(0)}px rgba(200,29,37,${(L * 0.6).toFixed(2)})`;
+      el.style.opacity = (0.72 + 0.28 * Math.max(0, Math.min(1, fx + 1))).toFixed(2);
+      if (f && f.pres > topP) { topP = f.pres; top = uid; }
+    }
+    if (top !== miniTalker) { miniTalker = top; paintMiniSub(); }
+  }
+
   $("leave-room").addEventListener("click", () => {
     leaving = true;
     wantJoin = false;
@@ -1227,6 +1352,7 @@
     return cap;
   }
 
+  let lastTalkPing = 0;
   function setTalking(on) {
     talking = on;
     clearInterval(talkTimer);
@@ -1235,6 +1361,8 @@
       // keep-alive while a long sentence runs
       if (on) talkTimer = setInterval(() => { if (talking && oneVoice) send({ t: "vad", on: true }); }, 10000);
     }
+    // a light "someone is talking here" ping, for the directory's buzzing order
+    if (on && Date.now() - lastTalkPing > 10000) { lastTalkPing = Date.now(); send({ t: "talk" }); }
     renderGap();
   }
 
@@ -1894,6 +2022,7 @@
     const levels = new Map();
     for (const [uid, m] of meters) levels.set(uid, measure(uid, m));
     stepFocus(t, levels);
+    if (browsing) { stepMini(levels); requestAnimationFrame(vizLoop); return; }
     for (const cv of document.querySelectorAll("canvas.viz")) {
       const pfp = cv.nextElementSibling;
       const dot = pfp && pfp.nextElementSibling;
