@@ -711,3 +711,7 @@ html, body { height: 100dvh; }
   .toast { bottom: calc(104px + env(safe-area-inset-bottom)); }
   .chat-form .send { width: 44px; height: 44px; }
 }
+
+.sw-row.sw-inline { padding: .7rem 0 .2rem; text-transform: lowercase; }
+.sw-row.sw-inline:hover { background: none; }
+#private-tag { color: #fff; }
