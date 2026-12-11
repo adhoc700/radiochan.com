@@ -1470,9 +1470,36 @@
     return cap;
   }
 
+  // Quiet seats free themselves: a minute without a word mutes your mic, and
+  // five minutes without one takes you off the stage (hosts and co-hosts stay).
+  const IDLE_MUTE_MS = 60000, IDLE_SEAT_MS = 300000;
+  let heardAt = 0, openAt = 0, idleSeat = false, idleOpen = false;
+  setInterval(() => {
+    const mine = myUser();
+    const seated = !!(mine && mine.stage);
+    const now = Date.now();
+    const open = seated && !selfMuted && !mine.hostMuted;
+    if (seated && !idleSeat) heardAt = now;      // just seated
+    if (open && !idleOpen) openAt = now;         // just unmuted
+    idleSeat = seated; idleOpen = open;
+    if (!seated) return;
+    if (talking) { heardAt = openAt = now; return; }
+    if (!amHost && now - heardAt > IDLE_SEAT_MS) {
+      idleSeat = false;
+      send({ t: "leaveStage" });
+      return toast("you left the stage after five quiet minutes. raise your hand to come back");
+    }
+    if (open && now - Math.max(heardAt, openAt) > IDLE_MUTE_MS) {
+      idleOpen = false;
+      $("mute-btn").click();
+      toast("muted after a quiet minute. unmute when you want to talk");
+    }
+  }, 2000);
+
   let lastTalkPing = 0;
   function setTalking(on) {
     talking = on;
+    if (on) heardAt = openAt = Date.now();
     clearInterval(talkTimer);
     if (oneVoice) {
       send({ t: "vad", on });
