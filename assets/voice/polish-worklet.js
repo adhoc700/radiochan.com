@@ -72,7 +72,7 @@
       // speech gate
       this.floorDb = -70; this.speech = false; this.hang = 0; this.vad = false; this.vadHang = 0;
       // auto level
-      this.msK = 0; this.speechFrames = 0; this.gainDb = 0; this.gain = 1; this.gainTarget = 1;
+      this.msK = 0; this.msFast = 0; this.loudRun = 0; this.quietRun = 0; this.speechFrames = 0; this.gainDb = 0; this.gain = 1; this.gainTarget = 1;
       // auto tone
       this.an = BANDS.map((b) => new Biquad().set("band", fs, b.f, b.type === "hishelf" ? 1.2 : 1.4));
       this.anAcc = BANDS.map(() => 0); this.anMs = BANDS.map(() => 0);
@@ -106,13 +106,26 @@
 
       if (isSpeech) {
         this.speechFrames++;
-        // level: quick to settle in the first second of speech, steady after
-        const a = Math.max(1 / this.speechFrames, FRAME_MS / 2500);
-        this.msK += a * (msk - this.msK);
+        // level: quick to settle in the first second of speech, steady after.
+        // A short loud moment (a laugh, a shout) is left to the compressor and
+        // barely moves the level, so the voice is not left turned down after
+        // it. Only loudness that lasts counts. And when the voice has become
+        // clearly quieter for a moment, the level follows it down fast so the
+        // quiet voice is brought back up within a second or two.
+        const first = this.speechFrames < 150;
+        let m = msk;
+        if (!first && msk > this.msK * 4) {
+          if (this.loudRun < 150) { this.loudRun++; m = this.msK * 1.12; }
+        } else if (this.loudRun > 0) this.loudRun -= 0.5;
+        this.msFast += (FRAME_MS / 400) * (msk - this.msFast);
+        if (!first && this.msFast < this.msK * 0.45) this.quietRun++; else this.quietRun = 0;
+        const tc = this.quietRun > 30 ? 300 : 2500;
+        const a = Math.max(1 / this.speechFrames, FRAME_MS / tc);
+        this.msK += a * (m - this.msK);
         const loud = -0.691 + 10 * Math.log10(this.msK + 1e-12);
         const want = this.opts.level ? clamp(TARGET - loud, -14, 30) : 0;
-        const settle = this.speechFrames < 150 ? 4 : 1;
-        const up = 0.05 * settle, down = 0.14 * settle; // dB per 10 ms
+        const settle = first ? 4 : 1;
+        const up = (this.quietRun > 30 || this.gainDb < want - 6 ? 0.2 : 0.05) * settle, down = 0.14 * settle; // dB per 10 ms
         this.gainDb += clamp(want - this.gainDb, -down, up);
         // tone: long-term band levels of this voice
         const ta = Math.max(1 / this.speechFrames, FRAME_MS / 5000);

@@ -267,6 +267,7 @@
     a.className = "room-card" + (r.listeners > 0 ? " is-live" : "") + (r.isNew ? " is-new" : "");
     a.dataset.code = r.code;
     a.href = `/channel/${encodeURIComponent(r.code)}/`;
+    if (["curtain", "rome", "nyc"].includes(r.theme)) { a.classList.add("has-theme"); a.style.setProperty("--card-img", `url(/assets/themes/${r.theme}-s.webp)`); }
 
     const info = document.createElement("div");
     info.className = "rc-info";
