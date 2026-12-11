@@ -164,21 +164,23 @@
     info.className = "rc-info";
     const top = document.createElement("div");
     top.className = "room-top";
-    if (r.listeners > 0) { const d = document.createElement("span"); d.className = "live-dot"; top.appendChild(d); }
-    top.appendChild(fmBadge(r.fm));
-    if (r.category) top.appendChild(catChip(r.category));
+    const fm = document.createElement("span");
+    fm.className = "rc-fm";
+    fm.textContent = r.fm ? `${r.fm} fm` : "fm";
+    top.appendChild(fm);
     const t = document.createElement("div");
     t.className = "room-title";
     t.textContent = r.title;
     t.title = r.title;
     const meta = document.createElement("div");
     meta.className = "room-meta";
+    if (r.category) { const c = document.createElement("span"); c.textContent = r.category.toLowerCase(); meta.appendChild(c); }
     if (r.liveSince) {
       const up = document.createElement("span");
       const lbl = document.createElement("span");
       lbl.dataset.since = r.liveSince;
       lbl.textContent = uptime(r.liveSince);
-      up.append(icon("clock", 14), lbl);
+      up.append(lbl, document.createTextNode(" live"));
       meta.appendChild(up);
     }
     if (r.flags && r.flags.length) {
@@ -200,10 +202,7 @@
       h.className = "cast-host";
       const who = document.createElement("div");
       who.className = "cast-who";
-      const role = document.createElement("span");
-      role.className = "cast-role";
-      role.textContent = "host";
-      who.append(nameLine(host), role);
+      who.append(nameLine(host));
       h.append(avatar(host.name, "cast-pfp big"), who);
       cast.appendChild(h);
     }
@@ -218,7 +217,7 @@
     side.className = "rc-side";
     const count = document.createElement("span");
     count.className = "rc-count";
-    count.append(icon("users", 14), document.createTextNode(` ${r.listeners}`));
+    count.textContent = `${r.listeners} listening`;
     const join = document.createElement("span");
     join.className = "btn primary rc-join";
     join.append(icon("volume", 16), document.createTextNode(" tune in"));
@@ -234,6 +233,8 @@
     const draw = () => {
       if (!last) return;
       el.textContent = "";
+      const head = document.getElementById("channels-count");
+      if (head) { const n = last.rooms.length; head.textContent = `${n} ${n === 1 ? "channel" : "channels"}`; }
       const list = last.rooms.filter((r) => !filter || r.category === filter);
       if (!list.length) {
         el.innerHTML = '<div class="rooms-empty">no channels live right now, start one and it shows up here</div>';

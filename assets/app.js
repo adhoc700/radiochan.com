@@ -194,10 +194,9 @@
         $("join-view").hidden = true;
         $("tunein-btn").hidden = true;
         document.body.classList.add("tuned");
-        $("reports-btn").hidden = !amHost;
+        $("reports-btn").hidden = !amHost || !reports.length;
         chat.length = 0;
         for (const c of m.chat || []) chat.push(c);
-        sysMsg(amOwner ? "you're the host of this channel, share the link to invite people" : "you're in, raise your hand to ask for a spot on stage");
         setState(m);
         startListening();
         break;
@@ -232,7 +231,7 @@
         break;
       case "role":
         amHost = m.host;
-        $("reports-btn").hidden = !amHost;
+        $("reports-btn").hidden = !amHost || !reports.length;
         toast(m.host ? "You're now a co-host." : "You're no longer a co-host.");
         render();
         break;
@@ -454,6 +453,7 @@
 
   function renderReports() {
     $("report-count").textContent = reports.length;
+    $("reports-btn").hidden = !amHost || !reports.length;
     const list = $("reports-list");
     list.textContent = "";
     if (!reports.length) { list.textContent = "No reports."; return; }
