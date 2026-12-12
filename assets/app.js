@@ -53,26 +53,22 @@
   // addressing) with the same sound, for 20 ms more delay.
   const SEND_PTIME = 40;
 
-  const CODE = ((location.pathname.match(/^\/(?:room|channel)\/([a-z0-9]{3,12}(?![a-z0-9.])|\d{2,3}\.\d)/) || [])[1] || "main").toLowerCase();
+  // a private invite carries its code after the #, like its key: /channel/#c=ab12cd&k=...
+  const HASH_CODE = location.pathname === "/channel/" ? ((location.hash.match(/[#&]c=([a-z0-9]{3,12})(?![a-z0-9])/i) || [])[1] || "") : "";
+  const CODE = (HASH_CODE || (location.pathname.match(/^\/(?:room|channel)\/([a-z0-9]{3,12}(?![a-z0-9.])|\d{2,3}\.\d)/) || [])[1] || "main").toLowerCase();
   // Private channels: the key is the #k=... part of the invite link.
   const KEY_B64 = (location.hash.match(/[#&]k=([A-Za-z0-9_-]{43})/) || [])[1] || "";
-  // the link people share: it goes through the room server, which adds the preview card and forwards here
-  // The link people share: the site's own address with the channel's title
-  // after the code, like radiochan.com/channel/ab12cd/late-night-talk. Private
-  // channels leave the title out, so a link seen in passing gives nothing away;
-  // their key stays after the #, which never leaves the browser.
-  const slugOf = (t) => String(t || "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "").slice(0, 48).replace(/-+$/, "");
-  const shareLink = () => {
-    const slug = isPrivate ? "" : slugOf(nowTitle);
-    return `https://www.radiochan.com/channel/${CODE}/${slug ? encodeURIComponent(slug).replace(/%2D/g, "-") : ""}${KEY_B64 ? "#k=" + KEY_B64 : ""}`;
-  };
+  // Links are addresses that exist as pages (one per fm, and /channel/ for
+  // private invites), so every app that previews links shows the card. A
+  // private channel's code rides after the #, with its key, and never leaves
+  // the browser.
+  const linkPath = () => (KEY_B64 ? "/channel/" : `/channel/${CODE}/`);
+  const linkHash = () => (KEY_B64 ? `#c=${CODE}&k=${KEY_B64}` : "");
+  const shareLink = () => `https://www.radiochan.com${linkPath()}${linkHash()}`;
   // the address bar shows the same tidy link
   function tidyAddress() {
-    const slug = isPrivate ? "" : slugOf(nowTitle);
-    const path = `/channel/${CODE}/${slug ? encodeURIComponent(slug).replace(/%2D/g, "-") : ""}`;
-    // exactly the share link: no query, and only the private key after the #
-    const hash = KEY_B64 ? "#k=" + KEY_B64 : "";
+    // exactly the share link
+    const path = linkPath(), hash = linkHash();
     if (location.pathname !== path || location.search || location.hash !== hash) { try { history.replaceState(history.state, "", path + hash); } catch {} }
   }
   $("join-code").textContent = `radiochan.com/channel/${CODE}`;
