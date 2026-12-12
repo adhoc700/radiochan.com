@@ -224,7 +224,7 @@
   const bannerOk = (b) => typeof b === "string" && (/^g\d{1,2}$/.test(b) ? +b.slice(1) < BANNERS.length : picOk(b) && !/^g\d/.test(b));
   function bannerFill(el, banner, name) {
     el.textContent = "";
-    el.classList.remove("has-img");
+    el.classList.remove("has-img", "plain");
     el.style.background = "";
     if (bannerOk(banner) && banner[0] === "g") {
       const g = BANNERS[+banner.slice(1)];
@@ -240,6 +240,7 @@
       el.classList.add("has-img");
     } else {
       const h = hue(name || "?");
+      el.classList.add("plain");
       el.style.background = `radial-gradient(120% 140% at 20% 0%, hsl(${h} 32% 26%), hsl(${h} 30% 9%) 72%)`;
     }
     return el;
