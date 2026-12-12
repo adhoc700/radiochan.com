@@ -1,0 +1,19 @@
+# radiochan
+
+> radiochan is a free site for live voice channels in the browser. anyone can start a channel, up to six people talk on stage, and anyone in the world can tune in and listen. no account and no app are needed.
+
+- channels are live only and close when the last person leaves; nothing is recorded
+- every channel has a live text chat with replies, reactions, emoji, stickers and polls; youtube videos and x posts show as playable cards, other links are not allowed
+- hosts can add co-hosts and moderators, and anyone can report a person or a channel
+- voice is encrypted in transit and no one in a channel can see another person's ip address
+- private channels are end to end encrypted with post quantum keys and are never listed or indexed
+- for people 18 and over
+
+## pages
+
+- [home and live directory](https://www.radiochan.com/): every public channel that is live right now
+- [about radiochan](https://www.radiochan.com/about/): what it is, how it works, privacy and common questions
+- [for you](https://www.radiochan.com/channels/for-you/): channels near you, trending and new
+- [just chatting](https://www.radiochan.com/channels/just-chatting/): laid back live conversation
+- [debate](https://www.radiochan.com/channels/debate/): live voice debates
+- [terms of service](https://www.radiochan.com/terms/)
