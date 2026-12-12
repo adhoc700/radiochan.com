@@ -983,6 +983,7 @@
   }
   function chatMsg(c) {
     chat.push(c);
+    if (!c.sys && !isMine(c) && farFromNow()) { unseen++; paintJump(); }
     if (!document.body.classList.contains("chat-open") && !c.sys) { unread++; renderUnread(); }
     trimChat();
     if (!c.sys && !c.enc) floatFrom(c.text, c.from);
@@ -1015,6 +1016,7 @@
     }
     if (stick) log.scrollTop = log.scrollHeight;
     renderPin();
+    paintJump();
     if (editing && editing.focused) { const ta = editing.ta; ta.focus({ preventScroll: true }); ta.setSelectionRange(editing.s0, editing.s1); }
   }
   // a tap anywhere outside a message puts its buttons away again
@@ -1074,6 +1076,27 @@
     }
     cancelEdit();
   }
+
+  // ---------- jump to present: shown once you've scrolled up into older messages ----------
+  let unseen = 0;
+  const farFromNow = () => { const log = $("chat-log"); return log.scrollHeight - log.scrollTop - log.clientHeight > 240; };
+  function paintJump() {
+    const far = farFromNow();
+    if (!far) unseen = 0;
+    const b = $("jump-now");
+    if (b.hidden === !far && b.dataset.n === String(unseen)) return;
+    b.hidden = !far;
+    b.dataset.n = String(unseen);
+    b.classList.toggle("has-new", unseen > 0);
+    $("jump-label").textContent = unseen ? `${unseen > 99 ? "99+" : unseen} new message${unseen === 1 ? "" : "s"}` : "you're looking at older messages";
+  }
+  $("chat-log").addEventListener("scroll", () => requestAnimationFrame(paintJump), { passive: true });
+  $("jump-now").addEventListener("click", (e) => {
+    e.stopPropagation();
+    const log = $("chat-log");
+    unseen = 0;
+    log.scrollTo({ top: log.scrollHeight, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  });
 
   function jumpTo(id) {
     const el = document.querySelector(`#chat-log [data-id="${id}"]`);
@@ -1409,7 +1432,9 @@
     txt.textContent = "";
     const pu = users.find((u) => u.id === pin.from);
     const old = bar.querySelector(".pfp"); if (old) old.remove();
-    txt.before(avatar(pin.name, "chat-pfp pin-pfp", pu ? pu.pic : pin.pic));
+    const ppf = avatar(pin.name, "chat-pfp pin-pfp", pu ? pu.pic : pin.pic);
+    if (pin.from) ppf.dataset.uid = pin.from;
+    txt.before(ppf);
     const who = document.createElement("div");
     who.className = "pin-who";
     const b = document.createElement("b"); b.textContent = pin.name; who.appendChild(b);
@@ -1809,7 +1834,9 @@
         const d = document.createElement("span"); d.className = "sug-desc"; d.textContent = "pings every host and co-host here";
         b.append(ic, n, d);
       } else {
-        b.appendChild(avatar(it.name, "sug-pfp", it.pic));
+        const sp = avatar(it.name, "sug-pfp", it.pic);
+        if (it.id) sp.dataset.uid = it.id;
+        b.appendChild(sp);
         const n = document.createElement("span"); n.className = "sug-name"; n.textContent = it.name;
         b.appendChild(n);
         const f = flagEl(it.flag); if (f) b.appendChild(f);
@@ -1905,7 +1932,7 @@
     el.textContent = "";
     if (!who.length) return;
     const pf = document.createElement("span"); pf.className = "typing-pfps";
-    for (const u of who.slice(0, 4)) pf.appendChild(avatar(u.name, "typing-pfp", u.pic));
+    for (const u of who.slice(0, 4)) { const tp = avatar(u.name, "typing-pfp", u.pic); if (u.id) tp.dataset.uid = u.id; pf.appendChild(tp); }
     const tx = document.createElement("span"); tx.className = "typing-text";
     const n = who.map((u) => u.name);
     if (who.length === 1 && who[0].id === me) n[0] = "you";
@@ -3736,8 +3763,9 @@
     stepFocus(t, levels);
     if (!browsing) drawWave(levels);
     if (browsing) { stepMini(levels); requestAnimationFrame(vizLoop); return; }
-    // in chat, a speaker's picture glows with their voice as it happens
-    for (const el of document.querySelectorAll("#chat-log .chat-pfp[data-uid]")) {
+    // everywhere else a speaker's picture shows (chat, pinned message, typing
+    // line, @ suggestions) it glows green with their voice as it happens
+    for (const el of document.querySelectorAll(".chat-pfp[data-uid], .sug-pfp[data-uid], .typing-pfp[data-uid]")) {
       const L = levels.get(el.dataset.uid) || 0;
       if (L > 0.03) {
         el.style.boxShadow = `0 0 0 ${(1.5 + L * 1.5).toFixed(1)}px hsl(${142 - L * 6} 70% ${40 + L * 18}%), 0 0 ${(4 + L * 14).toFixed(0)}px hsl(140 80% 50% / ${(0.25 + L * 0.5).toFixed(2)})`;
