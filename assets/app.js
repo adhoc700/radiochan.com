@@ -4650,7 +4650,7 @@
     const body = $("channel-body");
     const typing = document.activeElement && (document.activeElement.id === "set-title" || document.activeElement.closest(".theme-picker") || (roleEdit && document.activeElement.closest(".role-editor")));
     if (typing && !force) return;
-    const key = JSON.stringify([chanTab, roleEdit, themePick, amOwner, settings, users.map((u) => [u.id, u.name, u.tag, u.host, u.mod])]);
+    const key = JSON.stringify([chanTab, roleEdit, packOpen, themePick, amOwner, settings, users.map((u) => [u.id, u.name, u.tag, u.host, u.mod])]);
     if (!force && key === chanKey && body.firstChild) return;
     chanKey = key;
     const scroll = body.scrollTop;
@@ -4716,6 +4716,17 @@
   // ---------- roles: made by hosts, a name and a colour each ----------
   const ROLE_SWATCHES = ["#c81d25", "#e5484d", "#f76b15", "#ffb224", "#f5d90a", "#46a758", "#12a594", "#05a2c2", "#3e63dd", "#6e56cf", "#ab4aba", "#e93d82", "#ffffff", "#8b8d98"];
   const ROLES_MAX = 6;
+  // Ready-made sets of roles a host can add in one tap.
+  const ROLE_PACKS = [
+    { id: "proposition", name: "proposition", roles: [["agree", "#46a758"], ["disagree", "#e5484d"], ["undecided", "#8b8d98"]] },
+    { id: "debate", name: "debate", roles: [["for", "#46a758"], ["against", "#e5484d"], ["moderator", "#ffffff", 1], ["timekeeper", "#ffb224", 1]] },
+    { id: "courtroom", name: "courtroom", roles: [["judge", "#ffffff", 1], ["prosecutor", "#e5484d"], ["defense", "#3e63dd"], ["witness", "#ffb224"], ["jury", "#6e56cf"]] },
+    { id: "podcast", name: "podcast", roles: [["guest", "#05a2c2"], ["regular", "#f76b15"], ["producer", "#6e56cf", 1], ["caller", "#ffb224"]] },
+    { id: "music", name: "music", roles: [["dj", "#e93d82", 1], ["vocalist", "#ffb224"], ["producer", "#6e56cf"], ["request line", "#05a2c2"]] },
+    { id: "game", name: "game night", roles: [["player", "#46a758"], ["spectator", "#8b8d98"], ["game master", "#f76b15", 1], ["team red", "#e5484d"], ["team blue", "#3e63dd"]] },
+  ];
+  const andList = (a) => a.length < 2 ? a.join("") : a.length === 2 ? a.join(" and ") : a.slice(0, -1).join(", ") + ", and " + a[a.length - 1];
+  let packOpen = "";
   let roleEdit = null; // { id, name, color, modOnly, forUser } while the editor is open
   function rolesSection(body, set) {
     const h = document.createElement("div");
@@ -4762,6 +4773,10 @@
       add.addEventListener("click", (e) => { e.stopPropagation(); roleEdit = { id: "", name: "", color: ROLE_SWATCHES[(defs.length) % ROLE_SWATCHES.length], modOnly: false }; renderChannel(true); });
       body.appendChild(add);
       if (defs.some((r) => !r.modOnly)) body.appendChild(switchRow("ask new people to pick a role", "when someone tunes in, they're asked which role they'd like. they can skip it", settings.rolePrompt !== false, (v) => set({ rolePrompt: v })));
+      const ph = document.createElement("div");
+      ph.className = "set-sec";
+      ph.textContent = "role packs";
+      body.append(ph, packsRow(defs));
       return;
     }
     // the editor: a name, a live preview on a picture, and the colour picker
@@ -4789,8 +4804,10 @@
       roleEdit.color = c;
       pill.style.setProperty("--role", c);
       pill.style.setProperty("--role-ink", inkFor(c));
-    }));
-    box.appendChild(switchRow("mod assign only", "only hosts and mods can give this role. when it's off, anyone can pick it for themselves", !!roleEdit.modOnly, (v) => { roleEdit.modOnly = v; renderChannel(true); }));
+    }, { compact: true }));
+    const mo = switchRow("mod assign only", "only hosts and mods can give it", !!roleEdit.modOnly, (v) => { roleEdit.modOnly = v; });
+    mo.classList.add("role-ed-sw");
+    box.appendChild(mo);
     const acts = document.createElement("div");
     acts.className = "role-ed-acts";
     const cancel = document.createElement("button");
@@ -4813,6 +4830,70 @@
     }
     if (!roleEdit.id && !roleEdit.name) setTimeout(() => name.focus());
   }
+  // packs: one chip each; tapping one shows its roles and exactly what adding
+  // it does to the roles already here
+  function packsRow(defs) {
+    const wrap = document.createElement("div");
+    wrap.className = "role-packs";
+    const lab = document.createElement("div");
+    lab.className = "role-packs-h";
+    lab.textContent = "ready-made sets of roles. add one in a tap";
+    const row = document.createElement("div");
+    row.className = "role-pack-row";
+    for (const p of ROLE_PACKS) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "role-pack" + (packOpen === p.id ? " on" : "");
+      const dots = document.createElement("span");
+      dots.className = "role-pack-dots";
+      for (const [, c] of p.roles.slice(0, 4)) { const d = document.createElement("i"); d.style.background = c; dots.appendChild(d); }
+      b.append(dots, document.createTextNode(p.name));
+      b.setAttribute("aria-expanded", String(packOpen === p.id));
+      b.addEventListener("click", (e) => { e.stopPropagation(); packOpen = packOpen === p.id ? "" : p.id; renderChannel(true); });
+      row.appendChild(b);
+    }
+    wrap.append(lab, row);
+    const p = ROLE_PACKS.find((x) => x.id === packOpen);
+    if (!p) return wrap;
+    const have = new Set(defs.map((d) => d.name));
+    const fresh = p.roles.filter(([n]) => !have.has(n));
+    const replace = defs.length + fresh.length > ROLES_MAX;
+    const card = document.createElement("div");
+    card.className = "role-pack-card";
+    const pills = document.createElement("div");
+    pills.className = "role-pack-pills";
+    for (const [n, c, mod] of p.roles) {
+      const pl = rolePill(n, c, "custom");
+      if (mod) pl.title = "mod assign only";
+      pills.appendChild(pl);
+    }
+    const note = document.createElement("div");
+    note.className = "role-pack-note";
+    const names = (replace ? p.roles : fresh).map(([n]) => n);
+    if (!replace && !fresh.length) note.textContent = "these roles are already here";
+    else if (replace) note.textContent = `replaces your ${defs.length === 1 ? "role" : defs.length + " roles"} (${andList(defs.map((d) => d.name))}) with ${andList(names)}. people lose the roles they had`;
+    else note.textContent = `adds ${andList(names)}` + (defs.length ? `, next to your ${defs.length === 1 ? "role" : defs.length + " roles"}` : "");
+    const acts = document.createElement("div");
+    acts.className = "role-ed-acts";
+    const no = document.createElement("button");
+    no.type = "button"; no.className = "btn slim ghost"; no.textContent = "cancel";
+    no.addEventListener("click", (e) => { e.stopPropagation(); packOpen = ""; renderChannel(true); });
+    const go = document.createElement("button");
+    go.type = "button"; go.className = "btn slim " + (replace ? "danger" : "primary");
+    go.textContent = replace ? "replace roles" : "add " + (fresh.length === 1 ? "role" : fresh.length + " roles");
+    go.disabled = !replace && !fresh.length;
+    go.addEventListener("click", (e) => {
+      e.stopPropagation();
+      send({ t: "host", action: "rolePack", pack: p.name, mode: replace ? "replace" : "add", roles: p.roles.map(([name, color, mod]) => ({ name, color, modOnly: !!mod })) });
+      packOpen = "";
+      renderChannel(true);
+    });
+    acts.append(no, go);
+    card.append(pills, note, acts);
+    wrap.appendChild(card);
+    return wrap;
+  }
+
   // Tuning in to a channel with roles people can pick: ask once which one
   // they'd like. The host can switch this off in the roles settings.
   function rolePrompt() {
@@ -4864,7 +4945,7 @@
 
   // A colour picker: tone and brightness on a square, hue on a strip, a set of
   // swatches that look good under white or dark words, and a hex box.
-  function colorPicker(start, onChange) {
+  function colorPicker(start, onChange, opt = {}) {
     const hexToHsv = (hex) => {
       const n = parseInt(hex.slice(1), 16), r = (n >> 16) / 255, g = ((n >> 8) & 255) / 255, b = (n & 255) / 255;
       const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
@@ -4886,7 +4967,7 @@
     const sw = document.createElement("div"); sw.className = "cp-swatches";
     const hexRow = document.createElement("label"); hexRow.className = "cp-hex";
     const chip = document.createElement("span"); chip.className = "cp-chip";
-    const hex = document.createElement("input"); hex.maxLength = 7; hex.spellcheck = false; hex.autocomplete = "off"; hex.setAttribute("aria-label", "colour code");
+    const hex = document.createElement("input"); hex.maxLength = 12; hex.spellcheck = false; hex.autocomplete = "off"; hex.setAttribute("aria-label", "colour code");
     hexRow.append(chip, hex);
     const swBtns = ROLE_SWATCHES.map((c) => {
       const b = document.createElement("button");
@@ -4895,7 +4976,19 @@
       sw.appendChild(b);
       return b;
     });
-    el.append(sv, hue, sw, hexRow);
+    if (opt.compact) {
+      // swatches and a hex box first; the full picker opens on demand
+      el.classList.add("compact");
+      const more = document.createElement("button");
+      more.type = "button"; more.className = "cp-more"; more.title = "any colour"; more.setAttribute("aria-expanded", "false");
+      more.appendChild(icon("plus", 13));
+      more.addEventListener("click", (e) => { e.stopPropagation(); const o = el.classList.toggle("open"); more.setAttribute("aria-expanded", String(o)); });
+      const line = document.createElement("div"); line.className = "cp-line";
+      line.append(hexRow, more);
+      const full = document.createElement("div"); full.className = "cp-full";
+      full.append(sv, hue);
+      el.append(sw, line, full);
+    } else el.append(sv, hue, sw, hexRow);
     function paint(emit, fromHex) {
       const c = hsvToHex(hsv);
       sv.style.setProperty("--hue", `hsl(${hsv.h} 100% 50%)`);
@@ -4935,13 +5028,16 @@
       if (e.key === "ArrowLeft") hsv.h = (hsv.h - d + 360) % 360; else if (e.key === "ArrowRight") hsv.h = (hsv.h + d) % 360; else return;
       e.preventDefault(); paint(true);
     });
+    hex.placeholder = "#hex";
     hex.addEventListener("input", () => {
-      let v = hex.value.trim().toLowerCase();
+      let v = hex.value.trim().toLowerCase().replace(/[^#0-9a-f]/g, "").replace(/(?!^)#/g, "");
       if (!v.startsWith("#")) v = "#" + v;
       if (/^#[0-9a-f]{3}$/.test(v)) v = "#" + [...v.slice(1)].map((x) => x + x).join("");
       if (/^#[0-9a-f]{6}$/.test(v)) { hsv = hexToHsv(v); paint(true, true); }
     });
     hex.addEventListener("blur", () => paint(false));
+    hex.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); hex.blur(); } });
+    hex.addEventListener("paste", () => setTimeout(() => hex.dispatchEvent(new Event("input"))));
     el.addEventListener("click", (e) => e.stopPropagation());
     paint(false);
     return el;
