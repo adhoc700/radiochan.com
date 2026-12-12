@@ -121,6 +121,7 @@
         if (d.meter && cap.onMeter) cap.onMeter(d.meter);
       };
       cap.stream = dest.stream;
+      cap.dest = dest;
       cap.chain = true;
       cap.rewire = wire;
       cap.stop = () => {
@@ -152,6 +153,21 @@
     settings, set, capture, roll, policy,
     setPolicy(k, v) { if (policy[k] === v) return; policy[k] = v; for (const cap of live) if (cap.rewire) cap.rewire(); },
     onChange(fn) { listeners.add(fn); },
+    // Plays a sound into what this speaker sends (their own soundboard clips),
+    // past the voice processing so it isn't gated or squashed. Returns a stop
+    // function, or null when no mic is open.
+    mix(buffer, vol = 0.8) {
+      const caps = [...live].filter((c) => c.dest);
+      if (!caps.length || !ctx) return null;
+      const srcs = caps.map((c) => {
+        const s = ctx.createBufferSource(), g = ctx.createGain();
+        s.buffer = buffer; g.gain.value = vol;
+        s.connect(g); g.connect(c.dest);
+        s.start();
+        return s;
+      });
+      return () => srcs.forEach((s) => { try { s.stop(); } catch {} });
+    },
     // changing these needs the mic to be reopened
     needsReopen: (key) => key === "echo" || key === "micId" || (key === "ns" && !hasNs),
   };
