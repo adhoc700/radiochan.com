@@ -535,11 +535,17 @@
       if (cat && main.length && rest.length) items.push(note("more channels"));
       items.push(...rest);
       // channels still signing off stay where they are while the list is rebuilt
+      const msg = q.trim() ? "nothing matches that. try a frequency, a title or a host's name" : "no channels live right now, start one and it shows up here";
+      const was = el.querySelector(":scope > .rooms-empty");
+      // the empty note and its little radio stay put while nothing changes
+      if (was && !main.length && !rest.length && was.dataset.msg === msg) return;
       for (const c of [...el.children]) if (!c.classList.contains("rc-off") && !c.classList.contains("rc-out")) c.remove();
       if (!main.length && !rest.length) {
         const e = document.createElement("div");
         e.className = "rooms-empty";
-        e.textContent = q.trim() ? "nothing matches that. try a frequency, a title or a host's name" : "no channels live right now, start one and it shows up here";
+        e.dataset.msg = msg;
+        e.appendChild(mascot({}));
+        e.append(msg);
         el.appendChild(e);
         // the last channel to end still signs off before the note shows
         const outs = settleCards(before);
@@ -852,7 +858,40 @@
   // tunes in, and remembered in this browser.
   const tosAccepted = () => localStorage.getItem("rc_tos") === "1";
 
-  window.RC = { catHref, catFromPath, staticRadio, tosAccepted, WS, HTTP, uptime, fmBadge, catChip, CATEGORIES, icon, hydrateIcons, picUrl, picOk, picParts, isOv, themeUrl, THEME_IDS, flagEl, countryName, FLAGS, avatar, nameLine, onLobby, renderRooms, createRoom, roll, emojiImg, emojify, EMOJI_RE, emojiWake, setEmojiStill, emojiStill };
+
+  // ---------- dial: the site's little radio, shown when a place is empty ----------
+  // An original character: a pocket radio with noodle arms and legs, a droopy
+  // antenna and a frown. White lines, one red light, like the rest of the site.
+  function mascot(opts = {}) {
+    const wrap = document.createElement("div");
+    wrap.className = "dial" + (opts.size ? " dial-" + opts.size : "") + (opts.pose ? " dial-" + opts.pose : "");
+    wrap.setAttribute("aria-hidden", "true");
+    wrap.innerHTML = `<svg viewBox="0 0 120 132" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+  <ellipse class="dial-shadow" cx="60" cy="124" rx="30" ry="3.6" fill="currentColor" stroke="none"/>
+  <g class="dial-body">
+    <path class="dial-leg dial-leg-l" d="M47 90 C46 100 44 106 46 114" stroke-width="3"/>
+    <path class="dial-leg dial-leg-r" d="M73 90 C74 100 77 106 75 114" stroke-width="3"/>
+    <path class="dial-shoe" d="M38 117 C38 112 50 111 52 116 C52 119 39 120 38 117Z" fill="currentColor" stroke="none"/>
+    <path class="dial-shoe" d="M82 117 C82 112 70 111 68 116 C68 119 81 120 82 117Z" fill="currentColor" stroke="none"/>
+    <g class="dial-arm dial-arm-l"><path d="M23 64 C14 68 11 78 9 87" stroke-width="3"/><circle cx="8.6" cy="89.4" r="3.6" fill="currentColor" stroke="none"/></g>
+    <g class="dial-arm dial-arm-r"><path d="M97 64 C106 68 109 78 111 87" stroke-width="3"/><circle cx="111.4" cy="89.4" r="3.6" fill="currentColor" stroke="none"/></g>
+    <g class="dial-ant"><path d="M80 37 C84 28 90 22 99 19" stroke-width="2.4"/><circle class="dial-light" cx="101" cy="18.4" r="3.9" stroke="none"/></g>
+    <rect class="dial-case" x="22" y="37" width="76" height="54" rx="15" stroke-width="2.8"/>
+    <path d="M34 37 C34 31 40 28 46 28 L60 28" stroke-width="2.4" opacity=".55"/>
+    <g class="dial-face">
+      <path d="M36.5 52.5 L44 50.5" stroke-width="2.2"/>
+      <path d="M62 50.5 L54.5 52.5" stroke-width="2.2"/>
+      <g class="dial-eyes"><circle cx="41" cy="60" r="3.1" fill="currentColor" stroke="none"/><circle cx="57.5" cy="60" r="3.1" fill="currentColor" stroke="none"/></g>
+      <path class="dial-mouth" d="M42 75 Q49.3 68.5 56.6 75" stroke-width="2.6"/>
+      <path class="dial-tear" d="M38.6 66 C37.6 68.4 37 69.6 37 70.6 A1.7 1.7 0 0 0 40.4 70.6 C40.4 69.6 39.7 68.4 38.6 66Z" fill="currentColor" stroke="none"/>
+    </g>
+    <path d="M74 55 H88 M74 61.5 H88 M74 68 H88" stroke-width="2.2" opacity=".6"/>
+    <circle cx="81" cy="79" r="3.6" stroke-width="2" opacity=".6"/>
+  </g>
+</svg>`;
+    return wrap;
+  }
+  window.RC = { mascot, catHref, catFromPath, staticRadio, tosAccepted, WS, HTTP, uptime, fmBadge, catChip, CATEGORIES, icon, hydrateIcons, picUrl, picOk, picParts, isOv, themeUrl, THEME_IDS, flagEl, countryName, FLAGS, avatar, nameLine, onLobby, renderRooms, createRoom, roll, emojiImg, emojify, EMOJI_RE, emojiWake, setEmojiStill, emojiStill };
   let keyCtx = null;
   // every other button gets a soft tap; the round stage buttons have their own sounds
   const OWN_SOUND = "#hand-btn, #stage-btn, #leave-stage-btn, #mute-btn, #code-btn, #chat-toggle, #mini-mute";
