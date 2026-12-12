@@ -245,8 +245,9 @@
   }
   // what to show for a reaction key: the emoji, or null while it's unknown
   const reactShown = (k) => (isReactTag(k) ? reactFrom.get(k) || null : k);
+  let serverSeals = false; // the server said it takes sealed polls and reaction tags
   async function sendReact(id, em) {
-    if (isPrivate && e2ee && !isReactTag(em)) em = await tagOf(em);
+    if (isPrivate && e2ee && serverSeals && !isReactTag(em)) em = await tagOf(em);
     send({ t: "react", id, emoji: em });
   }
 
@@ -762,6 +763,7 @@
         setAudioRate(m.kbps);
         break;
       case "welcome":
+        serverSeals = !!m.sealed;
         clearTimeout(lostTimer); lostTimer = 0;
         if (lostShown) { lostShown = false; setTimeout(() => sysMsg("back on air"), 0); }
         const cameBack = !!dropped;
@@ -2768,7 +2770,7 @@
       run: (v) => {
         const q = v.q, a = v.a || "yes", b = v.b || "no";
         // a private channel's poll is sealed like its chat
-        if (isPrivate && e2ee) Promise.all([sealText(q), sealText(a), sealText(b)]).then(([qe, ae, be]) => send({ t: "poll", qe, ae, be }));
+        if (isPrivate && e2ee && serverSeals) Promise.all([sealText(q), sealText(a), sealText(b)]).then(([qe, ae, be]) => send({ t: "poll", qe, ae, be }));
         else send({ t: "poll", q, a, b });
       } },
     { name: "endpoll", staff: true, desc: "close the poll and post the result", run: () => send({ t: "poll", end: true }) },
