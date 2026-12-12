@@ -1137,6 +1137,7 @@
   }
 
   function render() {
+    syncJitter();
     const before = browsing ? new Map() : snapPeople();
     const stage = users.filter((u) => u.stage).sort((a, b) => (b.host - a.host) || (a.since - b.since));
     syncHands();
@@ -4321,6 +4322,25 @@
     midToTrack.clear();
   }
 
+  // A floor under the jitter buffer. Voices arrive in 40 ms packets, and a
+  // lost packet can be rebuilt from the copy carried in the next one, but
+  // only if the next one has arrived before the gap is played. Listeners get
+  // room for that (a dropped packet becomes a clean repair instead of a
+  // glitch) and hear the channel about a tenth of a second later, which
+  // nobody in the audience notices. On stage, where people talk back and
+  // forth, the floor stays short.
+  const jitterMs = () => { const m = myUser(); return m && m.stage ? 60 : 140; };
+  let jitterNow = 0;
+  function setJitter(r, ms) {
+    try { if ("jitterBufferTarget" in r) r.jitterBufferTarget = ms; else r.playoutDelayHint = ms / 1000; } catch {}
+  }
+  function syncJitter() {
+    const ms = jitterMs();
+    if (ms === jitterNow || !subPC) return;
+    jitterNow = ms;
+    for (const r of subPC.getReceivers()) setJitter(r, ms);
+  }
+
   function ensureSub() {
     if (subReady) return subReady;
     subPC = new RTCPeerConnection(pcConfig());
@@ -4329,9 +4349,7 @@
       const name = midToTrack.get(ev.transceiver.mid);
       const p = name && pulled.get(name);
       if (!p) return;
-      // a 50 ms floor under the jitter buffer: steady speech on uneven
-      // networks for a few milliseconds of extra delay
-      try { if ("jitterBufferTarget" in ev.receiver) ev.receiver.jitterBufferTarget = 50; else ev.receiver.playoutDelayHint = 0.05; } catch {}
+      setJitter(ev.receiver, jitterMs());
       const stream = new MediaStream([ev.track]);
       p.stream = stream;
       p.audio.srcObject = stream;
