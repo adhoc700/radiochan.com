@@ -1281,7 +1281,7 @@
   $("pin-x").addEventListener("click", (e) => { e.stopPropagation(); send({ t: "pin", id: null }); });
 
   // ---------- emoji picker ----------
-  let pickCb = null;
+  let pickCb = null, pickAnchor = null;
   function buildPicker(q) {
     const grid = $("emoji-grid");
     grid.textContent = "";
@@ -1315,12 +1315,32 @@
     buildPicker("");
     pop.hidden = false;
     document.body.classList.add("emoji-open");
-    const r = anchor.getBoundingClientRect(), w = pop.offsetWidth, h = pop.offsetHeight;
-    pop.style.left = Math.max(8, Math.min(r.right - w, innerWidth - w - 8)) + "px";
-    pop.style.top = (r.top - h - 8 > 8 ? r.top - h - 8 : Math.min(r.bottom + 8, innerHeight - h - 8)) + "px";
+    pickAnchor = anchor;
+    placePicker();
     if (matchMedia("(hover: hover)").matches) $("emoji-search").focus();
   }
-  function closePicker() { $("emoji-pop").hidden = true; document.body.classList.remove("emoji-open"); pickCb = null; }
+  // On a phone the picker is a sheet along the bottom. Opened from the chat box it
+  // sits right above the box instead, so the box (and what you picked) stays in view.
+  function placePicker() {
+    const pop = $("emoji-pop");
+    if (pop.hidden || !pickAnchor) return;
+    const box = pickAnchor.closest(".chat-box");
+    pop.style.bottom = pop.style.height = "";
+    if (matchMedia("(max-width: 720px)").matches) {
+      if (box) {
+        const top = box.getBoundingClientRect().top;
+        const vh = (window.visualViewport && visualViewport.height) || innerHeight;
+        pop.style.bottom = Math.max(8, innerHeight - top + 8) + "px";
+        pop.style.height = Math.max(160, Math.min(vh * 0.46, top - 16)) + "px";
+      }
+      return;
+    }
+    const r = (pickAnchor.isConnected && pickAnchor.offsetParent ? pickAnchor : box || pickAnchor).getBoundingClientRect();
+    const w = pop.offsetWidth, h = pop.offsetHeight;
+    pop.style.left = Math.max(8, Math.min(r.right - w, innerWidth - w - 8)) + "px";
+    pop.style.top = (r.top - h - 8 > 8 ? r.top - h - 8 : Math.min(r.bottom + 8, innerHeight - h - 8)) + "px";
+  }
+  function closePicker() { $("emoji-pop").hidden = true; document.body.classList.remove("emoji-open"); pickCb = null; pickAnchor = null; }
   $("emoji-grid").addEventListener("click", (e) => {
     const b = e.target.closest("button.emo");
     if (!b || !pickCb) return;
@@ -1343,6 +1363,7 @@
       inp.value = inp.value.slice(0, a) + em + inp.value.slice(b);
       inp.setSelectionRange(a + em.length, a + em.length);
       paintCount(); growInput();
+      requestAnimationFrame(placePicker);
     };
     cb.keepOpen = true;
     openPicker(e.currentTarget, cb);
@@ -1665,6 +1686,7 @@
     inp.classList.toggle("multi", h > 48);
     inp.style.overflowY = inp.scrollHeight > 132 ? "auto" : "hidden";
     paintMirror();
+    placePicker();
   }
   // ---------- who is typing: their pictures bunched up, like a little crowd ----------
   const typing = new Map();
@@ -3136,6 +3158,7 @@
   }
   function setChat(open) {
     document.body.classList.toggle("chat-open", open);
+    if (!open && pickAnchor && pickAnchor.closest(".chat")) closePicker();
     if (open) {
       unread = 0;
       renderUnread();
@@ -3153,6 +3176,7 @@
       const kb = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
       document.documentElement.style.setProperty("--kb", kb + "px");
       document.documentElement.style.setProperty("--vvh", vv.height + "px");
+      requestAnimationFrame(placePicker);
     };
     vv.addEventListener("resize", fit);
     vv.addEventListener("scroll", fit);
