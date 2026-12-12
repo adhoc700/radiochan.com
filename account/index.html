@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <!-- This page may only talk to this site, its room server, and the breach list (which only ever
+       gets the first 5 characters of a password's SHA-1 fingerprint, never the password). -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://api.radiochan.com wss://api.radiochan.com https://api.pwnedpasswords.com; worker-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'; frame-ancestors 'none'">
+  <meta name="referrer" content="no-referrer">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="theme-color" content="#0b0a0b">
+  <title>account · radiochan</title>
+  <meta name="description" content="an optional radiochan account: keep your username across devices. radiochan works without one.">
+  <link rel="icon" type="image/svg+xml" href="/assets/icon3.svg">
+  <link rel="icon" href="/favicon.ico" sizes="48x48">
+  <link rel="apple-touch-icon" href="/assets/icon3-apple-180.png">
+  <link rel="manifest" href="/site.webmanifest">
+  <link rel="preload" href="/assets/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/assets/style.css?v=98">
+  <link rel="stylesheet" href="/assets/account.css?v=1">
+</head>
+<body class="acct-page">
+  <header class="top">
+    <a href="/channels/" class="logo-link"><img class="logo-mark" src="/assets/icon3.svg" alt="" width="28" height="28"><img class="logo wordmark" src="/assets/wordmark.svg?v=2" alt="radiochan" width="134" height="22"></a>
+    <div class="top-right"><span class="online"><span class="dot"></span><span data-online>0</span> online</span></div>
+  </header>
+  <main class="acct-main">
+    <section class="acct-card" id="acct-card" aria-live="polite">
+      <div class="acct-glow" aria-hidden="true"></div>
+
+      <div id="acct-loading" class="acct-loading"><span class="acct-spin"></span></div>
+
+      <!-- signed out: sign in or make an account -->
+      <div id="acct-out" hidden>
+        <div class="acct-head">
+          <h1 id="acct-title">create your account</h1>
+          <p class="acct-sub" id="acct-sub">optional. keep your username on every device. radiochan works without one.</p>
+        </div>
+        <div class="acct-tabs" role="tablist">
+          <button type="button" role="tab" id="tab-up" class="acct-tab" aria-selected="true">create account</button>
+          <button type="button" role="tab" id="tab-in" class="acct-tab" aria-selected="false">sign in</button>
+          <span class="acct-tab-ink" aria-hidden="true"></span>
+        </div>
+
+        <form id="form-up" class="acct-form" novalidate autocomplete="on">
+          <div class="f">
+            <label for="up-user">username</label>
+            <div class="f-in with-pre"><span class="f-pre">@</span><input id="up-user" name="username" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="16" inputmode="text" required><span class="f-count" id="up-user-count">0/16</span></div>
+            <p class="f-note" id="up-user-note">3 to 16 characters: a-z, 0-9 and _. this is yours alone, and it can't be changed later</p>
+          </div>
+          <div class="f">
+            <label for="up-display">display name</label>
+            <div class="f-in"><input id="up-display" name="nickname" autocomplete="nickname" maxlength="20" spellcheck="false" required></div>
+            <p class="f-note" id="up-display-note">what people see in channels. you can change it any time</p>
+          </div>
+          <div class="f">
+            <label for="up-email">email</label>
+            <div class="f-in"><input id="up-email" name="email" type="email" autocomplete="email" autocapitalize="none" spellcheck="false" maxlength="254" required></div>
+            <p class="f-note" id="up-email-note">stored encrypted. never shown to anyone, never used for ads</p>
+          </div>
+          <div class="f">
+            <label for="up-pw">password</label>
+            <div class="f-in with-eye"><input id="up-pw" name="new-password" type="password" autocomplete="new-password" autocapitalize="none" spellcheck="false" maxlength="256" required><button type="button" class="f-eye" data-eye="up-pw" aria-label="show password"><i data-icon="eye" data-size="17"></i></button></div>
+            <div class="pw-meter" id="pw-meter" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+            <ul class="pw-checks" id="pw-checks">
+              <li data-c="len">at least 12 characters, or a few words</li>
+              <li data-c="guess">hard to guess</li>
+              <li data-c="mine">not your username, name or email</li>
+              <li data-c="leak">not in any known password leak</li>
+            </ul>
+          </div>
+          <div class="f" id="f-pw2" hidden>
+            <label for="up-pw2">type it once more</label>
+            <div class="f-in"><input id="up-pw2" name="confirm-password" type="password" autocomplete="new-password" autocapitalize="none" spellcheck="false" maxlength="256"></div>
+            <p class="f-note" id="up-pw2-note"></p>
+          </div>
+          <label class="acct-check"><input type="checkbox" id="up-age"><span class="box"><i data-icon="check" data-size="13"></i></span><span>i'm 18 or older and agree to the <a href="/terms/" target="_blank" rel="noopener">terms</a></span></label>
+          <p class="acct-warn" id="up-recover">write your password down somewhere safe. email recovery isn't switched on yet, so a lost password can't be reset.</p>
+          <p class="acct-error" id="up-error" role="alert" hidden></p>
+          <button class="btn primary block big acct-go" id="up-go" type="submit" disabled><span class="go-label">create account</span><span class="go-bar"></span></button>
+        </form>
+
+        <form id="form-in" class="acct-form" novalidate autocomplete="on" hidden>
+          <div class="f">
+            <label for="in-user">username</label>
+            <div class="f-in with-pre"><span class="f-pre">@</span><input id="in-user" name="username" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="17" required></div>
+          </div>
+          <div class="f">
+            <label for="in-pw">password</label>
+            <div class="f-in with-eye"><input id="in-pw" name="password" type="password" autocomplete="current-password" autocapitalize="none" spellcheck="false" maxlength="256" required><button type="button" class="f-eye" data-eye="in-pw" aria-label="show password"><i data-icon="eye" data-size="17"></i></button></div>
+          </div>
+          <p class="acct-error" id="in-error" role="alert" hidden></p>
+          <button class="btn primary block big acct-go" id="in-go" type="submit"><span class="go-label">sign in</span><span class="go-bar"></span></button>
+        </form>
+
+        <p class="acct-how"><i data-icon="lock" data-size="14"></i><span>your password never leaves this device, not even scrambled. radiochan only keeps a lock it fits, so there's nothing to leak. <a href="#how" id="how-link">how it works</a></span></p>
+      </div>
+
+      <!-- signed in -->
+      <div id="acct-in" hidden>
+        <div class="acct-head me-head">
+          <div class="me-badge" id="me-badge" aria-hidden="true"></div>
+          <div>
+            <h1 id="me-display"></h1>
+            <p class="acct-sub" id="me-user"></p>
+          </div>
+        </div>
+        <div class="me-rows">
+          <form class="me-row" id="form-name" novalidate>
+            <label for="me-name">display name</label>
+            <div class="f-in"><input id="me-name" autocomplete="nickname" maxlength="20" spellcheck="false"><button class="btn slim" id="me-name-go" type="submit" disabled>save</button></div>
+            <p class="f-note" id="me-name-note"></p>
+          </form>
+          <div class="me-row"><span class="me-k">email</span><span class="me-v" id="me-email"></span></div>
+          <div class="me-row"><span class="me-k">member since</span><span class="me-v" id="me-since"></span></div>
+          <div class="me-row"><span class="me-k">signed in on</span><span class="me-v" id="me-sessions"></span></div>
+        </div>
+        <div class="me-acts">
+          <a class="btn primary" href="/channels/">browse channels</a>
+          <button class="btn" type="button" id="me-pw-btn"><i data-icon="key" data-size="15"></i> change password</button>
+          <button class="btn" type="button" id="me-out"><i data-icon="leave" data-size="15"></i> sign out</button>
+          <button class="btn ghost" type="button" id="me-out-all">sign out everywhere</button>
+        </div>
+
+        <form id="form-pw" class="acct-form me-sub" novalidate hidden>
+          <h2>change password</h2>
+          <input type="text" name="username" autocomplete="username" id="pw-user" hidden>
+          <div class="f">
+            <label for="pw-old">current password</label>
+            <div class="f-in with-eye"><input id="pw-old" type="password" autocomplete="current-password" maxlength="256"><button type="button" class="f-eye" data-eye="pw-old" aria-label="show password"><i data-icon="eye" data-size="17"></i></button></div>
+          </div>
+          <div class="f">
+            <label for="pw-new">new password</label>
+            <div class="f-in with-eye"><input id="pw-new" type="password" autocomplete="new-password" maxlength="256"><button type="button" class="f-eye" data-eye="pw-new" aria-label="show password"><i data-icon="eye" data-size="17"></i></button></div>
+            <div class="pw-meter" id="pw-meter2" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+            <ul class="pw-checks" id="pw-checks2">
+              <li data-c="len">at least 12 characters, or a few words</li>
+              <li data-c="guess">hard to guess</li>
+              <li data-c="mine">not your username, name or email</li>
+              <li data-c="leak">not in any known password leak</li>
+            </ul>
+          </div>
+          <p class="f-note">every other device gets signed out.</p>
+          <p class="acct-error" id="pw-error" role="alert" hidden></p>
+          <div class="me-sub-acts"><button class="btn ghost" type="button" id="pw-cancel">cancel</button><button class="btn primary acct-go" id="pw-go" type="submit" disabled><span class="go-label">change password</span><span class="go-bar"></span></button></div>
+        </form>
+
+        <form id="form-del" class="acct-form me-sub" novalidate hidden>
+          <h2>delete account</h2>
+          <p class="f-note">your username, email and sign-ins are erased right away. this can't be undone.</p>
+          <input type="text" name="username" autocomplete="username" id="del-user" hidden>
+          <div class="f">
+            <label for="del-pw">password</label>
+            <div class="f-in"><input id="del-pw" type="password" autocomplete="current-password" maxlength="256"></div>
+          </div>
+          <p class="acct-error" id="del-error" role="alert" hidden></p>
+          <div class="me-sub-acts"><button class="btn ghost" type="button" id="del-cancel">cancel</button><button class="btn danger acct-go" id="del-go" type="submit"><span class="go-label">delete my account</span><span class="go-bar"></span></button></div>
+        </form>
+        <p class="me-del"><button type="button" class="linkish" id="me-del-btn">delete account</button></p>
+      </div>
+    </section>
+
+    <section class="acct-explain" id="how" hidden>
+      <h2>how your password is kept</h2>
+      <ol>
+        <li><b>it stays on your device.</b> when you type it, your browser blinds it with a random number before anything is sent. radiochan's server adds its own secret to the blinded version without being able to see through it.</li>
+        <li><b>your device turns that into a key.</b> it runs argon2id, a deliberately slow scrambler that needs 64 MB of memory per try, then makes a signing key from the result. only the public half, a lock, is stored.</li>
+        <li><b>signing in proves you hold the key.</b> the server sends a one-time challenge and your device signs it. nothing reusable crosses the network.</li>
+      </ol>
+      <p>so radiochan never has your password or anything that could be turned back into it. a stolen copy of the database can't even be used to test guesses without the server's separate secret, and every guess would still cost a full argon2id run. emails are stored encrypted, and you stay signed in with a cookie that page scripts can't read.</p>
+    </section>
+  </main>
+  <footer class="site-foot"><span>© 2026 radiochan</span><a href="/about/">about</a><a href="/terms/">terms of service</a></footer>
+  <script src="/assets/config.js?v=16"></script>
+  <script src="/assets/common.js?v=65"></script>
+  <script src="/assets/account.js?v=1"></script>
+</body>
+</html>

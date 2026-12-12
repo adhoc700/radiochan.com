@@ -487,7 +487,7 @@
   else openTuneIn();
 
   function sendJoin() {
-    send({ t: "join", name: localStorage.getItem("rc_name"), pic: localStorage.getItem("rc_pic") || "", ring: myRing(), deviceId, hostToken, dm: dmAllowed() ? RCDM.pub() : "", back: dropped || undefined });
+    send({ t: "join", name: localStorage.getItem("rc_name"), guest: RC.signedInAs() ? undefined : RC.guestHandle(), pic: localStorage.getItem("rc_pic") || "", ring: myRing(), deviceId, hostToken, dm: dmAllowed() ? RCDM.pub() : "", back: dropped || undefined });
   }
 
   function showJoinError(text) {
@@ -1386,6 +1386,14 @@
     const col = document.createElement("div");
     col.className = "prof-col";
     col.appendChild(nameLine(u));
+    // their @username if they have an account, or the temporary guest handle
+    if (u.user || u.guest) {
+      const h = document.createElement("div");
+      h.className = "pcard-handle";
+      h.style.cssText = "font-size:.76rem;color:var(--muted);text-transform:none;margin-top:.1rem";
+      h.textContent = u.user ? "@" + u.user : "@" + u.guest + " · guest";
+      col.appendChild(h);
+    }
     title.append(pp, col);
     main.appendChild(title);
     card.append(ban, main);
