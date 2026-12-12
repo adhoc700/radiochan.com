@@ -980,6 +980,7 @@
 
     if (u.id === me) {
       add("user", "Profile", openProfile);
+      add("smile", RC.emojiStill() ? "Play animated emojis" : "Stop animated emojis", () => RC.setEmojiStill(!RC.emojiStill()));
       add(dmAllowed() ? "chatOff" : "chat", dmAllowed() ? "Turn off direct messages" : "Turn on direct messages", () => setDmAllowed(!dmAllowed()));
       roleChips(u, menu);
       if (u.stage) add("down", "Leave stage", () => send({ t: "leaveStage" }));
@@ -1718,7 +1719,7 @@
       const b = document.createElement("button");
       b.type = "button";
       b.className = "emo";
-      b.appendChild(RC.emojiImg(em));
+      b.appendChild(RC.emojiImg(em, { still: true }));
       b.title = ":" + names.split(" ")[0] + ":";
       b.dataset.e = em;
       grid.appendChild(b);
@@ -1768,6 +1769,8 @@
     if (!keep) closePicker();
   });
   $("emoji-search").addEventListener("input", (e) => buildPicker(e.target.value));
+  // the animated ones come to life under the pointer
+  $("emoji-grid").addEventListener("pointerover", (e) => { const b = e.target.closest("button.emo"); if (b && b.firstChild) RC.emojiWake(b.firstChild); });
   $("emoji-pop").addEventListener("click", (e) => e.stopPropagation());
   document.addEventListener("click", () => { if (!$("emoji-pop").hidden) closePicker(); });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") closePicker(); });
@@ -2061,7 +2064,7 @@
         const d = document.createElement("span"); d.className = "sug-desc"; d.textContent = it.desc;
         b.appendChild(d);
       } else if (sugTok.kind === "emoji") {
-        b.append(RC.emojiImg(it.em), document.createTextNode(` :${it.name}:`));
+        b.append(RC.emojiImg(it.em, { still: true }), document.createTextNode(` :${it.name}:`));
       } else if (it.id === "host") {
         const ic = document.createElement("span"); ic.className = "sug-pfp sug-ico"; ic.appendChild(icon("crown", 14));
         const n = document.createElement("span"); n.className = "sug-name"; n.textContent = "@host";

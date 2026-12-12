@@ -104,21 +104,68 @@
     const cps = [...em].map((c) => c.codePointAt(0).toString(16));
     return (cps.includes("200d") ? cps : cps.filter((c) => c !== "fe0f")).join("-");
   }
-  function emojiImg(em) {
+  // The most used ones also come animated (Noto Animated Emoji by Google,
+  // CC BY 4.0), small looping files hosted here. They play wherever an
+  // emoji is shown, like emotes, unless someone turns them off or their
+  // system asks for less motion.
+  const ANIM = new Set((
+    "1f308 1f31f 1f37f 1f389 1f38a 1f3af 1f3b6 1f3c6 1f410 1f440 1f44b 1f44d 1f44e 1f44f 1f47b 1f47d " +
+    "1f47f 1f480 1f48e 1f494 1f496 1f499 1f49a 1f49b 1f49c 1f4a1 1f4a5 1f4a9 1f4aa 1f4ab 1f4af 1f525 " +
+    "1f5a4 1f5ff 1f600 1f601 1f602 1f603 1f604 1f605 1f606 1f607 1f608 1f609 1f60a 1f60b 1f60c 1f60d " +
+    "1f60e 1f60f 1f610 1f611 1f612 1f613 1f614 1f615 1f616 1f618 1f61b 1f61c 1f61d 1f61e 1f61f 1f620 " +
+    "1f621 1f622 1f623 1f624 1f625 1f626 1f628 1f629 1f62a 1f62b 1f62c 1f62d 1f62e-200d-1f4a8 1f62e " +
+    "1f62f 1f630 1f631 1f632 1f633 1f634 1f635-200d-1f4ab 1f635 1f636-200d-1f32b-fe0f 1f636 1f637 1f638 " +
+    "1f639 1f63a 1f63b 1f63c 1f63f 1f640 1f641 1f642 1f643 1f644 1f648 1f64c 1f64f 1f680 1f90d 1f910 " +
+    "1f911 1f913 1f914 1f916 1f917 1f918 1f91e 1f91f 1f920 1f921 1f922 1f923 1f924 1f927 1f928 1f929 " +
+    "1f92a 1f92b 1f92c 1f92d 1f92e 1f92f 1f970 1f971 1f973 1f974 1f975 1f976 1f979 1f97a 1f9d0 1f9e1 " +
+    "1fae0 1fae1 1fae2 1fae3 1fae4 1fae5 1faf6 2615 26a1 2728 2764-fe0f-200d-1f525 2764 2b50"
+  ).split(" "));
+  const stillPref = () => localStorage.getItem("rc_emoji_still") === "1" || matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let still = stillPref();
+  function setEmojiStill(on) {
+    localStorage.setItem("rc_emoji_still", on ? "1" : "0");
+    still = stillPref();
+    for (const img of document.querySelectorAll("img.emoji[data-anim]")) img.src = still ? img.dataset.still : img.dataset.anim;
+  }
+  const emojiStill = () => still;
+  function emojiImg(em, opts) {
     const img = document.createElement("img");
     img.className = "emoji";
     img.alt = em;
     img.draggable = false;
     img.loading = "lazy";
     img.decoding = "async";
+    const file = emojiFile(em);
+    if (ANIM.has(file) && !(opts && opts.still)) {
+      img.dataset.anim = `/assets/anim/${file}.webp?v=1`;
+      img.dataset.still = `/assets/twemoji/${file}.svg`;
+      img.classList.add("anim");
+      if (!still) {
+        img.onerror = () => { img.onerror = null; img.removeAttribute("data-anim"); img.src = `/assets/twemoji/${file}.svg`; };
+        img.src = img.dataset.anim;
+        return img;
+      }
+    }
     // if this one has no artwork, fall back to the plain character
     img.onerror = () => {
       const alt = `/assets/twemoji/${[...em].map((c) => c.codePointAt(0).toString(16)).filter((c) => c !== "fe0f").join("-")}.svg`;
       if (!img.dataset.retry && !img.src.endsWith(alt)) { img.dataset.retry = "1"; img.src = alt; }
       else img.replaceWith(document.createTextNode(em));
     };
-    img.src = `/assets/twemoji/${emojiFile(em)}.svg`;
+    img.src = `/assets/twemoji/${file}.svg`;
     return img;
+  }
+  // Pictures that show an emoji still until you point at them (the picker,
+  // suggestions) wake up under the pointer.
+  function emojiWake(img) {
+    const file = img.alt && emojiFile(img.alt);
+    if (!file || !ANIM.has(file) || still) return;
+    if (img.dataset.waking) return;
+    const s = img.src, host = img.closest("button") || img;
+    img.dataset.waking = "1";
+    img.src = `/assets/anim/${file}.webp?v=1`;
+    const back = () => { img.src = s; delete img.dataset.waking; host.removeEventListener("pointerleave", back); };
+    host.addEventListener("pointerleave", back);
   }
   // Append text to el, with every emoji in it drawn as artwork.
   function emojify(el, text) {
@@ -554,7 +601,7 @@
   // tunes in, and remembered in this browser.
   const tosAccepted = () => localStorage.getItem("rc_tos") === "1";
 
-  window.RC = { tosAccepted, WS, HTTP, uptime, fmBadge, catChip, CATEGORIES, icon, hydrateIcons, picUrl, picOk, picParts, isOv, themeUrl, THEME_IDS, flagEl, countryName, FLAGS, avatar, nameLine, onLobby, renderRooms, createRoom, roll, emojiImg, emojify, EMOJI_RE };
+  window.RC = { tosAccepted, WS, HTTP, uptime, fmBadge, catChip, CATEGORIES, icon, hydrateIcons, picUrl, picOk, picParts, isOv, themeUrl, THEME_IDS, flagEl, countryName, FLAGS, avatar, nameLine, onLobby, renderRooms, createRoom, roll, emojiImg, emojify, EMOJI_RE, emojiWake, setEmojiStill, emojiStill };
   let keyCtx = null;
   // every other button gets a soft tap; the round stage buttons have their own sounds
   const OWN_SOUND = "#hand-btn, #stage-btn, #leave-stage-btn, #mute-btn, #code-btn, #chat-toggle, #mini-mute";
