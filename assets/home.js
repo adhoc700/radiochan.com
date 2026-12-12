@@ -1,7 +1,7 @@
 (() => {
   "use strict";
   const $ = (id) => document.getElementById(id);
-  RC.renderRooms($("rooms-list"), $("cat-tabs"), { search: $("room-search"), sortEl: $("sort-tabs") });
+  RC.renderRooms($("rooms-list"), $("cat-tabs"), { search: $("room-search"), sortEl: $("sort-tabs"), filter: RC.catFromPath(location.pathname) || "foryou", linkTabs: true });
 
   const dlg = $("create-dialog");
   // create stays dimmed until there's a name, so it's clear when it will work
