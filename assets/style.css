@@ -2392,3 +2392,12 @@ textarea.prof-bio { width: 100%; resize: none; min-height: 4.6rem; line-height: 
 @media (hover: none) { .emb-close { opacity: .85; } }
 @keyframes emb-in { from { opacity: 0; transform: scale(.98); } to { opacity: 1; transform: none; } }
 body.dm-on .emb-float { display: none; }
+
+/* v78: about page */
+.about .lede { font-size: 1.08rem; color: #ece6e9; margin: .4rem 0 1.2rem; }
+.about h3 { font-size: .95rem; margin: 1.3rem 0 .25rem; color: #fff; text-transform: none; }
+.about ul { padding-left: 1.1rem; }
+.about li { margin: .35rem 0; }
+.about a:not(.btn) { color: #ff8a8d; text-decoration: none; }
+.about a:not(.btn):hover { text-decoration: underline; }
+.about .about-foot { margin-top: 2.2rem; font-size: .85rem; }
