@@ -15,7 +15,22 @@
   // Private channels: the key is the #k=... part of the invite link.
   const KEY_B64 = (location.hash.match(/[#&]k=([A-Za-z0-9_-]{43})/) || [])[1] || "";
   // the link people share: it goes through the room server, which adds the preview card and forwards here
-  const LINK = `${window.RC.HTTP}/join/${CODE}${KEY_B64 ? "#k=" + KEY_B64 : ""}`;
+  // The link people share: the site's own address with the channel's title
+  // after the code, like radiochan.com/channel/ab12cd/late-night-talk. Private
+  // channels leave the title out, so a link seen in passing gives nothing away;
+  // their key stays after the #, which never leaves the browser.
+  const slugOf = (t) => String(t || "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "").slice(0, 48).replace(/-+$/, "");
+  const shareLink = () => {
+    const slug = isPrivate ? "" : slugOf(nowTitle);
+    return `https://www.radiochan.com/channel/${CODE}/${slug ? encodeURIComponent(slug).replace(/%2D/g, "-") : ""}${KEY_B64 ? "#k=" + KEY_B64 : ""}`;
+  };
+  // the address bar shows the same tidy link
+  function tidyAddress() {
+    const slug = isPrivate ? "" : slugOf(nowTitle);
+    const path = `/channel/${CODE}/${slug ? encodeURIComponent(slug).replace(/%2D/g, "-") : ""}`;
+    if (location.pathname !== path) { try { history.replaceState(history.state, "", path + location.search + location.hash); } catch {} }
+  }
   $("join-code").textContent = `radiochan.com/channel/${CODE}`;
   $("room-code").textContent = CODE;
 
@@ -130,6 +145,7 @@
   }
   function onPrivate(m) {
     isPrivate = !!m.private;
+    tidyAddress();
     $("enc-voice").lastChild.textContent = isPrivate ? " voice aes-256-gcm end-to-end encrypted" : " voice dtls-srtp aes-gcm encrypted in transit";
     $("enc-chat").lastChild.textContent = isPrivate ? " chat aes-256-gcm end-to-end encrypted" : " chat tls 1.3 encrypted in transit";
     $("enc-voice").classList.toggle("e2e", isPrivate);
@@ -369,7 +385,7 @@
 
   function setTitle(t, fm) {
     if (!t) return;
-    nowTitle = t; nowFm = fm || nowFm;
+    nowTitle = t; nowFm = fm || nowFm; tidyAddress();
     paintMediaSession();
     $("join-name").textContent = t;
     $("join-name").classList.add("quoted");
@@ -422,6 +438,16 @@
         if (m.added) floatEmoji(m.emoji, m.by);
         break;
       }
+      case "edit": {
+        const c = chat.find((x) => x.id === m.id);
+        if (c) {
+          c.text = m.text || ""; c.edited = m.edited;
+          for (const o of chat) if (o.replyTo === c.id && m.text) o.replySnippet = m.text.slice(0, 80);
+          if (m.enc) { c.enc = m.enc; c.opened = false; c.text = ""; if (e2ee) openChat(c, false); }
+          queueChatRender();
+        }
+        break;
+      }
       case "del": {
         const c = chat.find((x) => x.id === m.id);
         if (c) { c.deleted = true; c.text = ""; delete c.enc; delete c.reactions; c.mentions = []; queueChatRender(); }
@@ -432,8 +458,8 @@
         break;
       case "pin":
         setPin(m.pin);
-        setPoll(m.poll);
-        setTimer(m.timer);
+        if ("poll" in m) setPoll(m.poll);
+        if ("timer" in m) setTimer(m.timer);
         break;
       case "closed":
         closeReason = m.reason || "";
@@ -928,8 +954,9 @@
 
   $("code-btn").addEventListener("click", async () => {
     uiSound("copy");
-    try { await navigator.clipboard.writeText(LINK); toast("channel link copied"); }
-    catch { toast(LINK); }
+    const link = shareLink();
+    try { await navigator.clipboard.writeText(link); toast("channel link copied"); }
+    catch { toast(link); }
   });
 
   // ---------- chat ----------
@@ -988,6 +1015,64 @@
     }
     if (stick) log.scrollTop = log.scrollHeight;
     renderPin();
+    if (editing && editing.focused) { const ta = editing.ta; ta.focus({ preventScroll: true }); ta.setSelectionRange(editing.s0, editing.s1); }
+  }
+  // a tap anywhere outside a message puts its buttons away again
+  document.addEventListener("click", (e) => {
+    if (e.target.closest && e.target.closest(".msg")) return;
+    for (const o of document.querySelectorAll(".msg.show-acts")) o.classList.remove("show-acts");
+  });
+
+  // ---------- editing your own messages, in place ----------
+  let editing = null; // { id, box, ta, focused, s0, s1 }
+  function startEdit(c) {
+    if (editing) cancelEdit();
+    const box = document.createElement("div");
+    box.className = "edit-box";
+    const ta = document.createElement("textarea");
+    ta.rows = 1;
+    ta.maxLength = CHAT_MAX;
+    ta.value = c.text;
+    ta.setAttribute("aria-label", "edit message");
+    const hint = document.createElement("div");
+    hint.className = "edit-hint";
+    const mk = (label, fn) => { const a = document.createElement("button"); a.type = "button"; a.textContent = label; a.addEventListener("click", (e) => { e.stopPropagation(); fn(); }); return a; };
+    hint.append(document.createTextNode("escape to "), mk("cancel", cancelEdit), document.createTextNode(" · enter to "), mk("save", saveEdit));
+    box.append(ta, hint);
+    box.addEventListener("click", (e) => e.stopPropagation());
+    const grow = () => { ta.style.height = "auto"; ta.style.height = Math.min(ta.scrollHeight, 180) + "px"; };
+    const keep = () => { editing.s0 = ta.selectionStart; editing.s1 = ta.selectionEnd; };
+    ta.addEventListener("input", () => { grow(); keep(); });
+    ta.addEventListener("keyup", keep);
+    ta.addEventListener("click", keep);
+    ta.addEventListener("focus", () => { if (editing) editing.focused = true; });
+    ta.addEventListener("blur", () => setTimeout(() => { if (editing && document.activeElement !== ta && ta.isConnected) editing.focused = false; }, 0));
+    ta.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); cancelEdit(); }
+      else if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); saveEdit(); }
+    });
+    editing = { id: c.id, box, ta, focused: true, s0: c.text.length, s1: c.text.length };
+    queueChatRender();
+    requestAnimationFrame(() => requestAnimationFrame(grow));
+  }
+  function cancelEdit() {
+    if (!editing) return;
+    editing = null;
+    queueChatRender();
+    $("chat-input").focus({ preventScroll: true });
+  }
+  function saveEdit() {
+    if (!editing) return;
+    const c = chat.find((x) => x.id === editing.id);
+    const v = editing.ta.value.trim();
+    if (!c) return cancelEdit();
+    // an emptied message is deleted, like discord
+    if (!v) { send({ t: "del", id: c.id }); return cancelEdit(); }
+    if (v !== c.text) {
+      if (isPrivate) { if (e2ee) sealText(v).then((enc) => send({ t: "edit", id: c.id, enc })); }
+      else send({ t: "edit", id: c.id, text: v });
+    }
+    cancelEdit();
   }
 
   function jumpTo(id) {
@@ -1058,14 +1143,15 @@
       b.className = "icon-btn" + (bad ? " bad" : "");
       b.title = title;
       b.appendChild(icon(ic, 15));
-      b.addEventListener("click", (e) => { e.stopPropagation(); fn(e); });
+      b.addEventListener("click", (e) => { e.stopPropagation(); row.classList.remove("show-acts"); fn(e); b.blur(); });
       acts.appendChild(b);
     };
     act("smile", "React", (e) => { if (!me) return openTuneIn(); openPicker(e.currentTarget, (em) => send({ t: "react", id: c.id, emoji: em })); });
     act("reply", "Reply", () => startReply(c));
     if (!isMine(c)) act("flag", "Report", () => { if (!me) return openTuneIn(); if (confirmInline("report this message to the hosts?", "report")) send({ t: "reportMsg", id: c.id }); });
     if (amHost || amMod) act("pin", pin && pin.id === c.id ? "Unpin" : "Pin", () => send({ t: "pin", id: pin && pin.id === c.id ? null : c.id }));
-    if (isMine(c) || amHost || amMod) act("trash", "Delete", () => { if (confirmInline("delete this message?", "delete")) send({ t: "del", id: c.id }); }, true);
+    if (isMine(c) && !stickerOf(c.text) && !(c.enc && c.text === "")) act("pencil", "Edit", () => startEdit(c));
+    if (isMine(c) || amHost || amMod) act("trash", "Delete", () => send({ t: "del", id: c.id }), true);
     head.appendChild(acts);
 
     if (c.replyTo) {
@@ -1089,8 +1175,16 @@
       const one = shown.trim().match(RC.EMOJI_RE);
       if (one && one.length === 1 && one[0] === shown.trim()) t.classList.add("jumbo");
       renderRich(t, shown);
+      if (c.edited) {
+        const ed = document.createElement("span");
+        ed.className = "edited";
+        ed.textContent = "(edited)";
+        ed.title = "edited " + new Date(c.edited).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+        t.appendChild(ed);
+      }
     }
-    body.appendChild(t);
+    if (editing && editing.id === c.id) { body.appendChild(editing.box); row.classList.add("editing"); }
+    else body.appendChild(t);
 
     const rx = c.reactions ? Object.entries(c.reactions) : [];
     if (rx.length) {
@@ -1109,7 +1203,9 @@
       body.appendChild(bar);
     }
     row.append(pf, body);
+    // on touch screens a tap shows a message's buttons; with a mouse, hovering does
     row.addEventListener("click", () => {
+      if (!matchMedia("(hover: none)").matches || row.classList.contains("editing")) return;
       for (const o of document.querySelectorAll(".msg.show-acts")) if (o !== row) o.classList.remove("show-acts");
       row.classList.toggle("show-acts");
     });
@@ -1961,7 +2057,14 @@
     $("reply-bar").hidden = true;
   }
   $("reply-cancel").addEventListener("click", cancelReply);
-  $("chat-input").addEventListener("keydown", (e) => { if (e.key === "Escape") cancelReply(); });
+  $("chat-input").addEventListener("keydown", (e) => {
+    if (e.key === "Escape") cancelReply();
+    // up arrow in an empty box edits your last message, like discord
+    if (e.key === "ArrowUp" && !e.target.value && suggest.hidden && !cmdOn) {
+      const c = [...chat].reverse().find((x) => !x.sys && !x.deleted && isMine(x) && !stickerOf(x.text) && x.text);
+      if (c) { e.preventDefault(); startEdit(c); }
+    }
+  });
 
   $("chat-form").addEventListener("submit", (e) => {
     e.preventDefault();
