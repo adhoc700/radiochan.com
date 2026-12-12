@@ -2676,7 +2676,7 @@ img.wordmark { display: block; width: auto; user-select: none; -webkit-user-drag
   background: linear-gradient(rgba(255,255,255,.08), rgba(255,255,255,0)), linear-gradient(165deg, var(--pc1), var(--pc2));
   --pc-ink: #171214; --pc-mute: rgba(20,14,16,.66); --pc-btn: rgba(0,0,0,.08); --pc-btn-h: rgba(0,0,0,.14); --pc-line: rgba(0,0,0,.12); --pc-bad: #9e0f16;
 }
-.menu.pcard-menu, .menu.pcard-menu .nameline, .menu.pcard-menu .nameline .name { color: var(--pc-ink); }
+.menu.pcard-menu, .menu.pcard-menu .nameline, .menu.pcard-menu .nameline .uname { color: var(--pc-ink); }
 .menu.pcard-menu.tinted .banner-fill::after { background: linear-gradient(180deg, rgba(0,0,0,0) 35%, color-mix(in srgb, var(--pc1) 70%, transparent) 100%); }
 .menu.pcard-menu.tinted .pfp.menu-pfp { box-shadow: 0 0 0 4px color-mix(in srgb, var(--pc1) 80%, #000); }
 .menu.pcard-menu.tinted.light .pfp.menu-pfp { box-shadow: 0 0 0 4px var(--pc1); }

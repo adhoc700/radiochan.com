@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="robots" content="noindex"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>lab: profile cards</title>
-<link rel="stylesheet" href="/assets/style.css?v=90">
+<link rel="stylesheet" href="/assets/style.css?v=91">
 <style>body{padding:20px;display:flex;flex-wrap:wrap;gap:20px;align-items:flex-start}.menu{position:relative!important;display:block}</style>
 </head><body>
 <script src="/assets/common.js?v=57"></script>
@@ -17,7 +17,7 @@ rings.forEach((ring, i) => {
     menu.style.setProperty("--pc1", a); menu.style.setProperty("--pc2", b);
     menu.classList.add("tinted"); if ((lum(a) + lum(b)) / 2 > 0.33) menu.classList.add("light");
   }
-  menu.innerHTML = `<div class="pcard"><div class="pcard-banner banner-fill"></div><div class="pcard-main"><div class="title prof-head"><span class="pfp menu-pfp">ad</span><div class="prof-col"><div class="nameline"><span class="name">person${i}</span></div><div class="menu-bio"><p class="bio-text">just here for the debates and the music</p></div></div></div><div class="vvol"><span class="vvol-val">100%</span><div class="vvol-track"><div class="vvol-fill" style="height:50%"></div><div class="vvol-mark"></div><div class="vvol-knob" style="bottom:50%"></div></div></div></div></div>
+  menu.innerHTML = `<div class="pcard"><div class="pcard-banner banner-fill"></div><div class="pcard-main"><div class="title prof-head"><span class="pfp menu-pfp">ad</span><div class="prof-col"><div class="nameline"><span class="uname">person${i}</span></div><div class="menu-bio"><p class="bio-text">just here for the debates and the music</p></div></div></div><div class="vvol"><span class="vvol-val">100%</span><div class="vvol-track"><div class="vvol-fill" style="height:50%"></div><div class="vvol-mark"></div><div class="vvol-knob" style="bottom:50%"></div></div></div></div></div>
   <div class="pcard-acts"><button class="menu-msg">Message</button></div>
   <div class="menu-roles"><div class="menu-roles-h">role</div><div class="menu-roles-row"><span class="role-tag custom pick on" style="--role:#46a758">agree</span><span class="role-tag custom pick" style="--role:#e5484d">disagree</span><span class="role-tag custom pick" style="--role:#8b8d98">undecided</span><button class="role-new-chip">+ new role</button></div></div>
   <div class="pcard-list"><button>Bring to stage</button><button>Mute in chat</button><button>Make mod</button><button class="bad">Kick</button><button class="bad">Ban</button><button class="bad">Block</button><button class="bad">Report</button></div>`;
