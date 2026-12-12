@@ -234,7 +234,8 @@
   }
   // every emoji the picker offers, worked out a few hundred at a time
   async function buildReactTags() {
-    const list = (window.RC_EMOJI && RC_EMOJI.list) || [];
+    const base = ((window.RC_EMOJI && RC_EMOJI.list) || []).map((x) => x[0]);
+    const list = base.concat(base.filter((em) => RC.animOk(em)).map((em) => em + RC.ANIM_MARK)).map((em) => [em]);
     for (let i = 0; i < list.length; i += 300) {
       await Promise.all(list.slice(i, i + 300).map((x) => tagOf(x[0])));
       await new Promise((r) => setTimeout(r, 0));
@@ -1987,11 +1988,12 @@
     t.className = "text";
     const stick = !c.deleted && stickerOf(c.text);
     if (c.enc && c.text === "") t.textContent = c.locked ? "sealed. its key hasn't reached you" : e2ee ? "…" : "encrypted message";
-    else if (stick) { t.classList.add("sticker-line"); t.appendChild(stickerImg(stick)); }
+    else if (stick) { t.classList.add("sticker-line"); t.appendChild(chatPic(stick)); }
     else {
       const shown = withEmoji(c.text);
-      const one = shown.trim().match(RC.EMOJI_RE);
-      if (one && one.length === 1 && one[0] === shown.trim()) t.classList.add("jumbo");
+      const bare = shown.replace(/\u2063/g, "").trim();
+      const one = bare.match(RC.EMOJI_RE);
+      if (one && one.length === 1 && one[0] === bare) t.classList.add("jumbo");
       renderRich(t, shown);
       if (c.edited) {
         const ed = document.createElement("span");
@@ -2244,10 +2246,118 @@
 
   // ---------- pictures: one library for profile pictures and stickers ----------
   const stickerOf = (text) => { const m = /^\[sticker:([a-z0-9-]{1,60})\]$/.exec(text || ""); return m && (PIC_NAMES.has(m[1]) || RC.isOv(m[1])) ? m[1] : ""; };
+  // Pictures in chat keep their own shape, inside a box. The shape is
+  // remembered, so a picture drawn again (the log redraws) is sized at once.
+  var stickerAR = new Map(); // var: the log can be drawn before this line runs
+  function sizeSticker(im, ar) {
+    const w = Math.round(Math.min(240, 220 * ar));
+    im.style.width = w + "px"; im.style.aspectRatio = String(ar);
+  }
   function stickerImg(name) {
     const im = document.createElement("img");
     im.className = "sticker"; im.alt = RC.isOv(name) ? "sticker" : name.replace(/-\d+$/, "").replace(/-/g, " "); im.title = im.alt; im.draggable = false; im.loading = "lazy";
+    im.dataset.n = name;
+    const ar = stickerAR && stickerAR.get(name);
+    if (ar) { sizeSticker(im, ar); im.classList.add("sized"); }
+    im.addEventListener("load", () => {
+      if (!im.naturalWidth || !im.naturalHeight || im.classList.contains("sized")) return;
+      const a = Math.min(3, Math.max(1 / 3, im.naturalWidth / im.naturalHeight));
+      if (stickerAR) stickerAR.set(name, a);
+      const log = im.closest(".chat-log");
+      const near = log && log.scrollHeight - log.scrollTop - log.clientHeight < 260;
+      sizeSticker(im, a); im.classList.add("sized");
+      if (near) log.scrollTop = log.scrollHeight;
+    });
     im.src = RC.picUrl(name);
+    return im;
+  }
+  // ---------- a picture in chat, opened large: zoom with the wheel, a pinch or
+  // a double tap, drag to look around; a tap outside or escape closes it ----------
+  function openLightbox(name, alt) {
+    const lb = document.createElement("div");
+    lb.className = "lightbox"; lb.setAttribute("role", "dialog"); lb.setAttribute("aria-label", "picture");
+    const im = document.createElement("img");
+    im.className = "lb-img"; im.alt = alt || "picture"; im.draggable = false;
+    let triedSmall = false;
+    im.addEventListener("error", () => { if (!triedSmall) { triedSmall = true; im.src = RC.picUrl(name); } });
+    im.src = RC.picUrl(name, true);
+    const x = document.createElement("button");
+    x.type = "button"; x.className = "icon-btn lb-x"; x.setAttribute("aria-label", "Close"); x.appendChild(icon("x", 18).firstChild);
+    const hint = document.createElement("div"); hint.className = "lb-hint";
+    hint.textContent = matchMedia("(hover: hover)").matches ? "scroll to zoom, drag to move" : "pinch to zoom, drag to move";
+    lb.append(im, x, hint);
+    document.body.appendChild(lb);
+    requestAnimationFrame(() => lb.classList.add("show"));
+    let s = 1, tx = 0, ty = 0, moved = false;
+    const pts = new Map();
+    let pinch = null, drag = null;
+    const clampPan = () => {
+      const w = im.offsetWidth * s, h = im.offsetHeight * s;
+      const mx = Math.max(0, (w - innerWidth) / 2 + 40), my = Math.max(0, (h - innerHeight) / 2 + 40);
+      tx = Math.max(-mx, Math.min(mx, tx)); ty = Math.max(-my, Math.min(my, ty));
+      if (s <= 1.001) { tx = 0; ty = 0; }
+    };
+    const paint = (smooth) => { clampPan(); im.classList.toggle("live", !smooth); im.style.transform = `translate(${tx}px, ${ty}px) scale(${s})`; lb.classList.toggle("zoomed", s > 1.01); };
+    // zoom by k around a point on screen, keeping that point under the pointer
+    const zoomAt = (k, cx, cy, smooth) => {
+      const ns = Math.max(1, Math.min(8, s * k));
+      const px = cx - innerWidth / 2, py = cy - innerHeight / 2;
+      tx = px - (px - tx) * (ns / s); ty = py - (py - ty) * (ns / s); s = ns;
+      paint(smooth);
+    };
+    lb.addEventListener("wheel", (e) => { e.preventDefault(); zoomAt(Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0018)), e.clientX, e.clientY); }, { passive: false });
+    lb.addEventListener("dblclick", (e) => { if (e.target !== im) return; if (s > 1.01) { s = 1; paint(true); } else zoomAt(2.5, e.clientX, e.clientY, true); });
+    lb.addEventListener("pointerdown", (e) => {
+      if (e.target === x) return;
+      pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      lb.setPointerCapture(e.pointerId);
+      moved = false;
+      if (pts.size === 2) {
+        const [a, b] = [...pts.values()];
+        pinch = { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, s, mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2, tx, ty };
+        drag = null;
+      } else if (pts.size === 1) drag = { x: e.clientX, y: e.clientY, tx, ty };
+    });
+    lb.addEventListener("pointermove", (e) => {
+      if (!pts.has(e.pointerId)) return;
+      pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pinch && pts.size >= 2) {
+        const [a, b] = [...pts.values()];
+        const d = Math.hypot(a.x - b.x, a.y - b.y) || 1;
+        const ns = Math.max(1, Math.min(8, pinch.s * (d / pinch.d)));
+        const px = pinch.mx - innerWidth / 2, py = pinch.my - innerHeight / 2;
+        const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+        tx = px - (px - pinch.tx) * (ns / pinch.s) + (mx - pinch.mx);
+        ty = py - (py - pinch.ty) * (ns / pinch.s) + (my - pinch.my);
+        s = ns; moved = true; paint();
+      } else if (drag) {
+        const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+        if (Math.abs(dx) + Math.abs(dy) > 4) moved = true;
+        if (s > 1.01) { tx = drag.tx + dx; ty = drag.ty + dy; paint(); }
+      }
+    });
+    const up = (e) => {
+      pts.delete(e.pointerId);
+      if (pts.size < 2) pinch = null;
+      if (pts.size === 1) { const [p] = [...pts.values()]; drag = { x: p.x, y: p.y, tx, ty }; } else drag = null;
+    };
+    lb.addEventListener("pointerup", up); lb.addEventListener("pointercancel", up);
+    // a tap anywhere but the picture closes it (a drag doesn't)
+    lb.addEventListener("click", (e) => { if (moved) return; if (e.target === im && s <= 1.01) return; if (e.target !== im) close(); });
+    x.addEventListener("click", (e) => { e.stopPropagation(); close(); });
+    const key = (e) => { if (e.key === "Escape") { e.stopPropagation(); close(); } };
+    document.addEventListener("keydown", key, true);
+    function close() {
+      document.removeEventListener("keydown", key, true);
+      lb.classList.remove("show"); lb.classList.add("out");
+      setTimeout(() => lb.remove(), 220);
+    }
+    x.focus({ preventScroll: true });
+  }
+  function chatPic(name) {
+    const im = stickerImg(name);
+    im.classList.add("zoomable");
+    im.addEventListener("click", (e) => { e.stopPropagation(); openLightbox(name, im.alt); });
     return im;
   }
   // a searchable grid of the library; it only draws what you scroll to
@@ -2424,8 +2534,8 @@
   const stickerPop = document.createElement("div");
   stickerPop.className = "sticker-pop"; stickerPop.hidden = true;
   document.body.appendChild(stickerPop);
-  let stickerPanel = null;
-  function closeStickers() { stickerPop.hidden = true; }
+  let stickerPanel = null, stickerAnchor = null;
+  function closeStickers() { stickerPop.hidden = true; stickerAnchor = null; }
   function sendSticker(name) {
     closeStickers();
     if (!me) return openTuneIn();
@@ -2444,9 +2554,8 @@
     stickerPanel.reset();
     closePicker();
     stickerPop.hidden = false;
-    const r = e.currentTarget.getBoundingClientRect(), w = stickerPop.offsetWidth, h = stickerPop.offsetHeight;
-    stickerPop.style.left = Math.max(8, Math.min(r.left, innerWidth - w - 8)) + "px";
-    stickerPop.style.top = Math.max(8, r.top - h - 8) + "px";
+    stickerAnchor = e.currentTarget;
+    placePop(stickerPop, stickerAnchor, 430);
     if (matchMedia("(hover: hover)").matches) stickerPanel.search.focus();
   });
   stickerPop.addEventListener("click", (e) => e.stopPropagation());
@@ -2530,37 +2639,60 @@
 
   // ---------- emoji picker ----------
   let pickCb = null, pickAnchor = null;
-  // the full list is drawn once and kept; only a search redraws it
-  let pickerDrawn = null;
+  // the full list is drawn once and kept; only a search redraws it. Two tabs,
+  // like emotes: the regular emoji, and the animated ones on their own. A
+  // search looks through both and says which is which.
+  let pickerDrawn = null, pickTab = "still";
+  function emoBtn(em, names, anim) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "emo" + (anim ? " is-anim" : "");
+    b.appendChild(RC.emojiImg(em, anim ? { anim: true } : { still: true }));
+    b.title = ":" + names.split(" ")[0] + ":" + (anim ? " (animated)" : "");
+    b.dataset.e = anim ? em + RC.ANIM_MARK : em;
+    return b;
+  }
+  function emoHead(grid, text) { const h = document.createElement("div"); h.className = "emoji-cat"; h.textContent = text; grid.appendChild(h); }
   function buildPicker(q) {
     const grid = $("emoji-grid");
     if (!extrasReady) { grid.textContent = ""; pickerDrawn = null; whenExtras(() => { if (!$("emoji-pop").hidden) buildPicker($("emoji-search").value); }); return; }
-    if (pickerDrawn === q) return;
-    pickerDrawn = q;
+    if (pickerDrawn === pickTab + "|" + q) return;
+    pickerDrawn = pickTab + "|" + q;
     grid.textContent = "";
     const ql = q.trim().toLowerCase().replace(/:/g, "");
-    let lastCat = -1, shown = 0;
-    for (const [em, names, words, cat] of EMO.list) {
-      if (ql ? !names.includes(ql) && !words.includes(ql) : cat < 0) continue;
-      if (ql && cat < 0 && !names.includes(ql)) continue;
-      if (!ql && cat !== lastCat) {
-        lastCat = cat;
-        const h = document.createElement("div");
-        h.className = "emoji-cat";
-        h.textContent = EMO.cats[cat];
-        grid.appendChild(h);
+    for (const t of $("emoji-tabs").children) { const on = !ql && t.dataset.t === pickTab; t.classList.toggle("on", on); t.setAttribute("aria-selected", on ? "true" : "false"); }
+    $("emoji-pop").classList.toggle("searching", !!ql);
+    const hit = (names, words, cat) => (ql ? (names.includes(ql) || words.includes(ql)) && !(cat < 0 && !names.includes(ql)) : cat >= 0);
+    let shown = 0;
+    if (ql || pickTab === "anim") {
+      let head = false;
+      for (const [em, names, words, cat] of EMO.list) {
+        if (!hit(names, words, cat) || !RC.animOk(em)) continue;
+        if (!head) { emoHead(grid, "animated"); head = true; }
+        grid.appendChild(emoBtn(em, names, true));
+        if (++shown >= 240) break;
       }
-      const b = document.createElement("button");
-      b.type = "button";
-      b.className = "emo";
-      b.appendChild(RC.emojiImg(em, { still: true }));
-      b.title = ":" + names.split(" ")[0] + ":";
-      b.dataset.e = em;
-      grid.appendChild(b);
-      if (++shown >= (ql ? 240 : 2000)) break;
+    }
+    if (ql || pickTab === "still") {
+      let lastCat = -1, head = false;
+      for (const [em, names, words, cat] of EMO.list) {
+        if (!hit(names, words, cat)) continue;
+        if (ql) { if (!head) { emoHead(grid, "emoji"); head = true; } }
+        else if (cat !== lastCat) { lastCat = cat; emoHead(grid, EMO.cats[cat]); }
+        grid.appendChild(emoBtn(em, names, false));
+        if (++shown >= (ql ? 480 : 2000)) break;
+      }
     }
     if (!shown) { const n = document.createElement("div"); n.className = "emoji-cat"; n.textContent = "nothing matches"; grid.appendChild(n); }
   }
+  $("emoji-tabs").addEventListener("click", (e) => {
+    const t = e.target.closest("button[data-t]");
+    if (!t) return;
+    pickTab = t.dataset.t;
+    $("emoji-search").value = "";
+    buildPicker("");
+    $("emoji-grid").scrollTop = 0;
+  });
   function openPicker(anchor, cb) {
     const pop = $("emoji-pop");
     pickCb = cb;
@@ -2573,26 +2705,36 @@
     placePicker();
     if (matchMedia("(hover: hover)").matches) $("emoji-search").focus();
   }
-  // On a phone the picker is a sheet along the bottom. Opened from the chat box it
-  // sits right above the box instead, so the box (and what you picked) stays in view.
-  function placePicker() {
-    const pop = $("emoji-pop");
-    if (pop.hidden || !pickAnchor) return;
-    const box = pickAnchor.closest(".chat-box");
-    pop.style.bottom = pop.style.height = "";
+  // Both pickers (emoji and stickers) are placed the same way. On a phone they
+  // sit right above the chat box (or along the bottom when opened elsewhere);
+  // on a computer next to what opened them, above it when there's room, and
+  // they shrink to the space there is instead of running over anything.
+  function placePop(pop, anchor, want) {
+    if (!pop || pop.hidden || !anchor) return;
+    const box = anchor.closest && anchor.closest(".chat-box");
+    const vv = window.visualViewport;
+    const vTop = vv ? vv.offsetTop : 0, vBot = vv ? vv.offsetTop + vv.height : innerHeight;
+    pop.style.bottom = pop.style.height = pop.style.left = pop.style.top = "";
     if (matchMedia("(max-width: 720px)").matches) {
       if (box) {
         const top = box.getBoundingClientRect().top;
-        const vh = (window.visualViewport && visualViewport.height) || innerHeight;
         pop.style.bottom = Math.max(8, innerHeight - top + 8) + "px";
-        pop.style.height = Math.max(160, Math.min(vh * 0.46, top - 16)) + "px";
-      }
+        pop.style.height = Math.max(150, Math.min(want, (vBot - vTop) * 0.52, top - vTop - 16)) + "px";
+      } else pop.style.height = Math.max(150, Math.min(want, (vBot - vTop) * 0.52)) + "px";
       return;
     }
-    const r = (pickAnchor.isConnected && pickAnchor.offsetParent ? pickAnchor : box || pickAnchor).getBoundingClientRect();
-    const w = pop.offsetWidth, h = pop.offsetHeight;
+    const r = (anchor.isConnected && anchor.offsetParent ? anchor : box || anchor).getBoundingClientRect();
+    const w = pop.offsetWidth;
+    const above = r.top - vTop - 16, below = vBot - r.bottom - 16;
+    const up = above >= Math.min(want, 280) || above >= below;
+    const h = Math.max(160, Math.min(want, up ? above : below));
+    pop.style.height = h + "px";
     pop.style.left = Math.max(8, Math.min(r.right - w, innerWidth - w - 8)) + "px";
-    pop.style.top = (r.top - h - 8 > 8 ? r.top - h - 8 : Math.min(r.bottom + 8, innerHeight - h - 8)) + "px";
+    pop.style.top = (up ? Math.max(vTop + 8, r.top - h - 8) : Math.min(r.bottom + 8, vBot - h - 8)) + "px";
+  }
+  function placePicker() {
+    placePop($("emoji-pop"), pickAnchor, 380);
+    try { placePop(stickerPop, stickerAnchor, 430); } catch {} // not set up yet during start-up
   }
   function closePicker() { $("emoji-pop").hidden = true; document.body.classList.remove("emoji-open"); pickCb = null; pickAnchor = null; }
   $("emoji-grid").addEventListener("click", (e) => {
@@ -2605,7 +2747,7 @@
   });
   $("emoji-search").addEventListener("input", (e) => buildPicker(e.target.value));
   // the animated ones come to life under the pointer
-  $("emoji-grid").addEventListener("pointerover", (e) => { const b = e.target.closest("button.emo"); if (b && b.firstChild) RC.emojiWake(b.firstChild); });
+  // the regular emoji stay still; the animated tab already plays
   $("emoji-pop").addEventListener("click", (e) => e.stopPropagation());
   document.addEventListener("click", () => { if (!$("emoji-pop").hidden) closePicker(); });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") closePicker(); });
@@ -3006,7 +3148,8 @@
     for (const [id, until] of typing) if (until < now) typing.delete(id);
     const who = [...typing.keys()].map((id) => users.find((u) => u.id === id)).filter(Boolean);
     const el = $("typing");
-    el.hidden = !who.length;
+    // the row keeps its own strip above the box; it only fades in and out
+    el.classList.toggle("on", who.length > 0);
     const key = who.map((u) => u.id + u.name + (u.pic || "")).join();
     if (el.dataset.k === key) return;
     el.dataset.k = key;
@@ -3385,8 +3528,9 @@
       const t = document.createElement("div");
       t.className = "text";
       const shown = withEmoji(m.text);
-      const one = shown.trim().match(EMOJI_RE);
-      if (one && one.length === 1 && one[0] === shown.trim()) t.classList.add("jumbo");
+      const bare = shown.replace(/\u2063/g, "").trim();
+      const one = bare.match(EMOJI_RE);
+      if (one && one.length === 1 && one[0] === bare) t.classList.add("jumbo");
       renderRich(t, shown);
       body.appendChild(t);
       if (m.fail) { const f = document.createElement("div"); f.className = "dm-fail"; f.textContent = "not sent: " + (DM_WHY[m.fail] || m.fail); body.appendChild(f); }

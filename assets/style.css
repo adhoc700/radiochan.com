@@ -2882,3 +2882,115 @@ img.wordmark { display: block; width: auto; user-select: none; -webkit-user-drag
 .mm-sep { height: 1px; background: rgba(255,255,255,.07); margin: .3rem .2rem; }
 .mm-more .ico { color: var(--muted); }
 @media (prefers-reduced-motion: reduce) { .mic-menu, #mute-btn .mic-more, #mute-btn .mic-more svg { transition: none; } }
+
+/* ---------- v98: glass pickers, a strip for typing, pictures in their own
+   shape with a lightbox, and the mic arrow sitting in a notch of the mute disc ---------- */
+
+/* both pickers: one glass, above everything in the room, never past the screen */
+.emoji-pop, .sticker-pop {
+  z-index: 1000; box-sizing: border-box; max-width: calc(100vw - 16px); border: 0; border-radius: var(--r-xl);
+  background: linear-gradient(180deg, rgba(255,255,255,.055), rgba(255,255,255,0) 38%), rgba(24,21,23,.8);
+  -webkit-backdrop-filter: blur(24px) saturate(1.5); backdrop-filter: blur(24px) saturate(1.5);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.1), inset 0 0 0 1px rgba(255,255,255,.07), 0 28px 70px -20px rgba(0,0,0,.95);
+  overflow: hidden; animation: rc-pop-in .2s var(--ease-out);
+}
+@keyframes rc-pop-in { from { opacity: 0; transform: translateY(6px) scale(.985); } }
+.emoji-pop { width: min(352px, calc(100vw - 16px)); padding: .6rem .45rem .45rem; gap: .45rem; }
+.emoji-top { display: flex; flex-direction: column; gap: .45rem; padding: 0 .15rem; }
+.emoji-pop input, .sticker-pop .pic-panel input[type="search"] {
+  width: 100%; box-sizing: border-box; background: rgba(0,0,0,.32); border: 1px solid rgba(255,255,255,.08); border-radius: var(--r-pill);
+  padding: .5rem .9rem; color: var(--text); transition: border-color .15s, box-shadow .15s;
+}
+.emoji-pop input:focus, .sticker-pop .pic-panel input[type="search"]:focus { outline: none; border-color: rgba(255,255,255,.28); box-shadow: 0 0 0 3px rgba(255,255,255,.04); }
+.emoji-tabs { display: flex; gap: .2rem; }
+.emoji-tabs button {
+  all: unset; box-sizing: border-box; cursor: pointer; padding: .26rem .75rem; border-radius: var(--r-pill);
+  font-size: .74rem; font-weight: 500; color: var(--muted); transition: background .15s, color .15s, box-shadow .15s;
+}
+.emoji-tabs button:hover { color: #fff; }
+.emoji-tabs button.on { color: #fff; background: rgba(255,255,255,.09); box-shadow: inset 0 1px 0 rgba(255,255,255,.08), inset 0 0 0 1px rgba(255,255,255,.06); }
+.emoji-tabs button:focus-visible { outline: 2px solid rgba(255,255,255,.4); outline-offset: 1px; }
+.emoji-pop.searching .emoji-tabs { opacity: .5; }
+.emoji-grid { padding: 2px 4px 4px; scrollbar-width: thin; scrollbar-color: rgba(255,255,255,.15) transparent; }
+.emoji-grid button:hover { background: rgba(255,255,255,.09); }
+.emoji-cat { position: sticky; top: -2px; z-index: 1; margin: 0 -4px; padding: .5rem .5rem .3rem; background: rgba(28,25,27,.92); }
+.sticker-pop { display: flex; flex-direction: column; width: 360px; height: 430px; padding: .6rem; }
+.sticker-pop[hidden] { display: none; }
+.sticker-pop .pic-panel { flex: 1; min-height: 0; grid-template-rows: auto auto minmax(0, 1fr) auto; }
+.sticker-pop .pic-grid { height: auto; min-height: 0; padding: 3px; }
+@media (max-width: 720px) {
+  .emoji-pop, .sticker-pop { width: auto; max-width: none; }
+}
+
+/* no line over the chat box; whoever is typing gets a strip of their own just
+   above it, which is always there, so nothing moves when it fades in or out */
+.chat-form { border-top: 0; padding-top: .15rem; }
+.typing {
+  position: static; height: 20px; margin: 0 4.2rem .3rem .4rem; max-width: none; display: flex;
+  opacity: 0; transform: translateY(3px); transition: opacity .2s ease, transform .25s var(--ease-out);
+}
+.typing.on { opacity: 1; transform: none; }
+.chat-count { top: .25rem; }
+
+/* pictures in chat keep their own shape; click one to see it large */
+.sticker-line .sticker { max-width: 100%; cursor: zoom-in; transition: transform .2s var(--ease-out), box-shadow .2s; }
+.sticker-line .sticker.sized { height: auto; object-fit: contain; }
+.sticker-line .sticker:hover { transform: scale(1.015); box-shadow: 0 10px 28px rgba(0,0,0,.5); }
+.lightbox {
+  position: fixed; inset: 0; z-index: 10060; display: grid; place-items: center; overflow: hidden;
+  background: rgba(6,4,5,.84); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
+  opacity: 0; transition: opacity .2s ease; touch-action: none; overscroll-behavior: contain; cursor: zoom-out;
+}
+.lightbox.show { opacity: 1; }
+.lightbox.out { opacity: 0; pointer-events: none; }
+.lb-img {
+  max-width: min(92vw, 1400px); max-height: 84vh; width: auto; height: auto; border-radius: var(--r-lg);
+  box-shadow: 0 30px 90px -20px rgba(0,0,0,.9); transform-origin: 50% 50%; cursor: zoom-in;
+  -webkit-user-select: none; user-select: none; -webkit-user-drag: none; will-change: transform;
+  transition: transform .26s var(--ease-out);
+}
+.lightbox:not(.show) .lb-img { transform: scale(.96); }
+.lb-img.live { transition: none; }
+.lightbox.zoomed .lb-img { cursor: grab; }
+.lightbox.zoomed .lb-img:active { cursor: grabbing; }
+.lb-x {
+  position: fixed; top: calc(14px + env(safe-area-inset-top, 0px)); right: 14px; width: 40px; height: 40px; border-radius: 50%; color: #fff;
+  background: rgba(36,32,35,.7); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.12), inset 0 0 0 1px rgba(255,255,255,.08);
+}
+.lb-x:hover { background: rgba(60,54,58,.8); }
+.lb-hint { position: fixed; left: 50%; bottom: calc(18px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); font-size: .72rem; color: var(--muted); pointer-events: none; transition: opacity .3s; white-space: nowrap; }
+.lightbox.zoomed .lb-hint { opacity: 0; }
+
+/* the mic arrow sits in a notch cut out of the mute disc, like a call app's,
+   and wears the same glass and the same pointer light, so the two read as one */
+#mute-btn { --mm-x: 41px; --mm-y: 33px; --mm-tint: rgba(36,32,35,.62); --mm-edge: rgba(255,255,255,.09); --mm-light: rgba(255,255,255,.16); }
+#mute-btn.live { --mm-tint: rgba(246,243,244,.9); --mm-edge: rgba(255,255,255,.55); --mm-light: rgba(255,255,255,.95); }
+#mute-btn .ico {
+  -webkit-mask: radial-gradient(circle at 51px 43px, transparent 12.5px, #000 13.25px);
+  mask: radial-gradient(circle at 51px 43px, transparent 12.5px, #000 13.25px);
+}
+#mute-btn .mic-more, #mute-btn .mic-more:hover, #mute-btn.live .mic-more {
+  isolation: isolate; overflow: hidden; transform: none;
+  background: radial-gradient(120% 90% at 50% -10%, rgba(255,255,255,.12), rgba(255,255,255,0) 60%), var(--mm-tint);
+  -webkit-backdrop-filter: blur(14px) saturate(1.5); backdrop-filter: blur(14px) saturate(1.5);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.16), inset 0 -1px 0 rgba(0,0,0,.25), inset 0 0 0 1px var(--mm-edge), 0 6px 16px -10px rgba(0,0,0,.9);
+}
+#mute-btn .mic-more::after {
+  content: ""; position: absolute; inset: 0; border-radius: 50%; pointer-events: none; opacity: 0; transition: opacity .3s ease;
+  background: radial-gradient(70px circle at calc(var(--px, 26px) - var(--mm-x)) calc(var(--py, 0px) - var(--mm-y)), var(--mm-light), transparent 70%);
+}
+#mute-btn:hover .mic-more::after { opacity: 1; }
+#mute-btn .mic-more svg { position: relative; z-index: 1; }
+#mute-btn .mic-more:hover { --mm-edge: rgba(255,255,255,.3); }
+#mute-btn.live .mic-more { color: #0b0a0b; }
+#mute-btn.muted .mic-more { color: var(--text-2, #cfc8cb); }
+#mute-btn.muted:hover .mic-more { color: #fff; }
+@media (max-width: 720px) {
+  #mute-btn { --mm-x: 37px; --mm-y: 30px; }
+  #mute-btn .ico {
+    -webkit-mask: radial-gradient(circle at 47px 40px, transparent 12.5px, #000 13.25px);
+    mask: radial-gradient(circle at 47px 40px, transparent 12.5px, #000 13.25px);
+  }
+}
+@media (prefers-reduced-motion: reduce) { .emoji-pop, .sticker-pop { animation: none; } .typing, .lb-img, .lightbox { transition: none; } }
