@@ -171,8 +171,8 @@
     // keys that change as people come and go, sealed with post-quantum X-Wing
     // (e2ee-v2.js). Until they're ready, or if they fail, the link key is used.
     const mine = e2ee;
-    import("/assets/e2ee-v2.js?v=2")
-      .then((mod) => mod.createKeys({ code: CODE, master: unb64u(KEY_B64), worker, send: (o) => send({ t: "e2e", ...o }), onChange: showE2e, onChatKeys: reopenLocked }))
+    import("/assets/e2ee-v2.js?v=3")
+      .then((mod) => mod.createKeys({ code: CODE, master: unb64u(KEY_B64), worker, send: (o) => send({ t: "e2e", ...o }), onChange: showE2e, onChatKeys: reopenLocked, stateTags }))
       .then((k) => {
         if (e2ee !== mine) return;
         mine.keys = k;
@@ -255,6 +255,10 @@
   // (e2ee-v2.js), otherwise under the link key as before.
   async function sealText(text) {
     if (e2ee.keys) { const v2 = await e2ee.keys.sealChat(text); if (v2) return v2; }
+    return sealLink(text);
+  }
+  // sealed with the link key: for what everyone who joins should read, like a poll
+  async function sealLink(text) {
     const iv = crypto.getRandomValues(new Uint8Array(12));
     const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, e2ee.chatKey, new TextEncoder().encode(text)));
     const out = new Uint8Array(12 + ct.length);
@@ -274,6 +278,18 @@
       if (!e2ee.keys && /^Us[M-P]/.test(enc)) return { missing: "" };
       return { text: "(couldn't decrypt this message)" };
     }
+  }
+  // the chat key a sealed message names, as hex ("" for the link key)
+  function encTag(enc) {
+    if (!/^Us[M-P]/.test(enc || "")) return "";
+    try { return [...unb64u(enc).subarray(2, 6)].map((x) => x.toString(16).padStart(2, "0")).join(""); } catch { return ""; }
+  }
+  // keys a newcomer may ask for: the pinned message's, and an older sealed poll's
+  function stateTags() {
+    const t = [];
+    if (pin && pin.enc) t.push(encTag(pin.enc));
+    if (poll && poll.sealed) for (const x of [poll.sealed.qe, poll.sealed.ae, poll.sealed.be]) t.push(encTag(x));
+    return t.filter(Boolean);
   }
   // chat keys arrived: try the messages that were waiting on one
   function reopenLocked() {
@@ -302,12 +318,16 @@
     if (c.enc !== enc) return; // edited while this was opening
     if (r.missing != null) {
       c.locked = true; c.text = "";
-      // a message just sent whose key didn't reach us: ask its sender again
-      if (fresh && r.missing && e2ee.keys) setTimeout(() => { if (c.locked && c.enc === enc) e2ee.keys.needChat(r.missing); }, 2500);
+      if (r.missing && e2ee.keys) {
+        // a message just sent whose key didn't reach us: ask its sender again
+        if (fresh) setTimeout(() => { if (c.locked && c.enc === enc) e2ee.keys.needChat(r.missing); }, 2500);
+        // still no key: it was sealed for the people there before you, so it isn't yours to see
+        setTimeout(() => { if (c.locked && c.enc === enc) { c.early = true; queueChatRender(); } }, fresh ? 8000 : 3000);
+      }
       queueChatRender();
       return;
     }
-    c.locked = false;
+    c.locked = false; c.early = false;
     c.text = r.text;
     const mine = myUser();
     if (mine && c.from !== me && c.text.toLowerCase().includes("@" + mine.name.toLowerCase())) {
@@ -1730,6 +1750,7 @@
     let prev = null;
     for (let i = 0; i < chat.length; i++) {
       const c = chat[i];
+      if (c.early) continue;
       // someone you blocked: their messages in a row fold into one line you
       // can open, like discord
       if (isBlockedMsg(c) && !c.deleted) {
@@ -2475,6 +2496,8 @@
       if (p !== pin) return;
       pin.locked = r.missing != null;
       pin.text = pin.locked ? "" : r.text;
+      // the pin is for everyone: ask whoever holds its key
+      if (pin.locked && r.missing && e2ee.keys) { const enc = pin.enc; setTimeout(() => { if (pin && pin.locked && pin.enc === enc) e2ee.keys.needChat(r.missing); }, 1200); }
     }
     queueChatRender();
   }
@@ -2770,7 +2793,8 @@
       run: (v) => {
         const q = v.q, a = v.a || "yes", b = v.b || "no";
         // a private channel's poll is sealed like its chat
-        if (isPrivate && e2ee && serverSeals) Promise.all([sealText(q), sealText(a), sealText(b)]).then(([qe, ae, be]) => send({ t: "poll", qe, ae, be }));
+        // with the link key, so people who join later can still read it
+        if (isPrivate && e2ee && serverSeals) Promise.all([sealLink(q), sealLink(a), sealLink(b)]).then(([qe, ae, be]) => send({ t: "poll", qe, ae, be }));
         else send({ t: "poll", q, a, b });
       } },
     { name: "endpoll", staff: true, desc: "close the poll and post the result", run: () => send({ t: "poll", end: true }) },
@@ -3467,6 +3491,8 @@
       const r = await Promise.all([s.qe, s.ae, s.be].map((x) => openEnc(String(x || ""), s.from)));
       if (p !== poll) return;
       poll.locked = r.some((x) => x.missing != null);
+      const miss = r.find((x) => x.missing);
+      if (miss && e2ee.keys) { const pp = poll; setTimeout(() => { if (poll === pp && poll.locked) e2ee.keys.needChat(miss.missing); }, 1200); }
       if (poll.locked) { poll.q = "sealed. its key hasn't reached you"; poll.opts = ["…", "…"]; }
       else { poll.q = r[0].text; poll.opts = [r[1].text, r[2].text]; }
     }

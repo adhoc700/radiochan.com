@@ -14,12 +14,14 @@
 // which only forwards them, can't slip in keys of its own. Members can
 // compare a short safety code to check they all see the same people.
 //
-// Chat works the same way, with one difference so that people who join can
-// still read what's above them: each person's chat key changes only when
-// someone leaves (from their next message on), and everyone hands a newcomer
-// the chat keys they hold. So the server never sees a chat key, a link that
-// leaks later doesn't open stored messages, and people who leave can't read
-// what's said after they go.
+// Chat works the same way: each person's chat key is replaced, from their next
+// message on, whenever anyone joins or leaves, and handed only to the people
+// there at that moment. So the server never sees a chat key, a link that leaks
+// later doesn't open stored messages, people who leave can't read what's said
+// after they go, and people who join only read what's said after they arrive.
+// The one key a newcomer may ask for is the one that opens the pinned message,
+// since the pin is part of the channel (polls are sealed with the link key for
+// the same reason). The server sends newcomers no older messages to try it on.
 //
 // If anything here fails, audio and chat carry on with the link's key, as before.
 import { xwing } from "./pq.js?v=1";
@@ -52,10 +54,9 @@ const ROTATE_MS = 60000;    // the key moves forward this often while you speak
 const SWITCH_MAX_MS = 1500; // after a leave, wait at most this long for everyone to have the new key
 
 const CHAT_MAGIC = [0x52, 0xc3]; // starts a chat message sealed with a chat key
-const RING_MAX = 80;              // chat keys handed to a newcomer, newest first
 const RING_MARK = [0xc1, 0xc1];   // starts a box of chat keys (audio boxes are 37 bytes)
 
-export async function createKeys({ code, master, send, worker, onChange, onChatKeys }) {
+export async function createKeys({ code, master, send, worker, onChange, onChatKeys, stateTags }) {
   const macKey = await crypto.subtle.importKey("raw", await hkdf(master, "e2e auth", "radiochan " + code), { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]);
   const sign = async (parts) => b64u(await crypto.subtle.sign("HMAC", macKey, te.encode(parts.join("|"))));
   const check = async (parts, mac) => {
@@ -89,8 +90,7 @@ export async function createKeys({ code, master, send, worker, onChange, onChatK
   // chat: every key we hold (ours and others'), oldest first, and our own
   const ring = new Map();       // tag hex -> { tag, raw, key }
   let myChat = null;            // { tag, raw }
-  let chatStale = true;         // someone left since our key was made
-  const ringGiven = new Set();  // members who have our ring
+  let chatStale = true;         // someone joined or left since our key was made
   const cAsked = new Map();     // "id|tag" -> last time a member asked again
 
   const post = (m) => { try { worker.postMessage(m); } catch {} };
@@ -248,20 +248,16 @@ export async function createKeys({ code, master, send, worker, onChange, onChatK
     if (!e.key) e.key = crypto.subtle.importKey("raw", await hkdf(e.raw, "chat " + code), "AES-GCM", false, ["encrypt", "decrypt"]);
     return e.key;
   }
-  // a newcomer gets every chat key we hold, so they can read what's above
-  async function chatWelcome(id) {
-    if (!ready(id) || ringGiven.has(id) || !ring.size) return;
-    ringGiven.add(id);
-    const all = [...ring.values()].slice(-RING_MAX);
-    await giveTo([id], ringBody(all));
+  // keys for what everyone in the channel should read (the pinned message)
+  function isState(t) {
+    try { return (stateTags ? stateTags() : []).includes(t); } catch { return false; }
   }
   async function newChat() {
-    myChat = { tag: rand(4), raw: rand(32) };
+    const ids = [...visible.keys()].filter(ready);
+    myChat = { tag: rand(4), raw: rand(32), for: new Set(ids) };
     addRing(myChat.tag, myChat.raw);
     chatStale = false;
-    const ids = [...visible.keys()].filter(ready);
     await giveTo(ids, ringBody([myChat]));
-    for (const id of ids) ringGiven.add(id);
   }
   async function sealChat(text, from) {
     // until older pages are cut off, anyone who hasn't said hello yet means
@@ -300,7 +296,6 @@ export async function createKeys({ code, master, send, worker, onChange, onChatK
       myId = id;
       peers = new Map();
       given.clear();
-      ringGiven.clear();
       chatStale = true;
       lastShown = "";
       if (speaking) await startSpeaking();
@@ -319,16 +314,17 @@ export async function createKeys({ code, master, send, worker, onChange, onChatK
       const nowSet = new Set(ids);
       let left = false;
       for (const id of [...visible.keys()]) if (!nowSet.has(id)) {
-        visible.delete(id); peers.delete(id); ringGiven.delete(id);
+        visible.delete(id); peers.delete(id);
         chatStale = true;
         if (given.delete(id)) left = true;
       }
       const added = [];
-      for (const id of ids) if (!visible.has(id)) { visible.set(id, now); if (peers.has(id)) added.push(id); }
+      // someone new: our next message gets a key they never had what came before with
+      for (const id of ids) if (!visible.has(id)) { visible.set(id, now); chatStale = true; if (peers.has(id)) added.push(id); }
       // hellos from people who never showed up, or already left
       for (const [id, p] of peers) if (!visible.has(id) && now - p.at > 30000) peers.delete(id);
       if (left) await replace();
-      for (const id of added) { await welcome(id); await chatWelcome(id); }
+      for (const id of added) await welcome(id);
       sync();
     },
     async speaking(on) {
@@ -348,9 +344,10 @@ export async function createKeys({ code, master, send, worker, onChange, onChatK
         const had = peers.get(from);
         if (had && b64u(had.pub) === m.pub) { if (!m.re) await hello(from); return; }
         peers.set(from, { pub, at: Date.now() });
-        given.delete(from); ringGiven.delete(from);
+        given.delete(from);
         if (!m.re) await hello(from);
-        if (visible.has(from)) { await welcome(from); await chatWelcome(from); }
+        // ready now: our next message gets a key they hold too
+        if (visible.has(from)) { chatStale = true; await welcome(from); }
         sync();
       } else if (m.k === "key") {
         if (typeof m.ct !== "string" || typeof m.box !== "string") return;
@@ -389,13 +386,17 @@ export async function createKeys({ code, master, send, worker, onChange, onChatK
         given.add(from);
         await giveTo([from], next && m.tag === b64u(next.chain.tag) ? next.chain : chain);
       } else if (m.k === "cneed") {
-        // someone is missing our chat key: send it again, at most every few seconds
-        if (!myChat || typeof m.tag !== "string" || !ready(from) || m.tag !== hex(myChat.tag)) return;
+        // someone is missing a chat key: send ours again if they were there when
+        // it was made, or the pinned message's key to anyone; at most every few seconds
+        if (typeof m.tag !== "string" || !ready(from)) return;
+        const mine = myChat && m.tag === hex(myChat.tag) && myChat.for.has(from);
+        const e = isState(m.tag) ? ring.get(m.tag) : null;
+        if (!mine && !e) return;
         if (!(await check(["cneed", code, from, m.tag], m.mac))) return;
         const k = from + "|" + m.tag, now = Date.now();
         if (now - (cAsked.get(k) || 0) < 3000) return;
         cAsked.set(k, now);
-        await giveTo([from], ringBody([myChat]));
+        await giveTo([from], ringBody([mine ? myChat : e]));
       } else if (m.k === "fail") {
         if (!(await check(["fail", code, from], m.mac))) return;
         failed = true;
