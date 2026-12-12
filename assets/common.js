@@ -858,7 +858,7 @@
     setTimeout(() => URL.revokeObjectURL(a.href), 4000);
   }
   const slugOfShow = (t) => String(t || "").toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40);
-  const chanHref = (s) => `/channel/${s.code}/${slugOfShow(s.title)}`;
+  const chanHref = (s) => `/channel/${s.code}/`;
   // reminders: kept in this browser only
   function notify(title, body, href) {
     if (!("Notification" in window) || Notification.permission !== "granted") return false;

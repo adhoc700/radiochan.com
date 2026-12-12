@@ -67,12 +67,13 @@
       const room = await RC.createRoom(title, $("room-cat").value, priv);
       // A private channel's key is made here and lives only in the link's #
       // part, which browsers never send to a server.
-      let frag = "";
+      // a private channel's code and key both ride after the #, so the address
+      // is the private invite page and nothing identifying reaches a server
       if (priv) {
         const b = crypto.getRandomValues(new Uint8Array(32));
-        frag = "#k=" + btoa(String.fromCharCode(...b)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-      }
-      location.href = `/channel/${room.code}/${frag}`;
+        const k = btoa(String.fromCharCode(...b)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+        location.href = `/channel/#c=${room.code}&k=${k}`;
+      } else location.href = `/channel/${room.code}/`;
     } catch (err) {
       $("create-error").textContent = err.message;
       $("create-error").hidden = false;
