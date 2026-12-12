@@ -6,10 +6,7 @@
   "use strict";
   const BASE = "/assets/voice/";
   const VER = "?v=4";
-  // Seat-placed voices start on where they help: computers. Phones keep plain
-  // playback, which is what lets a channel play on with the screen locked.
-  const phone = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
-  const DEFAULTS = { ns: true, level: true, polish: true, echo: true, anon: false, clarity: false, night: false, headphones: false, spatial: !phone, micId: "", outId: "" };
+  const DEFAULTS = { ns: true, level: true, polish: true, echo: true, anon: false, clarity: false, night: false, headphones: false, micId: "", outId: "" };
   const settings = Object.assign({}, DEFAULTS);
   try { Object.assign(settings, JSON.parse(localStorage.getItem("rc_voice") || "{}")); } catch {}
   const listeners = new Set();
