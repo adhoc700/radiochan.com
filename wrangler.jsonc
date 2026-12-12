@@ -2,7 +2,9 @@
   // the site as static files on cloudflare (no code runs per request)
   "name": "radiochan-site",
   "compatibility_date": "2026-12-01",
-  "workers_dev": true,
+  "workers_dev": false,
+  // www is the site; the bare domain is redirected to www by a cloudflare rule
+  "routes": [{ "pattern": "www.radiochan.com", "custom_domain": true }],
   "preview_urls": false,
   "assets": {
     "directory": ".",
