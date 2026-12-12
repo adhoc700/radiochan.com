@@ -7,7 +7,7 @@
 (() => {
   "use strict";
   const BASE = "/assets/voice/";
-  const VER = "?v=9";
+  const VER = "?v=10";
   const DEFAULTS = { ns: true, level: true, polish: true, echo: true, anon: false, clarity: false, night: false, headphones: false, whisper: false, ptt: false, micId: "", outId: "" };
   const settings = Object.assign({}, DEFAULTS);
   try { Object.assign(settings, JSON.parse(localStorage.getItem("rc_voice") || "{}")); } catch {}
@@ -100,7 +100,7 @@
       const src = ctx.createMediaStreamSource(raw);
       const hp = ctx.createBiquadFilter();
       hp.type = "highpass"; hp.frequency.value = 80; hp.Q.value = 0.707;
-      const polish = new AudioWorkletNode(ctx, "radiochan-polish", { numberOfInputs: 2, numberOfOutputs: 1, outputChannelCount: [1], channelCount: 1, channelCountMode: "explicit" });
+      const polish = new AudioWorkletNode(ctx, "radiochan-polish", { numberOfInputs: 3, numberOfOutputs: 1, outputChannelCount: [1], channelCount: 1, channelCountMode: "explicit" });
       const dest = ctx.createMediaStreamDestination();
       dest.channelCount = 1;
       let ns = null;
@@ -133,13 +133,17 @@
       };
       cap.stream = dest.stream;
       cap.dest = dest;
+      // soundboard clips go in through the chain's last stage (see mix)
+      const clipIn = ctx.createGain();
+      clipIn.connect(polish, 0, 2);
+      cap.clipIn = clipIn;
       cap.chain = true;
       cap.rewire = wire;
       cap.stop = () => {
         live.delete(cap);
         raw.getTracks().forEach((t) => t.stop());
         dest.stream.getTracks().forEach((t) => t.stop());
-        try { src.disconnect(); hp.disconnect(); dry.disconnect(); polish.disconnect(); } catch {}
+        try { src.disconnect(); hp.disconnect(); dry.disconnect(); clipIn.disconnect(); polish.disconnect(); } catch {}
         if (ns) { try { ns.port.postMessage("destroy"); ns.disconnect(); } catch {} }
         polish.port.onmessage = null;
         if (!live.size && ctx) ctx.suspend().catch(() => {});
@@ -165,15 +169,16 @@
     setPolicy(k, v) { if (policy[k] === v) return; policy[k] = v; for (const cap of live) if (cap.rewire) cap.rewire(); },
     onChange(fn) { listeners.add(fn); },
     // Plays a sound into what this speaker sends (their own soundboard clips),
-    // past the voice processing so it isn't gated or squashed. Returns a stop
+    // past the voice processing so it isn't gated or squashed, but through
+    // the final limiter, so a clip over your voice never clips. Returns a stop
     // function, or null when no mic is open.
-    mix(buffer, vol = 0.8) {
-      const caps = [...live].filter((c) => c.dest);
+    mix(buffer, vol = 1) {
+      const caps = [...live].filter((c) => c.clipIn);
       if (!caps.length || !ctx) return null;
       const srcs = caps.map((c) => {
         const s = ctx.createBufferSource(), g = ctx.createGain();
         s.buffer = buffer; g.gain.value = vol;
-        s.connect(g); g.connect(c.dest);
+        s.connect(g); g.connect(c.clipIn);
         s.start();
         return s;
       });

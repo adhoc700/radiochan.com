@@ -248,7 +248,10 @@
       for (let i = 0; i < BANDS.length; i++) this.anAcc[i] = 0;
     }
 
-    process(buf, raw) {
+    // raw: the untouched mic, time-aligned. clip: your own soundboard clip,
+    // added after the gate and before the limiter, so it is never gated or
+    // squashed and a clip over your voice can't clip.
+    process(buf, raw, clip) {
       const n = buf.length, polish = this.opts.polish, nb = BANDS.length;
       this.hasRaw = !!raw;
       if (this.opts.bwe !== false && !this.bwe) this.bwe = new Bwe(this.fs);
@@ -351,6 +354,7 @@
         if (++this.gi >= this.ga) this.gi = 0;
         this.outMs += xd * xd;
         x = this.gG < 1e-4 ? 0 : xd * this.gG;
+        if (clip) x += clip[s];
 
         // look-ahead limiter
         const ax = x < 0 ? -x : x;
@@ -678,7 +682,8 @@
         // the voice changer needs the room trace mixed in before it, as before
         if (this.ch && r) { const t = this.p.trace; for (let k = 0; k < o.length; k++) o[k] += t * r[k]; }
         if (this.ch) this.ch.process(o);
-        this.p.process(o, this.ch ? null : r);
+        const c = inputs[2] && inputs[2][0];
+        this.p.process(o, this.ch ? null : r, c || null);
         return true;
       }
     });

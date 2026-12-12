@@ -295,7 +295,61 @@
   const NAMES = KEEP.filter((n) => RECORDED[n] || SOUNDS.some((s) => s[0] === n));
   const DEFAULT_KEYS = Object.fromEntries(NAMES.slice(0, 10).map((n, i) => [n, String((i + 1) % 10)]));
 
-  // renders once, then plays from memory; every sound is levelled to the same peak
+  // Every sound, built-in or your own clip, is set to the same loudness as it
+  // is heard (BS.1770, the broadcast measure), a little under how loud voices
+  // come out of the voice chain (about -16 LUFS), so no sound jumps out or
+  // gets lost. A sound whose peaks would go too high is held back to them.
+  const SB_LUFS = -18, SB_PEAK = 0.8;
+  function kBiquads(fs) {
+    const make = (type, f, q, gain) => {
+      const w = (2 * Math.PI * f) / fs, c = Math.cos(w), sn = Math.sin(w), al = sn / (2 * q), A = Math.pow(10, gain / 40);
+      let b0, b1, b2, a0, a1, a2;
+      if (type === "shelf") {
+        const r = 2 * Math.sqrt(A) * al;
+        b0 = A * (A + 1 + (A - 1) * c + r); b1 = -2 * A * (A - 1 + (A + 1) * c); b2 = A * (A + 1 + (A - 1) * c - r);
+        a0 = A + 1 - (A - 1) * c + r; a1 = 2 * (A - 1 - (A + 1) * c); a2 = A + 1 - (A - 1) * c - r;
+      } else {
+        b0 = (1 + c) / 2; b1 = -(1 + c); b2 = (1 + c) / 2; a0 = 1 + al; a1 = -2 * c; a2 = 1 - al;
+      }
+      return [b0 / a0, b1 / a0, b2 / a0, a1 / a0, a2 / a0];
+    };
+    return [make("shelf", 1681.97, 0.7072, 4.0), make("high", 38.135, 0.5003, 0)];
+  }
+  function loudness(buf) {
+    const fs = buf.sampleRate, n = buf.length, ks = kBiquads(fs);
+    const pw = new Float64Array(n);
+    for (let k = 0; k < buf.numberOfChannels; k++) {
+      let x = buf.getChannelData(k);
+      for (const [b0, b1, b2, a1, a2] of ks) {
+        const y = new Float32Array(n); let z1 = 0, z2 = 0;
+        for (let i = 0; i < n; i++) { const v = b0 * x[i] + z1; z1 = b1 * x[i] - a1 * v + z2; z2 = b2 * x[i] - a2 * v; y[i] = v; }
+        x = y;
+      }
+      for (let i = 0; i < n; i++) pw[i] += x[i] * x[i];
+    }
+    const B = Math.round(0.4 * fs), H = Math.round(0.1 * fs), blocks = [];
+    if (n < B) { let s = 0; for (let i = 0; i < n; i++) s += pw[i]; blocks.push(s / Math.max(1, n)); }
+    else for (let st = 0; st + B <= n; st += H) { let s = 0; for (let i = st; i < st + B; i++) s += pw[i]; blocks.push(s / B); }
+    const L = (m) => -0.691 + 10 * Math.log10(m + 1e-20);
+    const mean = (a) => a.reduce((p, q) => p + q, 0) / a.length;
+    let g = blocks.filter((m) => L(m) > -70);
+    if (!g.length) return -Infinity;
+    const rel = L(mean(g)) - 10;
+    g = g.filter((m) => L(m) > rel);
+    return L(mean(g));
+  }
+  function level(buf, target = SB_LUFS, cap = SB_PEAK) {
+    const lu = loudness(buf);
+    if (!isFinite(lu)) return buf;
+    let peak = 0;
+    for (let k = 0; k < buf.numberOfChannels; k++) { const d = buf.getChannelData(k); for (let i = 0; i < d.length; i++) { const a = d[i] < 0 ? -d[i] : d[i]; if (a > peak) peak = a; } }
+    let g = Math.pow(10, (target - lu) / 20);
+    if (peak * g > cap) g = cap / peak;
+    for (let k = 0; k < buf.numberOfChannels; k++) { const d = buf.getChannelData(k); for (let i = 0; i < d.length; i++) d[i] *= g; }
+    return buf;
+  }
+
+  // renders once, then plays from memory
   const cache = new Map();
   function render(name) {
     if (cache.has(name)) return cache.get(name);
@@ -303,7 +357,8 @@
     if (RECORDED[name]) {
       const p = fetch(`/assets/sounds/${RECORDED[name]}.mp3?v=1`)
         .then((r) => { if (!r.ok) throw new Error("missing"); return r.arrayBuffer(); })
-        .then((ab) => new Promise((res, rej) => new OAC0(2, 1, SR).decodeAudioData(ab, res, rej)));
+        .then((ab) => new Promise((res, rej) => new OAC0(2, 1, SR).decodeAudioData(ab, res, rej)))
+        .then(level);
       cache.set(name, p);
       p.catch(() => cache.delete(name));
       return p;
@@ -316,17 +371,11 @@
     const master = c.createGain();
     master.connect(c.destination);
     build(c, master);
-    const p = c.startRendering().then((buf) => {
-      let peak = 0;
-      for (let k = 0; k < buf.numberOfChannels; k++) { const d = buf.getChannelData(k); for (let i = 0; i < d.length; i++) { const a = Math.abs(d[i]); if (a > peak) peak = a; } }
-      const g = peak > 0 ? 0.85 / peak : 1;
-      for (let k = 0; k < buf.numberOfChannels; k++) { const d = buf.getChannelData(k); for (let i = 0; i < d.length; i++) d[i] *= g; }
-      return buf;
-    });
+    const p = c.startRendering().then(level);
     cache.set(name, p);
     p.catch(() => cache.delete(name));
     return p;
   }
 
-  window.RCSB = { NAMES, DEFAULT_KEYS, render, has: (n) => NAMES.includes(n) };
+  window.RCSB = { NAMES, DEFAULT_KEYS, render, level, loudness, has: (n) => NAMES.includes(n) };
 })();
