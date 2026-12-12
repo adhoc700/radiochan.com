@@ -411,6 +411,7 @@
     rerouteAll();
     renderSound();
     renderChannel();
+    renderBoard();
     renderDesc();
     render();
   }
@@ -431,6 +432,9 @@
         break;
       case "settings":
         applySettings(m.settings);
+        break;
+      case "sb":
+        onSb(m);
         break;
       case "reacts": {
         const c = chat.find((x) => x.id === m.id);
@@ -915,6 +919,7 @@
     if (category) chip.appendChild(RC.catChip(category));
     $("cat-wrap").hidden = !category;
     $("channel-btn").hidden = !me || !amHost;
+    $("board-btn").hidden = !me;
 
     const mine = myUser();
     const onStage = !!(mine && mine.stage);
@@ -3469,6 +3474,11 @@
     rolesSection(body, set);
     body.appendChild(switchRow("one voice at a time", "when people talk over each other, the first voice stays clear and the rest are turned down until there's a gap. hosts are never turned down", settings.oneVoice, (v) => set({ oneVoice: v })));
     body.appendChild(switchRow("voice changers", "let speakers use anonymous voice. off means everyone speaks in their own voice", settings.allowChangers, (v) => set({ allowChangers: v })));
+    const sb = document.createElement("select");
+    for (const [v, t] of [["stage", "everyone on stage"], ["hosts", "hosts and mods only"], ["off", "off"]]) { const o = document.createElement("option"); o.value = v; o.textContent = t; sb.appendChild(o); }
+    sb.value = settings.soundboard || "stage";
+    sb.addEventListener("change", () => set({ soundboard: sb.value }));
+    field("who can play the soundboard", sb);
     if (amOwner) {
       const end = document.createElement("button");
       end.type = "button";
@@ -3712,14 +3722,301 @@
     return el;
   }
 
+  // ---------- soundboard ----------
+  // Built-in sounds: only the name travels, and every listener's browser makes
+  // the sound itself, so it's crisp and free. Your own clips stay in this
+  // browser and play through your mic, so only people on stage can use them.
+  const SB_RESERVED = new Set([" ", "h", "/", "escape", "enter", "tab"]);
+  const sbPrefs = Object.assign({ vol: 0.6, hear: true }, (() => { try { return JSON.parse(localStorage.getItem("rc_sb") || "{}"); } catch { return {}; } })());
+  let sbKeys = (() => { try { const k = JSON.parse(localStorage.getItem("rc_sb_keys") || "null"); if (k && typeof k === "object") return k; } catch {} return { ...RCSB.DEFAULT_KEYS }; })();
+  const saveSbPrefs = () => { try { localStorage.setItem("rc_sb", JSON.stringify(sbPrefs)); localStorage.setItem("rc_sb_keys", JSON.stringify(sbKeys)); } catch {} };
+  let boardOpen = false, sbEditKeys = false, sbWaitKey = "", sbPreviewTold = false;
+  let sbBus = null;
+  const clips = []; // { id, name, buf }
+  const clipBufs = new Map();
+  function sbOut() {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === "suspended") audioCtx.resume().catch(() => {});
+    if (!sbBus || sbBus.context !== audioCtx) {
+      sbBus = audioCtx.createGain();
+      const lim = audioCtx.createDynamicsCompressor();
+      lim.threshold.value = -3; lim.knee.value = 0; lim.ratio.value = 20; lim.attack.value = 0.002; lim.release.value = 0.15;
+      sbBus.connect(lim); lim.connect(audioCtx.destination);
+    }
+    sbBus.gain.value = sbPrefs.vol;
+    return sbBus;
+  }
+  function sbPlayBuf(buf) {
+    const out = sbOut();
+    const s = audioCtx.createBufferSource();
+    s.buffer = buf; s.connect(out); s.start();
+    return s;
+  }
+  async function sbPlayLocal(name) {
+    try { const buf = await RCSB.render(name); sbPlayBuf(buf); sbFlash(name, buf.duration); } catch {}
+  }
+  const sbCanPlay = () => {
+    const who = settings.soundboard || "stage";
+    if (!me || who === "off") return false;
+    if (amHost || amMod) return true;
+    const mine = myUser();
+    return who !== "hosts" && !!(mine && mine.stage);
+  };
+  function sbWhy() {
+    const who = settings.soundboard || "stage";
+    if (!me) return "tune in to use the soundboard";
+    if (who === "off") return "the host turned the soundboard off";
+    if (who === "hosts" && !(amHost || amMod)) return "only hosts and mods can play sounds here";
+    if (!sbCanPlay()) return "join the stage to play sounds for everyone";
+    return "";
+  }
+  function sbPreviewNote() {
+    if (sbPreviewTold) return;
+    sbPreviewTold = true;
+    toast("only you heard that. " + sbWhy());
+  }
+  function sbPlay(id) {
+    if (id.startsWith("c:")) return sbPlayClip(id.slice(2));
+    if (!RCSB.has(id)) return;
+    if (sbCanPlay()) { send({ t: "sb", s: id }); sbFlash(id, 0.4); }
+    else { sbPlayLocal(id); sbPreviewNote(); }
+  }
+  function sbPlayClip(cid) {
+    const buf = clipBufs.get(cid);
+    if (!buf) return;
+    const mine = myUser();
+    let stopMix = null;
+    if (sbCanPlay() && mine && mine.stage && !selfMuted && !mine.hostMuted) stopMix = RCVoice.mix(buf, 0.85);
+    sbPlayBuf(buf);
+    sbFlash("c:" + cid, buf.duration);
+    if (!stopMix) {
+      if (sbCanPlay() && mine && mine.stage) toast("your own clips play through your mic. unmute to play them for everyone");
+      else sbPreviewNote();
+    }
+  }
+  function sbFlash(id, dur) {
+    const pad = document.querySelector(`.sb-pad[data-id="${CSS.escape(id)}"]`);
+    if (!pad) return;
+    pad.style.setProperty("--dur", Math.max(0.3, dur || 0.4) + "s");
+    pad.classList.remove("hit"); void pad.offsetWidth; pad.classList.add("hit");
+  }
+  // someone played a sound: a small label rises off their picture
+  function sbChip(from, name) {
+    const p = document.querySelector(`#stage .pfp[data-uid="${CSS.escape(from || "")}"], #audience .pfp[data-uid="${CSS.escape(from || "")}"]`);
+    const person = p && p.closest(".person");
+    if (!person) return;
+    const chip = document.createElement("span");
+    chip.className = "sb-chip";
+    chip.append(icon("pads", 11), document.createTextNode(name));
+    person.appendChild(chip);
+    setTimeout(() => chip.remove(), 1900);
+  }
+  function onSb(m) {
+    sbChip(m.from, m.s);
+    if (sbPrefs.hear && RCSB.has(m.s)) sbPlayLocal(m.s);
+  }
+
+  // your own clips live in this browser (IndexedDB), never on a server
+  const CLIP_MAX = 12, CLIP_SECS = 6, CLIP_BYTES = 3 * 1024 * 1024;
+  let sbDb = null;
+  function sbStore(mode) {
+    if (!sbDb) sbDb = new Promise((res, rej) => {
+      const r = indexedDB.open("radiochan", 1);
+      r.onupgradeneeded = () => { if (!r.result.objectStoreNames.contains("clips")) r.result.createObjectStore("clips", { keyPath: "id" }); };
+      r.onsuccess = () => res(r.result);
+      r.onerror = () => rej(r.error);
+    });
+    return sbDb.then((db) => db.transaction("clips", mode).objectStore("clips"));
+  }
+  const idb = (req) => new Promise((res, rej) => { req.onsuccess = () => res(req.result); req.onerror = () => rej(req.error); });
+  async function decodeClip(bytes) {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    let buf = await audioCtx.decodeAudioData(bytes.slice(0));
+    const max = Math.floor(CLIP_SECS * buf.sampleRate);
+    if (buf.length > max) {
+      // longer clips are cut to six seconds with a short fade
+      const out = audioCtx.createBuffer(buf.numberOfChannels, max, buf.sampleRate), fade = Math.floor(buf.sampleRate * 0.08);
+      for (let k = 0; k < buf.numberOfChannels; k++) {
+        const d = buf.getChannelData(k).subarray(0, max), o = out.getChannelData(k);
+        o.set(d);
+        for (let i = 0; i < fade; i++) o[max - 1 - i] *= i / fade;
+      }
+      buf = out;
+    }
+    return buf;
+  }
+  async function loadClips() {
+    try {
+      const all = await idb((await sbStore("readonly")).getAll());
+      clips.length = 0;
+      for (const c of all.sort((a, b) => a.at - b.at)) {
+        try { clipBufs.set(c.id, await decodeClip(c.bytes)); clips.push({ id: c.id, name: c.name }); } catch {}
+      }
+    } catch {}
+    renderBoard();
+  }
+  async function addClip(file) {
+    if (!file) return;
+    if (clips.length >= CLIP_MAX) return toast(`you can keep up to ${CLIP_MAX} clips`);
+    if (file.size > CLIP_BYTES) return toast("that file is too big. pick a short clip, under 3 mb");
+    try {
+      const bytes = await file.arrayBuffer();
+      const buf = await decodeClip(bytes);
+      const id = Math.random().toString(36).slice(2, 10);
+      const name = (file.name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ").trim().toLowerCase() || "clip").slice(0, 20);
+      await idb((await sbStore("readwrite")).put({ id, name, bytes, at: Date.now() }));
+      clipBufs.set(id, buf);
+      clips.push({ id, name });
+      renderBoard();
+      if (buf.duration >= CLIP_SECS - 0.01) toast(`saved. clips are cut to ${CLIP_SECS} seconds`);
+    } catch { toast("couldn't read that audio file"); }
+  }
+  async function removeClip(id) {
+    try { await idb((await sbStore("readwrite")).delete(id)); } catch {}
+    const i = clips.findIndex((c) => c.id === id);
+    if (i >= 0) clips.splice(i, 1);
+    clipBufs.delete(id);
+    delete sbKeys["c:" + id];
+    saveSbPrefs();
+    renderBoard();
+  }
+
+  const keyLabel = (k) => (k ? (k.length === 1 ? k : k.replace(/^arrow/, "")).toLowerCase() : "");
+  function sbPad(id, label, removable) {
+    const pad = document.createElement("button");
+    pad.type = "button";
+    pad.className = "sb-pad" + (sbWaitKey === id ? " waiting" : "");
+    pad.dataset.id = id;
+    const n = document.createElement("span");
+    n.className = "sb-name";
+    n.textContent = sbWaitKey === id ? "press a key" : label;
+    const k = document.createElement("span");
+    k.className = "sb-key";
+    k.textContent = keyLabel(sbKeys[id]) || (sbEditKeys ? "+" : "");
+    k.hidden = !k.textContent;
+    const bar = document.createElement("span");
+    bar.className = "sb-bar";
+    pad.append(n, k, bar);
+    pad.title = sbEditKeys ? "tap, then press the key you want. backspace clears it" : label + (sbKeys[id] ? ` (key ${keyLabel(sbKeys[id])})` : "");
+    pad.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (sbEditKeys) { sbWaitKey = sbWaitKey === id ? "" : id; renderBoard(); return; }
+      sbPlay(id);
+    });
+    if (removable) {
+      const x = document.createElement("span");
+      x.className = "sb-del";
+      x.setAttribute("role", "button");
+      x.title = "remove this clip";
+      x.appendChild(icon("x", 11));
+      x.addEventListener("click", (e) => { e.stopPropagation(); removeClip(id.slice(2)); });
+      pad.appendChild(x);
+    }
+    return pad;
+  }
+  function renderBoard() {
+    if (!boardOpen) return;
+    const body = $("board-body");
+    body.textContent = "";
+    const why = sbWhy();
+    const note = document.createElement("div");
+    note.className = "sb-note" + (why ? "" : " ok");
+    note.textContent = why ? why + ". tapping a sound plays it just for you" : "everyone here hears what you play. number keys play sounds too, except while you're typing";
+    body.appendChild(note);
+    const grid = document.createElement("div");
+    grid.className = "sb-grid";
+    for (const n of RCSB.NAMES) grid.appendChild(sbPad(n, n, false));
+    body.appendChild(grid);
+
+    const h = document.createElement("div");
+    h.className = "set-sec";
+    h.textContent = "your clips";
+    body.appendChild(h);
+    const mine = document.createElement("div");
+    mine.className = "sb-grid";
+    for (const c of clips) mine.appendChild(sbPad("c:" + c.id, c.name, true));
+    if (clips.length < CLIP_MAX) {
+      const add = document.createElement("label");
+      add.className = "sb-pad sb-add";
+      const f = document.createElement("input");
+      f.type = "file"; f.accept = "audio/*"; f.hidden = true;
+      f.addEventListener("change", () => { addClip(f.files && f.files[0]); f.value = ""; });
+      add.append(icon("plus", 16), document.createTextNode("add a clip"), f);
+      add.addEventListener("click", (e) => e.stopPropagation());
+      mine.appendChild(add);
+    }
+    body.appendChild(mine);
+    const hint = document.createElement("div");
+    hint.className = "set-hint";
+    hint.textContent = `up to ${CLIP_SECS} seconds each, saved only in this browser. they play through your mic, so you need to be on stage and unmuted`;
+    body.appendChild(hint);
+
+    const vol = document.createElement("div");
+    vol.className = "sb-vol";
+    const vl = document.createElement("span"); vl.textContent = "volume";
+    const r = document.createElement("input");
+    r.type = "range"; r.min = "0"; r.max = "100"; r.value = String(Math.round(sbPrefs.vol * 100));
+    r.setAttribute("aria-label", "Soundboard volume");
+    r.addEventListener("input", () => { sbPrefs.vol = Number(r.value) / 100; if (sbBus) sbBus.gain.value = sbPrefs.vol; saveSbPrefs(); });
+    r.addEventListener("click", (e) => e.stopPropagation());
+    vol.append(icon("volume", 15), vl, r);
+    body.appendChild(vol);
+    body.appendChild(switchRow("hear soundboards", "off means sounds others play stay silent for you", sbPrefs.hear, (v) => { sbPrefs.hear = v; saveSbPrefs(); renderBoard(); }));
+    const ek = document.createElement("button");
+    ek.type = "button";
+    ek.className = "btn slim ghost sb-keys-btn" + (sbEditKeys ? " on" : "");
+    ek.append(icon("pencil", 13), document.createTextNode(sbEditKeys ? " done with keys" : " change keys"));
+    ek.addEventListener("click", (e) => { e.stopPropagation(); sbEditKeys = !sbEditKeys; sbWaitKey = ""; renderBoard(); });
+    body.appendChild(ek);
+  }
+  function openBoard(open) {
+    boardOpen = open;
+    $("board-panel").hidden = !open;
+    $("board-btn").classList.toggle("on", open);
+    document.body.classList.toggle("sound-open", open || soundOpen || channelOpen);
+    if (!open) { sbEditKeys = false; sbWaitKey = ""; }
+    if (open) { renderBoard(); if (!clips.length) loadClips(); }
+  }
+  $("board-btn").addEventListener("click", (e) => { e.stopPropagation(); closeMenu(); setChat(false); openSound(false); openChannel(false); openBoard(!boardOpen); });
+  $("board-close").addEventListener("click", () => openBoard(false));
+  $("board-panel").addEventListener("click", (e) => e.stopPropagation());
+  document.addEventListener("click", () => { if (boardOpen) openBoard(false); });
+  document.addEventListener("keydown", (e) => {
+    const t = e.target;
+    const typing = t && (t.isContentEditable || /^(input|textarea|select)$/i.test(t.tagName));
+    if (sbWaitKey) {
+      if (typing && t.type !== "range") return;
+      e.preventDefault();
+      const k = e.key.toLowerCase();
+      if (k === "escape") { sbWaitKey = ""; return renderBoard(); }
+      if (k === "backspace" || k === "delete") delete sbKeys[sbWaitKey];
+      else if (k.length !== 1 || SB_RESERVED.has(k)) { toast(k === "h" ? "h raises your hand, pick another key" : k === "/" ? "/ starts a command, pick another key" : k === " " ? "space is push to talk, pick another key" : "pick a letter, number or symbol key"); return; }
+      else { for (const id of Object.keys(sbKeys)) if (sbKeys[id] === k) delete sbKeys[id]; sbKeys[sbWaitKey] = k; }
+      sbWaitKey = "";
+      saveSbPrefs();
+      return renderBoard();
+    }
+    if (typing || e.ctrlKey || e.metaKey || e.altKey || e.repeat || !me) return;
+    const k = e.key.toLowerCase();
+    for (const [id, key] of Object.entries(sbKeys)) {
+      if (key !== k) continue;
+      if (id.startsWith("c:") && !clipBufs.has(id.slice(2))) { loadClips(); return; }
+      e.preventDefault();
+      sbPlay(id);
+      return;
+    }
+  });
+  // clips load in the background once you're in, so their keys work right away
+  setTimeout(() => { if (Object.keys(sbKeys).some((k) => k.startsWith("c:"))) loadClips(); }, 3000);
+
   function openChannel(open) {
     channelOpen = open && amHost;
     $("channel-panel").hidden = !channelOpen;
-    document.body.classList.toggle("sound-open", channelOpen || soundOpen);
+    document.body.classList.toggle("sound-open", channelOpen || soundOpen || boardOpen);
     $("channel-btn").classList.toggle("on", channelOpen);
     if (channelOpen) renderChannel();
   }
-  $("channel-btn").addEventListener("click", (e) => { e.stopPropagation(); closeMenu(); setChat(false); openSound(false); openChannel(!channelOpen); });
+  $("channel-btn").addEventListener("click", (e) => { e.stopPropagation(); closeMenu(); setChat(false); openSound(false); openBoard(false); openChannel(!channelOpen); });
   $("channel-close").addEventListener("click", () => openChannel(false));
   $("channel-panel").addEventListener("click", (e) => e.stopPropagation());
   document.addEventListener("click", () => { if (channelOpen) openChannel(false); });
@@ -3727,11 +4024,11 @@
   function openSound(open) {
     soundOpen = open;
     $("sound-panel").hidden = !open;
-    document.body.classList.toggle("sound-open", open || channelOpen);
+    document.body.classList.toggle("sound-open", open || channelOpen || boardOpen);
     $("voice-btn").classList.toggle("on", open);
     if (open) renderSound();
   }
-  $("voice-btn").addEventListener("click", (e) => { e.stopPropagation(); closeMenu(); setChat(false); openChannel(false); openSound(!soundOpen); });
+  $("voice-btn").addEventListener("click", (e) => { e.stopPropagation(); closeMenu(); setChat(false); openChannel(false); openBoard(false); openSound(!soundOpen); });
   $("sound-close").addEventListener("click", () => openSound(false));
   $("sound-panel").addEventListener("click", (e) => e.stopPropagation());
   document.addEventListener("click", () => { if (soundOpen) openSound(false); });

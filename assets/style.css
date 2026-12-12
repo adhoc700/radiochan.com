@@ -1713,3 +1713,39 @@ body.browsing .toast { bottom: calc(118px + env(safe-area-inset-bottom, 0px)); }
 @keyframes role-ask-in { from { opacity: 0; transform: translate(-50%, 14px) scale(.97); } to { opacity: 1; transform: translate(-50%, 0); } }
 @media (prefers-reduced-motion: reduce) { .role-ask { animation: none; } }
 .role-ask-row .role-tag.pick { opacity: 1; }
+
+/* v61: soundboard */
+.board-panel { width: min(400px, calc(100vw - 1.2rem)); }
+.sb-note { font-size: .74rem; color: var(--muted); line-height: 1.4; margin: .1rem 0 .75rem; }
+.sb-note.ok { color: rgba(255,255,255,.6); }
+.sb-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: .45rem; margin-bottom: .5rem; }
+.sb-pad { position: relative; overflow: hidden; display: flex; align-items: flex-end; min-height: 62px; padding: .55rem .6rem; border-radius: 14px; border: 1px solid rgba(255,255,255,.08); background: linear-gradient(160deg, rgba(255,255,255,.07), rgba(255,255,255,.02)); color: #fff; font: inherit; font-size: .78rem; text-align: left; cursor: pointer; isolation: isolate; transition: transform .12s ease, border-color .2s ease, background .2s ease; -webkit-tap-highlight-color: transparent; }
+.sb-pad:hover { border-color: rgba(255,255,255,.18); background: linear-gradient(160deg, rgba(255,255,255,.1), rgba(255,255,255,.03)); }
+.sb-pad:active { transform: scale(.96); }
+.sb-pad:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.sb-name { position: relative; z-index: 1; line-height: 1.15; }
+.sb-key { position: absolute; top: .4rem; right: .45rem; z-index: 1; min-width: 1.15rem; height: 1.15rem; padding: 0 .3rem; display: inline-flex; align-items: center; justify-content: center; border-radius: 6px; border: 1px solid rgba(255,255,255,.16); font-size: .64rem; color: rgba(255,255,255,.66); }
+.sb-key[hidden] { display: none; }
+.sb-bar { position: absolute; left: 0; bottom: 0; height: 2px; width: 100%; background: var(--blood-hi, #c81d25); transform: scaleX(0); transform-origin: left; z-index: 1; }
+.sb-pad::before { content: ""; position: absolute; inset: 0; z-index: 0; background: radial-gradient(circle at 50% 60%, rgba(200,29,37,.55), transparent 70%); opacity: 0; }
+.sb-pad.hit::before { animation: sb-glow .6s ease-out; }
+.sb-pad.hit .sb-bar { animation: sb-run var(--dur, .4s) linear; }
+.sb-pad.hit { border-color: rgba(200,29,37,.7); }
+@keyframes sb-glow { 0% { opacity: 1; transform: scale(.7); } 100% { opacity: 0; transform: scale(1.4); } }
+@keyframes sb-run { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+.sb-pad.waiting { border-color: #fff; animation: sb-wait 1s ease-in-out infinite; }
+@keyframes sb-wait { 50% { border-color: rgba(255,255,255,.3); } }
+.sb-del { position: absolute; top: .35rem; left: .35rem; z-index: 2; width: 18px; height: 18px; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; background: rgba(0,0,0,.45); color: rgba(255,255,255,.7); opacity: 0; transition: opacity .15s ease; }
+.sb-pad:hover .sb-del, .sb-pad:focus-within .sb-del { opacity: 1; }
+@media (hover: none) { .sb-del { opacity: .8; } }
+.sb-add { align-items: center; justify-content: center; gap: .35rem; flex-direction: column; color: rgba(255,255,255,.6); border-style: dashed; background: transparent; }
+.sb-add:hover { color: #fff; }
+.sb-vol { display: flex; align-items: center; gap: .55rem; margin: .8rem 0 .3rem; font-size: .8rem; color: rgba(255,255,255,.8); }
+.sb-vol input[type=range] { flex: 1; }
+.sb-keys-btn { margin-top: .5rem; }
+.sb-keys-btn.on { border-color: #fff; color: #fff; }
+.sb-chip { position: absolute; left: 50%; top: -.35rem; transform: translate(-50%, 0); display: inline-flex; align-items: center; gap: .25rem; padding: .16rem .5rem; border-radius: 999px; background: rgba(16,12,13,.88); border: 1px solid rgba(255,255,255,.14); color: #fff; font-size: .66rem; white-space: nowrap; pointer-events: none; z-index: 4; animation: sb-chip 1.9s ease-out forwards; }
+@keyframes sb-chip { 0% { opacity: 0; transform: translate(-50%, 6px) scale(.9); } 12% { opacity: 1; transform: translate(-50%, 0) scale(1); } 75% { opacity: 1; transform: translate(-50%, -10px); } 100% { opacity: 0; transform: translate(-50%, -18px); } }
+@media (prefers-reduced-motion: reduce) { .sb-chip { animation: none; } .sb-pad.hit::before, .sb-pad.waiting { animation: none; } }
+@media (max-width: 420px) { .sb-grid { grid-template-columns: repeat(2, 1fr); } }
+.person { position: relative; }
