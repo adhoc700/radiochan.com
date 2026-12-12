@@ -4,6 +4,5 @@
 .assetsignore
 _tools
 wrangler.jsonc
-CNAME
 node_modules
 .wrangler
