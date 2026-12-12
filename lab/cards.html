@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="robots" content="noindex"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>radiochan lab</title>
+<link rel="stylesheet" href="/assets/style.css?v=68">
+</head><body>
+<header class="top"><a href="/" class="logo-link"><i data-icon="radio" data-size="22"></i><span class="logo">radio<span>chan</span></span></a><div class="top-right"><span class="online"><span class="dot"></span><span data-online>0</span> online</span></div></header>
+<main class="home-main">
+  <div style="display:flex;gap:2rem;justify-content:center;margin:1.5rem 0" id="art"></div>
+  <section id="rooms">
+    <div class="section-head"><div class="head-left"><h2 id="channels-count">channels</h2><button class="btn slim start-btn"><i data-icon="plus" data-size="14"></i> start a channel</button></div><label class="room-search"><i data-icon="search" data-size="15"></i><input id="room-search" type="search" placeholder="search channels" autocomplete="off"></label><div id="cat-tabs" class="tabs"></div></div>
+    <div id="sort-tabs" class="sort-tabs"></div>
+    <div id="rooms-list" class="rooms-grid"></div>
+  </section>
+</main>
+<script>
+(() => {
+  const now = () => Date.now();
+  const P = (name, o = {}) => ({ id: name, name, pic: "", ...o });
+  const all = [
+    { code: "aa11bb", fm: "98.3", title: "late night talk 🌙🔥", category: "Just Chatting", listeners: 12, liveSince: now() - 4e6, people: [P("mira", { owner: 1, stage: 1, talk: 1 }), P("jo", { stage: 1 })], flags: ["US", "GB"] },
+    { code: "cc22dd", fm: "101.7", title: "is pineapple on pizza ok", category: "Debate", listeners: 40, liveSince: now() - 9e6, people: [P("sam", { owner: 1, stage: 1 })], flags: ["IL"] },
+    { code: "ee33ff", fm: "88.1", title: "lofi and chill 🎧", category: "", listeners: 3, liveSince: now() - 6e5, theme: "nyc", people: [P("kai", { owner: 1, stage: 1, talk: 1 })] },
+    { code: "gg44hh", fm: "104.5", title: "morning coffee ☕", category: "Just Chatting", listeners: 7, liveSince: now() - 2e6, theme: "curtain", people: [P("lee", { owner: 1, stage: 1 })] },
+    { code: "ii55jj", fm: "93.9", title: "space news 🚀", category: "", listeners: 0, liveSince: now() - 3e5, people: [P("ari", { owner: 1, stage: 1 })] },
+    { code: "kk66ll", fm: "99.5", title: "rome history hour", category: "Debate", listeners: 18, liveSince: now() - 5e6, theme: "rome", people: [P("nik", { owner: 1, stage: 1, talk: 1 }), P("ola", { host: 1, stage: 1 })] },
+  ];
+  let tick = 0;
+  class FakeWS { constructor() { this.readyState = 1; setTimeout(() => { this.onopen && this.onopen(); this.push(); }, 200); setInterval(() => this.push(), 4000); }
+    push() { tick++; const rooms = all.filter((r, i) => !(tick % 3 === 0 && i === 4)).map((r) => ({ ...r, listeners: r.listeners + ((tick * 7 + r.fm.length) % 5) * (r.code === "ee33ff" ? 6 : 1) }));
+      this.onmessage && this.onmessage({ data: JSON.stringify({ t: "lobby", online: 80 + tick, now: Date.now(), rooms }) }); }
+    send() {} close() {} }
+  window.WebSocket = FakeWS;
+})();
+</script>
+<script src="/assets/config.js"></script>
+<script src="/assets/common.js?v=47"></script>
+<script>
+document.getElementById("art").append(RC.staticRadio(), (() => { const d = RC.staticRadio(); d.style.setProperty("--sr", "120px"); return d; })());
+RC.renderRooms(document.getElementById("rooms-list"), document.getElementById("cat-tabs"), { search: document.getElementById("room-search"), sortEl: document.getElementById("sort-tabs") });
+</script>
+</body></html>

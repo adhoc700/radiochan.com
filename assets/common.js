@@ -334,6 +334,9 @@
     const a = document.createElement("a");
     a.className = "room-card" + (r.listeners > 0 ? " is-live" : "") + (r.isNew ? " is-new" : "");
     a.dataset.code = r.code;
+    // every card has its own way of answering the pointer, picked from its code
+    a.classList.add("hv-" + (hue(r.code || "") % 6));
+    const fx = document.createElement("span"); fx.className = "rc-fx"; fx.setAttribute("aria-hidden", "true");
     a.href = `/channel/${encodeURIComponent(r.code)}/`;
     if (themeUrl(r.theme, true)) { a.classList.add("has-theme"); a.style.setProperty("--card-img", `url("${themeUrl(r.theme, true)}")`); }
 
@@ -345,15 +348,15 @@
     fm.className = "rc-fm";
     fm.textContent = r.fm ? `${r.fm} fm` : "fm";
     top.appendChild(fm);
+    if (r.category) { const cc = document.createElement("span"); cc.className = "rc-cat"; cc.textContent = r.category.toLowerCase(); top.appendChild(cc); }
     if (r.isNew) { const nb = document.createElement("span"); nb.className = "rc-new"; nb.textContent = "new channel"; top.appendChild(nb); }
     else if (r.why) { const wb = document.createElement("span"); wb.className = "rc-why"; wb.textContent = r.why; top.appendChild(wb); }
     const t = document.createElement("div");
     t.className = "room-title";
-    t.textContent = r.title;
+    emojify(t, r.title || "");
     t.title = r.title;
     const meta = document.createElement("div");
     meta.className = "room-meta";
-    if (r.category) { const c = document.createElement("span"); c.textContent = r.category.toLowerCase(); meta.appendChild(c); }
     if (r.liveSince) {
       const up = document.createElement("span");
       const lbl = document.createElement("span");
@@ -406,7 +409,7 @@
     join.append(icon("volume", 16), document.createTextNode(" tune in"));
     side.append(count, join);
 
-    a.append(info, cast, side);
+    a.append(info, cast, side, fx);
     return a;
   }
   // ---------- channel browser: categories, search, order, new channels ----------
@@ -500,6 +503,8 @@
     let shown = PAGE, pager = null;
     const draw = () => {
       if (!last) return;
+      // where every card stands now, read before the list is rebuilt
+      const before = snapCards();
       const head = document.getElementById("channels-count");
       if (head) { const n = last.rooms.length; head.textContent = `${n} ${n === 1 ? "channel" : "channels"}`; }
       const q = opts.search ? opts.search.value : "";
@@ -533,12 +538,14 @@
         return;
       }
       const cur = opts.current ? opts.current() : "";
+      let fresh = 0;
       // Long lists are built a page at a time as you scroll.
       items.slice(0, shown).forEach((r) => {
         if (r instanceof Node) return el.appendChild(r);
         const card = roomCard(r);
         // the entrance plays once per new channel, not on every refresh
         if (r.isNew && !seenNew.has(r.code)) { seenNew.add(r.code); card.classList.add("enter"); }
+        else if (!before.has(r.code) && !motionOff()) { card.classList.add("rc-in"); card.style.animationDelay = Math.min(fresh++, 10) * 45 + "ms"; card.addEventListener("animationend", function done(e) { if (e.target !== card) return; card.classList.remove("rc-in"); card.style.animationDelay = ""; card.removeEventListener("animationend", done); }); }
         if (cur && r.code === cur) {
           card.classList.add("is-here");
           const j = card.querySelector(".rc-join");
@@ -547,6 +554,7 @@
         }
         el.appendChild(card);
       });
+      settleCards(before);
       if (items.length > shown) {
         const more = document.createElement("div");
         more.className = "rooms-more";
@@ -556,6 +564,64 @@
         pager.observe(more);
       }
     };
+    // Cards glide to their new place when the order changes, and a channel
+    // that ends dissolves where it stood instead of vanishing.
+    const motionOff = () => matchMedia("(prefers-reduced-motion: reduce)").matches || document.hidden;
+    function snapCards() {
+      const m = new Map();
+      if (motionOff()) return m;
+      const base = el.getBoundingClientRect();
+      for (const c of el.querySelectorAll(":scope > .room-card")) {
+        if (c.classList.contains("rc-out")) continue;
+        const b = c.getBoundingClientRect();
+        m.set(c.dataset.code, { el: c, x: b.left - base.left, y: b.top - base.top, w: b.width, h: b.height });
+      }
+      return m;
+    }
+    function settleCards(before) {
+      if (!before.size) return;
+      const base = el.getBoundingClientRect();
+      const now = new Set();
+      for (const c of el.querySelectorAll(":scope > .room-card")) {
+        now.add(c.dataset.code);
+        const o = before.get(c.dataset.code);
+        if (!o) continue;
+        const b = c.getBoundingClientRect();
+        const dx = o.x - (b.left - base.left), dy = o.y - (b.top - base.top);
+        if (Math.abs(dx) < 1 && Math.abs(dy) < 1) continue;
+        c.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "none" }], { duration: 520, easing: "cubic-bezier(.2,.9,.25,1)" });
+      }
+      for (const [code, o] of before) {
+        if (now.has(code) || o.y > innerHeight + 200) continue;
+        const g = o.el;
+        g.classList.add("rc-out");
+        g.removeAttribute("href");
+        Object.assign(g.style, { position: "absolute", left: o.x + "px", top: o.y + "px", width: o.w + "px", height: o.h + "px", margin: "0", pointerEvents: "none" });
+        el.appendChild(g);
+        setTimeout(() => g.remove(), 560);
+      }
+    }
+    // a light that follows the pointer, for the cards that use it
+    let mvRaf = 0, mvE = null;
+    el.addEventListener("pointermove", (e) => {
+      mvE = e;
+      if (mvRaf) return;
+      mvRaf = requestAnimationFrame(() => {
+        mvRaf = 0;
+        const c = mvE.target.closest && mvE.target.closest(".room-card");
+        if (!c) return;
+        const b = c.getBoundingClientRect();
+        const x = (mvE.clientX - b.left) / b.width, y = (mvE.clientY - b.top) / b.height;
+        c.style.setProperty("--mx", (x * 100).toFixed(1) + "%");
+        c.style.setProperty("--my", (y * 100).toFixed(1) + "%");
+        c.style.setProperty("--rx", ((0.5 - y) * 3).toFixed(2) + "deg");
+        c.style.setProperty("--ry", ((x - 0.5) * 4).toFixed(2) + "deg");
+      });
+    });
+    el.addEventListener("pointerout", (e) => {
+      const c = e.target.closest && e.target.closest(".room-card");
+      if (c && !c.contains(e.relatedTarget)) { c.style.removeProperty("--rx"); c.style.removeProperty("--ry"); }
+    });
     const tabs = (host, items, get, set) => {
       items.forEach(([val, label, tip]) => {
         const b = document.createElement("button");
@@ -572,7 +638,7 @@
         host.appendChild(b);
       });
     };
-    if (filterEl) tabs(filterEl, [["foryou", "for you", "near you, trending and new channels worth a listen"], ["", "all"], ...CATEGORIES.map((c) => [c, c])], () => filter, (v) => { filter = v; });
+    if (filterEl) tabs(filterEl, [["foryou", "for you", "near you, trending, new and everything else"], ...CATEGORIES.map((c) => [c, c])], () => filter, (v) => { filter = v; });
     // live "who's talking" only while this list is on screen
     const look = () => setWatching(!document.hidden && el.offsetParent !== null);
     document.addEventListener("visibilitychange", look);
@@ -583,6 +649,32 @@
     onLobby((m) => { last = m; draw(); });
     setInterval(draw, 15000); // lets the "new" highlight run out on time
     return draw;
+  }
+
+  // A radio that lost its signal: the waves crack and drift apart in red and
+  // cyan, static rolls over the screen, and now and then the colour bars flash.
+  // Used for a closed channel and for a page that isn't there.
+  function staticRadio() {
+    const w = document.createElement("div");
+    w.className = "static-radio";
+    w.setAttribute("aria-hidden", "true");
+    const NS = "http://www.w3.org/2000/svg";
+    const make = (cls) => {
+      const sv = document.createElementNS(NS, "svg");
+      sv.setAttribute("viewBox", "0 0 64 64"); sv.setAttribute("class", "sr-l " + cls);
+      sv.innerHTML = '<circle cx="32" cy="32" r="4.6"/>'
+        + '<path class="sr-w1" d="M41.4 22.6a13.3 13.3 0 0 1 0 18.8"/><path class="sr-w2" d="M22.6 41.4a13.3 13.3 0 0 1 0-18.8"/>'
+        + '<path class="sr-w3" d="M48.2 15.8a22.9 22.9 0 0 1 0 32.4"/><path class="sr-w4" d="M15.8 48.2a22.9 22.9 0 0 1 0-32.4"/>';
+      return sv;
+    };
+    const screen = document.createElement("div"); screen.className = "sr-screen";
+    const bars = document.createElement("div"); bars.className = "sr-bars";
+    const noise = document.createElement("div"); noise.className = "sr-noise";
+    const scan = document.createElement("div"); scan.className = "sr-scan";
+    const roll = document.createElement("div"); roll.className = "sr-roll";
+    screen.append(bars, make("sr-c"), make("sr-r"), make("sr-main"), noise, scan, roll);
+    w.appendChild(screen);
+    return w;
   }
 
   async function createRoom(title, category, priv) {
@@ -601,7 +693,7 @@
   // tunes in, and remembered in this browser.
   const tosAccepted = () => localStorage.getItem("rc_tos") === "1";
 
-  window.RC = { tosAccepted, WS, HTTP, uptime, fmBadge, catChip, CATEGORIES, icon, hydrateIcons, picUrl, picOk, picParts, isOv, themeUrl, THEME_IDS, flagEl, countryName, FLAGS, avatar, nameLine, onLobby, renderRooms, createRoom, roll, emojiImg, emojify, EMOJI_RE, emojiWake, setEmojiStill, emojiStill };
+  window.RC = { staticRadio, tosAccepted, WS, HTTP, uptime, fmBadge, catChip, CATEGORIES, icon, hydrateIcons, picUrl, picOk, picParts, isOv, themeUrl, THEME_IDS, flagEl, countryName, FLAGS, avatar, nameLine, onLobby, renderRooms, createRoom, roll, emojiImg, emojify, EMOJI_RE, emojiWake, setEmojiStill, emojiStill };
   let keyCtx = null;
   // every other button gets a soft tap; the round stage buttons have their own sounds
   const OWN_SOUND = "#hand-btn, #stage-btn, #leave-stage-btn, #mute-btn, #code-btn, #chat-toggle, #mini-mute";

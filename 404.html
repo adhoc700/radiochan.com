@@ -10,12 +10,13 @@
   <meta name="theme-color" content="#0b0a0b">
   <title>radiochan · channel</title>
   <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg?v=2">
-  <link rel="alternate icon" type="image/png" href="/assets/favicon-64.png?v=2">
+  <link rel="icon" type="image/png" sizes="96x96" href="/assets/favicon-96.png">
+  <link rel="icon" href="/favicon.ico" sizes="48x48">
   <link rel="apple-touch-icon" href="/assets/icon-192.png">
-  <script src="/assets/route.js?v=2"></script>
+  <script src="/assets/route.js?v=3"></script>
   <link rel="preconnect" href="https://api.radiochan.com" crossorigin>
   <link rel="preconnect" href="https://api.openverse.org" crossorigin>
-  <link rel="stylesheet" href="/assets/style.css?v=67">
+  <link rel="stylesheet" href="/assets/style.css?v=68">
 </head>
 <body>
   <div id="app" class="app">
@@ -32,7 +33,7 @@
         <button id="report-ch-btn" class="btn ghost slim icon-only" title="Report this channel" aria-label="Report this channel" hidden><i data-icon="flag" data-size="15"></i></button>
         <button id="browse-btn" class="btn slim browse-white" title="Browse channels while this one keeps playing"><i data-icon="grid" data-size="15"></i> <span class="lbl">browse channels</span></button>
         <button id="leave-room" class="btn slim leave-red" title="Leave channel"><i data-icon="leave" data-size="15"></i> <span class="lbl">leave channel</span></button>
-        <span class="online browse-only"><span class="dot"></span><span data-online>0</span> online</span>
+        <span class="online room-online" title="people on radiochan right now"><span class="dot"></span><span data-online>0</span><span class="on-lbl">online</span></span>
       </div>
     </header>
 
@@ -146,9 +147,20 @@
     </form>
   </dialog>
 
+  <div id="lost-view" class="lost-view" hidden>
+    <div class="lost-card">
+      <div id="lost-art"></div>
+      <p class="lost-code">404</p>
+      <h1>nothing on this frequency</h1>
+      <p class="muted">this page isn't here. it may have moved, or the link has a typo</p>
+      <a class="btn primary big" href="/"><i data-icon="radio"></i> back to radiochan</a>
+    </div>
+  </div>
+
   <div id="join-view" class="tunein" hidden>
     <div class="card">
       <button type="button" id="tunein-close" class="icon-btn tunein-close" aria-label="Close"><i data-icon="x" data-size="16"></i></button>
+      <div id="closed-art" hidden></div>
       <h2 id="join-title"><span class="fm" id="join-fm" hidden></span> <span id="join-name">joining channel</span></h2>
       <p class="sub"><i data-icon="link" data-size="15"></i><span id="join-code"></span></p>
       <form id="join-form" autocomplete="off">
@@ -224,7 +236,7 @@
   <div id="audio-sink" hidden></div>
 
   <script src="/assets/config.js?v=16"></script>
-  <script src="/assets/common.js?v=45"></script>
+  <script src="/assets/common.js?v=47"></script>
   <script src="/assets/emoji.js?v=2"></script>
   <script src="/assets/pics.js?v=2"></script>
   <script src="/assets/voice.js?v=31"></script>
