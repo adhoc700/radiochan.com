@@ -1489,9 +1489,38 @@
   let renderQueued = false;
   let pin = null;
   let devKey = "";
-  const EMO = window.RC_EMOJI || { cats: [], list: [] };
+  // The emoji names (emoji.js) and the picture library's names (pics.js) are
+  // big and only needed for chat extras, so they load next to the channel
+  // instead of holding up the page. Chat waits for them (a moment at most).
+  let EMO = { cats: [], list: [] };
   const EMO_BY_NAME = new Map();
-  for (const e of EMO.list) for (const n of e[1].split(" ")) EMO_BY_NAME.set(n, e[0]);
+  let PIC_NAMES = new Set();
+  let extrasReady = false;
+  const extrasWait = [];
+  const whenExtras = (fn) => { if (extrasReady) fn(); else extrasWait.push(fn); };
+  (() => {
+    let left = 2;
+    const fill = () => {
+      if (window.RC_EMOJI && EMO !== window.RC_EMOJI) { EMO = window.RC_EMOJI; for (const e of EMO.list) for (const n of e[1].split(" ")) EMO_BY_NAME.set(n, e[0]); }
+      if (window.RC_PICS && !PIC_NAMES.size) PIC_NAMES = new Set(window.RC_PICS.list.map((p) => p[0]));
+    };
+    const done = () => {
+      fill();
+      // one that turns up after the wait still gets used
+      if (extrasReady) { if (typeof queueChatRender === "function") queueChatRender(); return; }
+      if (--left > 0) return;
+      extrasReady = true;
+      for (const fn of extrasWait.splice(0)) fn();
+    };
+    for (const src of ["/assets/emoji.js?v=2", "/assets/pics.js?v=2"]) {
+      const sc = document.createElement("script");
+      sc.src = src; sc.async = true;
+      sc.onload = sc.onerror = done;
+      document.head.appendChild(sc);
+    }
+    // a slow network never keeps the chat away for long
+    setTimeout(() => { if (!extrasReady) { left = 1; done(); } }, 5000);
+  })();
   const EMOJI_RE = RC.EMOJI_RE;
   const withEmoji = (text) => text.replace(/:([a-z0-9_+-]{1,40}):/gi, (m, n) => EMO_BY_NAME.get(n.toLowerCase()) || m);
 
@@ -1517,7 +1546,7 @@
   function queueChatRender() {
     if (renderQueued) return;
     renderQueued = true;
-    requestAnimationFrame(() => { renderQueued = false; renderChat(); });
+    whenExtras(() => requestAnimationFrame(() => { renderQueued = false; renderChat(); }));
   }
   const isMine = (c) => !!c && (c.from === me || (devKey && c.dev === devKey));
 
@@ -1997,8 +2026,6 @@
   }
 
   // ---------- pictures: one library for profile pictures and stickers ----------
-  const PICS = window.RC_PICS || { cats: [], list: [] };
-  const PIC_NAMES = new Set(PICS.list.map((p) => p[0]));
   const stickerOf = (text) => { const m = /^\[sticker:([a-z0-9-]{1,60})\]$/.exec(text || ""); return m && (PIC_NAMES.has(m[1]) || RC.isOv(m[1])) ? m[1] : ""; };
   function stickerImg(name) {
     const im = document.createElement("img");
@@ -2284,8 +2311,13 @@
 
   // ---------- emoji picker ----------
   let pickCb = null, pickAnchor = null;
+  // the full list is drawn once and kept; only a search redraws it
+  let pickerDrawn = null;
   function buildPicker(q) {
     const grid = $("emoji-grid");
+    if (!extrasReady) { grid.textContent = ""; pickerDrawn = null; whenExtras(() => { if (!$("emoji-pop").hidden) buildPicker($("emoji-search").value); }); return; }
+    if (pickerDrawn === q) return;
+    pickerDrawn = q;
     grid.textContent = "";
     const ql = q.trim().toLowerCase().replace(/:/g, "");
     let lastCat = -1, shown = 0;
@@ -2315,6 +2347,7 @@
     pickCb = cb;
     $("emoji-search").value = "";
     buildPicker("");
+    $("emoji-grid").scrollTop = 0;
     pop.hidden = false;
     document.body.classList.add("emoji-open");
     pickAnchor = anchor;
