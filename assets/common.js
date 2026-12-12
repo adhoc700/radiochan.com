@@ -66,6 +66,10 @@
     chat: '<path d="M5 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-7l-4.5 3.5V17H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z"/>',
     reply: '<path d="M9 7l-5 5 5 5"/><path d="M4 12h10a6 6 0 0 1 6 6v1"/>',
     clock: '<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
+    image: '<rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="9.5" r="1.8"/><path d="M21 15.5l-5-5-9 9.5"/>',
+    back: '<path d="M15 5l-7 7 7 7"/>',
+    rotate: '<path d="M20 12a8 8 0 1 1-2.35-5.65"/><path d="M20 4v5h-5"/>',
+    undo: '<path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>',
     globe: '<circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>',
   };
   function icon(name, size = 18) {
@@ -198,7 +202,48 @@
   const themeUrl = (t, small) => (isOv(t) ? picUrl(t, !small) : THEME_IDS.includes(t) ? `/assets/themes/${t}${small ? "-s" : ""}.webp` : "");
   const picOk = (n) => typeof n === "string" && /^[a-z0-9-]{1,60}$/.test(n);
   // "owl-3-z150x40y60" is photo owl-3 zoomed to 150% and centred on 40% / 60%
-  const picParts = (p) => { const m = /^(.*?)(?:-z(\d{3})x(\d{1,3})y(\d{1,3}))?$/.exec(p || ""); return { id: m[1], z: m[2] ? Math.max(1, Math.min(3, m[2] / 100)) : 1, x: m[3] ? Math.min(100, +m[3]) : 50, y: m[4] ? Math.min(100, +m[4]) : 50 }; };
+  // a picture's name can carry how it was framed: zoom (z, 100-300), the
+  // point it zooms around (x, y in %) and quarter turns (r, 0-3)
+  const picParts = (p) => { const m = /^(.*?)(?:-z(\d{3})x(\d{1,3})y(\d{1,3})(?:r([0-3]))?)?$/.exec(p || ""); return { id: m[1], z: m[2] ? Math.max(1, Math.min(3, m[2] / 100)) : 1, x: m[3] ? Math.min(100, +m[3]) : 50, y: m[4] ? Math.min(100, +m[4]) : 50, r: m[5] ? +m[5] : 0 }; };
+  const picName = (id, z, x, y, r) => (!id ? "" : (z > 100 || x !== 50 || y !== 50 || r) ? `${id}-z${Math.round(z)}x${Math.round(x)}y${Math.round(y)}${r ? "r" + r : ""}` : id);
+  // place a framed picture inside its box exactly the same way everywhere
+  function framePic(im, pp) {
+    im.style.objectPosition = `${pp.x}% ${pp.y}%`;
+    im.style.transformOrigin = `${pp.x}% ${pp.y}%`;
+    // a turn spins the whole framed picture around the middle of its box,
+    // so the box stays covered whatever point it zooms around
+    const s = pp.z > 1 ? ` scale(${pp.z})` : "";
+    im.style.transform = pp.r ? `translate(${50 - pp.x}%, ${50 - pp.y}%) rotate(${pp.r * 90}deg) translate(${pp.x - 50}%, ${pp.y - 50}%)${s}` : s.trim();
+  }
+  // profile banners: a framed picture that fades to black, or a colour wash
+  const BANNERS = [
+    ["blood", "#5a0d12", "#1a0507"], ["ember", "#7a2a0c", "#1c0b05"], ["rose", "#6b1d3f", "#190811"], ["violet", "#3d1d6b", "#0f0819"],
+    ["night", "#13235c", "#060a19"], ["ocean", "#0b4a5a", "#041418"], ["moss", "#1f4a24", "#07140a"], ["gold", "#6b5212", "#1a1405"],
+    ["ash", "#3a3639", "#111012"], ["dawn", "#7a3d5c", "#24102a"],
+  ];
+  const bannerOk = (b) => typeof b === "string" && (/^g\d{1,2}$/.test(b) ? +b.slice(1) < BANNERS.length : picOk(b) && !/^g\d/.test(b));
+  function bannerFill(el, banner, name) {
+    el.textContent = "";
+    el.classList.remove("has-img");
+    el.style.background = "";
+    if (bannerOk(banner) && banner[0] === "g") {
+      const g = BANNERS[+banner.slice(1)];
+      el.style.background = `radial-gradient(120% 140% at 20% 0%, ${g[1]}, ${g[2]} 70%)`;
+    } else if (bannerOk(banner)) {
+      const pp = picParts(banner);
+      const im = document.createElement("img");
+      im.className = "banner-pic"; im.alt = ""; im.draggable = false; im.decoding = "async";
+      im.addEventListener("error", () => { im.remove(); el.classList.remove("has-img"); });
+      im.src = picUrl(pp.id, true);
+      framePic(im, pp);
+      el.appendChild(im);
+      el.classList.add("has-img");
+    } else {
+      const h = hue(name || "?");
+      el.style.background = `radial-gradient(120% 140% at 20% 0%, hsl(${h} 32% 26%), hsl(${h} 30% 9%) 72%)`;
+    }
+    return el;
+  }
   function avatar(name, cls = "", pic = "") {
     const a = document.createElement("div");
     a.className = "pfp " + cls;
@@ -215,7 +260,7 @@
       clip.className = "pfp-clip";
       im.addEventListener("error", () => { clip.remove(); a.classList.remove("has-pic"); });
       im.src = picUrl(pp.id);
-      if (pp.z > 1) { im.style.transform = `scale(${pp.z})`; im.style.transformOrigin = `${pp.x}% ${pp.y}%`; }
+      framePic(im, pp);
       a.classList.add("has-pic");
       clip.appendChild(im);
       a.appendChild(clip);
@@ -938,7 +983,14 @@
 </svg>`;
     return wrap;
   }
-  window.RC = { mascot, hasLink, embedsIn, LINK_RE, catHref, catFromPath, staticRadio, tosAccepted, WS, HTTP, uptime, fmBadge, catChip, CATEGORIES, icon, hydrateIcons, picUrl, picOk, picParts, isOv, themeUrl, THEME_IDS, flagEl, countryName, FLAGS, avatar, nameLine, onLobby, renderRooms, createRoom, roll, emojiImg, emojify, EMOJI_RE, emojiWake, setEmojiStill, emojiStill };
+  // a tap outside any open dialog closes it, like every other popup here;
+  // the press and the release both have to land outside, so a drag that
+  // wanders off the edge doesn't count
+  let downOut = null;
+  const outside = (d, e) => { const r = d.getBoundingClientRect(); return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom; };
+  document.addEventListener("pointerdown", (e) => { const d = e.target; downOut = d instanceof HTMLDialogElement && d.open && outside(d, e) ? d : null; }, true);
+  document.addEventListener("click", (e) => { const d = e.target; if (d instanceof HTMLDialogElement && d === downOut && d.open && outside(d, e)) d.close(); downOut = null; }, true);
+  window.RC = { mascot, hasLink, embedsIn, LINK_RE, catHref, catFromPath, staticRadio, tosAccepted, WS, HTTP, uptime, fmBadge, catChip, CATEGORIES, icon, hydrateIcons, picUrl, picOk, picParts, picName, framePic, BANNERS, bannerOk, bannerFill, isOv, themeUrl, THEME_IDS, flagEl, countryName, FLAGS, avatar, nameLine, onLobby, renderRooms, createRoom, roll, emojiImg, emojify, EMOJI_RE, emojiWake, setEmojiStill, emojiStill };
   let keyCtx = null;
   // every other button gets a soft tap; the round stage buttons have their own sounds
   const OWN_SOUND = "#hand-btn, #stage-btn, #leave-stage-btn, #mute-btn, #code-btn, #chat-toggle, #mini-mute";
