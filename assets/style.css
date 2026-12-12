@@ -803,7 +803,7 @@ h1, h2 { letter-spacing: -.03em; font-weight: 680; }
 .msg .text.deleted { font-style: italic; color: var(--muted); }
 .msg .text u { text-underline-offset: 2px; }
 .msg-acts { margin-left: auto; display: flex; gap: .1rem; opacity: 0; transition: opacity .12s; }
-.msg:hover .msg-acts, .msg.show-acts .msg-acts, .msg:focus-within .msg-acts { opacity: 1; }
+.msg:hover .msg-acts, .msg.show-acts .msg-acts, .msg:has(.msg-acts :focus-visible) .msg-acts { opacity: 1; }
 .msg-acts .icon-btn { width: 26px; height: 26px; color: var(--muted); }
 .msg-acts .icon-btn:hover { color: #fff; }
 .msg-acts .icon-btn.bad:hover { color: #ff6b6f; }
@@ -1648,3 +1648,20 @@ body.browsing .toast { bottom: calc(118px + env(safe-area-inset-bottom, 0px)); }
 .sug-where, .suggest[data-kind="mention"] .sug-desc { margin-left: auto; padding-left: .6rem; color: var(--muted); font-size: .7rem; white-space: nowrap; flex: none; flex-basis: auto; text-align: right; }
 .suggest[data-kind="mention"] button.active .sug-where { color: #d9d2d4; }
 @media (max-width: 720px) { .suggest[data-kind="mention"] .sug-desc { display: none; } }
+
+/* v57: editing messages in place */
+.msg .text .edited { margin-left: .35rem; font-size: .66rem; color: var(--muted); opacity: .8; letter-spacing: .01em; vertical-align: 1px; cursor: default; }
+.msg .text.jumbo .edited { display: block; margin: .1rem 0 0; }
+.msg.editing { background: rgba(255,255,255,.035); border-radius: 10px; }
+.msg.editing .msg-acts { display: none; }
+.edit-box { margin-top: .25rem; }
+.edit-box textarea {
+  display: block; width: 100%; resize: none; min-height: 36px; max-height: 180px; overflow-y: auto;
+  font: inherit; line-height: 1.35; color: var(--text); text-transform: none;
+  background: var(--panel); border: 1px solid #4a4247; border-radius: 12px; padding: .5rem .7rem; outline: 0;
+  font-family: "Twemoji", "Inter Variable", system-ui, sans-serif;
+}
+.edit-box textarea:focus { border-color: #6a5f64; }
+.edit-hint { margin-top: .3rem; font-size: .68rem; color: var(--muted); }
+.edit-hint button { background: none; border: 0; padding: 0; font: inherit; color: #e0646a; cursor: pointer; }
+.edit-hint button:hover { text-decoration: underline; }
