@@ -818,24 +818,14 @@
     btn.addEventListener("blur", () => setTimeout(() => { if (list && !list.contains(document.activeElement)) close(false); }, 120));
   }
   document.addEventListener("click", closeDd);
-  // buttons: the glass sheen follows the pointer, round controls squish and ripple on press
+  // buttons: the light on the glass comes from wherever the pointer is
   document.addEventListener("pointermove", (e) => {
-    const b = e.target.closest && e.target.closest(".btn:not(.dock)");
+    const b = e.target.closest && e.target.closest(".btn");
     if (!b) return;
-    const r = b.getBoundingClientRect();
-    b.style.setProperty("--gx", Math.round(((e.clientX - r.left) / r.width) * 100) + "%");
-  }, { passive: true });
-  document.addEventListener("pointerdown", (e) => {
-    const b = e.target.closest && e.target.closest(".btn.dock");
-    if (!b || b.disabled) return;
-    const ico = b.querySelector(":scope > .ico"); if (!ico) return;
-    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    const r = ico.getBoundingClientRect();
-    const d = document.createElement("span"); d.className = "ripple";
-    d.style.left = (e.clientX - r.left) + "px"; d.style.top = (e.clientY - r.top) + "px";
-    ico.appendChild(d); setTimeout(() => d.remove(), 650);
-    ico.classList.remove("flip"); void ico.offsetWidth; ico.classList.add("flip");
-    setTimeout(() => ico.classList.remove("flip"), 600);
+    const t = b.classList.contains("dock") ? b.querySelector(":scope > .ico") || b : b;
+    const r = t.getBoundingClientRect();
+    t.style.setProperty("--gx", Math.round(((e.clientX - r.left) / r.width) * 100) + "%");
+    t.style.setProperty("--gy", Math.round(((e.clientY - r.top) / r.height) * 100) + "%");
   }, { passive: true });
   const enhanceAll = (root) => { if (root.querySelectorAll) for (const s of root.querySelectorAll("select")) enhanceSelect(s); if (root.tagName === "SELECT") enhanceSelect(root); };
   new MutationObserver((ms) => { for (const m of ms) for (const n of m.addedNodes) if (n.nodeType === 1) enhanceAll(n); }).observe(document.documentElement, { childList: true, subtree: true });

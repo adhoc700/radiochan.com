@@ -2497,11 +2497,14 @@
     replyTo = c;
     $("reply-name").textContent = c.name;
     $("reply-bar").hidden = false;
+    // the "is typing" line moves up above the reply bar instead of over it
+    $("chat-form").style.setProperty("--reply-h", $("reply-bar").offsetHeight + "px");
     $("chat-input").focus();
   }
   function cancelReply() {
     replyTo = null;
     $("reply-bar").hidden = true;
+    $("chat-form").style.removeProperty("--reply-h");
   }
   $("reply-cancel").addEventListener("click", cancelReply);
   $("chat-input").addEventListener("keydown", (e) => {
