@@ -352,25 +352,45 @@
     watching = on;
     if (lobbyWs && lobbyWs.readyState === 1) lobbyWs.send(JSON.stringify({ t: "watch", on }));
   }
+  // If the live connection can't open (some networks and browsers block it),
+  // the list is fetched over plain HTTP instead, every 20 seconds, until the
+  // live connection comes back.
+  let lobbyPoll = null, lobbyLive = false;
+  function takeLobby(m) {
+    if (!m || m.t !== "lobby") return;
+    lastLobby = m;
+    if (m.now) skew = m.now - Date.now();
+    for (const el of document.querySelectorAll("[data-online]")) roll(el, m.online);
+    for (const fn of listeners) fn(m);
+  }
+  async function pollLobby() {
+    if (lobbyLive || document.hidden) return;
+    try { const r = await fetch(HTTP + "/rooms", { cache: "no-store" }); if (r.ok && !lobbyLive) takeLobby(await r.json()); } catch {}
+  }
+  function startPoll() {
+    if (lobbyPoll || lobbyLive) return;
+    pollLobby();
+    lobbyPoll = setInterval(pollLobby, 20000);
+  }
+  function stopPoll() { clearInterval(lobbyPoll); lobbyPoll = null; }
   function connectLobby(delay = 1000) {
     if (!WS) return;
+    if (!lastLobby) setTimeout(() => { if (!lastLobby && !lobbyLive) startPoll(); }, 3500);
     let ws;
-    try { ws = new WebSocket(WS + "/lobby"); } catch { return; }
+    try { ws = new WebSocket(WS + "/lobby"); } catch { startPoll(); return; }
     lobbyWs = ws;
     let ping;
-    ws.onopen = () => { ping = setInterval(() => ws.readyState === 1 && ws.send('{"t":"ping"}'), 25000); delay = 1000; if (watching) ws.send('{"t":"watch","on":true}'); };
+    ws.onopen = () => { lobbyLive = true; stopPoll(); ping = setInterval(() => ws.readyState === 1 && ws.send('{"t":"ping"}'), 25000); delay = 1000; if (watching) ws.send('{"t":"watch","on":true}'); };
     ws.onmessage = (ev) => {
       let m;
       try { m = JSON.parse(ev.data); } catch { return; }
       if (m.t === "you") { you = { country: m.country || "", continent: m.continent || "" }; if (lastLobby) for (const fn of listeners) fn(lastLobby); return; }
-      if (m.t !== "lobby") return;
-      lastLobby = m;
-      if (m.now) skew = m.now - Date.now();
-      for (const el of document.querySelectorAll("[data-online]")) roll(el, m.online);
-      for (const fn of listeners) fn(m);
+      takeLobby(m);
     };
     ws.onclose = () => {
       clearInterval(ping);
+      if (lobbyLive) { lobbyLive = false; }
+      startPoll();
       setTimeout(() => connectLobby(Math.min(delay * 2, 20000)), delay);
     };
   }
