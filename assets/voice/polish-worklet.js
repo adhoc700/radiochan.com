@@ -1,7 +1,8 @@
 // radiochan voice polish. Runs on the speaker's own device, after noise
 // removal: denoise depth matched to the room, speech-gated auto level, auto
-// tone, pop guard, de-esser, compressor, a look-ahead silence gate and a
-// look-ahead limiter, plus a regrown top end for mics that cut it off.
+// tone, consonant restore, pop guard, de-esser, compressor, a look-ahead
+// silence gate and a look-ahead limiter, plus a regrown top end for mics
+// that cut it off.
 // Whisper mode retunes it for soft, close voices.
 // Everything is per-sample maths, no network, no models.
 (function (root) {
@@ -79,6 +80,15 @@
   const GATE_AHEAD_MS = 12;
   const GATE_SURE_MS = 2;
   const GATE_HOLD_MS = 650;  // after the last sound, how long before it closes
+  // Consonant restore: noise removal works in 10 ms steps, so in a noisy
+  // room the sharp start of a t, k or p and the edges of an s get blurred
+  // and partly shaved. Above CRISP_HZ the untouched mic is put back wherever
+  // it stands at least CRISP_SNR dB above that band's own room noise (a sound
+  // that loud hides the noise riding with it) and the noise remover kept
+  // most of it as voice (so a keyboard click it threw away stays out).
+  const CRISP_HZ = 3000;
+  const CRISP_SNR = 24;
+  const CRISP_LIN = Math.pow(10, CRISP_SNR / 10);
 
   class Polish {
     constructor(fs) {
@@ -123,6 +133,12 @@
       this.rawMs = 0; this.rawFloorDb = -70; this.rawK = 0; this.rawMix = 0; this.rawTarget = 0;
       this.trace = 0.063; this.hasRaw = false;
       this.bwe = null; // made on first use (the class is defined further down)
+      // consonant restore
+      this.cxR1 = new Biquad().set("high", fs, CRISP_HZ, 0.54); this.cxR2 = new Biquad().set("high", fs, CRISP_HZ, 1.31);
+      this.cxX1 = new Biquad().set("high", fs, CRISP_HZ, 0.54); this.cxX2 = new Biquad().set("high", fs, CRISP_HZ, 1.31);
+      this.cxER = 0; this.cxEX = 0; this.cxMs = 0; this.cxFloor = 1e-5; this.cxW = 0;
+      this.cxA = 1 - Math.exp(-1 / (0.0005 * fs)); this.cxRl = 1 - Math.exp(-1 / (0.015 * fs));
+      this.cxWA = 1 - Math.exp(-1 / (0.001 * fs)); this.cxWR = 1 - Math.exp(-1 / (0.02 * fs));
       // silence gate
       this.ga = Math.round((fs * GATE_AHEAD_MS) / 1000);
       this.gdl = new Float32Array(this.ga); this.gi = 0;
@@ -209,6 +225,17 @@
         this.rawTarget = depth ? clamp(lin(MASKED_NOISE - outNoise), 0, RAW_MAX) : 0;
       }
       this.rawMs = 0;
+      if (this.hasRaw) {
+        // the top band's room noise: starts high (restoring nothing), drops at
+        // once to the quietest moment heard, creeps back up between words.
+        // Digital silence (a mic still opening) doesn't count.
+        const cp = this.cxMs / this.frameLen;
+        if (cp > 1e-11) {
+          if (cp < this.cxFloor) this.cxFloor = cp;
+          else if (!isSpeech) this.cxFloor *= cp > this.cxFloor * 10 ? 1.12 : 1.0023;
+        }
+      }
+      this.cxMs = 0;
       // gate: opens a little above what's left between words
       const od = 10 * Math.log10(this.outMs / this.frameLen + 1e-12);
       if (od < this.outFloorDb) this.outFloorDb = od; else this.outFloorDb += 0.02;
@@ -243,6 +270,22 @@
           this.rawMix += (this.rawTarget - this.rawMix) * 0.0005;
           const m = this.rawMix;
           x = (1 - m) * x + (m > this.trace ? m : this.trace) * r;
+        }
+        // consonant restore (see CRISP_HZ)
+        if (raw && this.opts.crisp !== false) {
+          const r = raw[s] || 0;
+          const hr = this.cxR2.run(this.cxR1.run(r)), hx = this.cxX2.run(this.cxX1.run(x));
+          const pr = hr * hr, px = hx * hx;
+          this.cxMs += pr;
+          this.cxER += (pr - this.cxER) * (pr > this.cxER ? this.cxA : this.cxRl);
+          this.cxEX += (px - this.cxEX) * (px > this.cxEX ? this.cxA : this.cxRl);
+          let t = 0;
+          if (this.vadHang > 0 && this.cxER > this.cxFloor * CRISP_LIN) {
+            const snr = 10 * Math.log10(this.cxER / this.cxFloor), kept = 10 * Math.log10((this.cxEX + 1e-20) / this.cxER);
+            t = clamp((snr - CRISP_SNR) / 10, 0, 1) * clamp((kept + 14) / 8, 0, 1);
+          }
+          this.cxW += (t - this.cxW) * (t > this.cxW ? this.cxWA : this.cxWR);
+          if (this.cxW > 1e-4) x += this.cxW * (hr - hx);
         }
         // a missing top end, regrown (judged on the untouched mic when there is one)
         if (bwe) { bwe.listen(raw ? raw[s] || 0 : x); x = bwe.run(x); }
