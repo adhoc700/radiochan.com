@@ -570,32 +570,208 @@
     const win = fresh.length > 2 ? Math.max(NEW_MIN_MS, (NEW_MS * 2) / fresh.length) : NEW_MS;
     for (const r of rooms) r.isNew = !!r.createdAt && now - r.createdAt < win;
   }
-  const norm = (x) => String(x || "").toLowerCase().normalize("NFKD").replace(/[^a-z0-9. ]+/g, " ").replace(/\s+/g, " ").trim();
-  // Search by frequency ("98", "98.3", "983 fm"), title, or a host's or
-  // speaker's name. Every word has to match somewhere. Best matches first.
-  function searchRooms(rooms, raw) {
-    const q = norm(raw).replace(/\bfm\b/g, "").trim();
-    if (!q) return rooms;
-    const digits = q.replace(/[^0-9]/g, "");
-    const freq = /^[0-9. ]+$/.test(q);
-    const words = q.split(" ");
-    const out = [];
-    for (const r of rooms) {
-      const title = norm(r.title), fm = String(r.fm || "");
-      const names = (r.people || []).map((p) => norm(p.name));
-      let score = 0;
-      if (freq && digits) {
-        if (fm.replace(".", "").startsWith(digits) || fm.startsWith(q)) score = 100;
-        else if (title.includes(q)) score = 20;
-      } else {
-        const hay = [title, ...names, norm(r.category), fm].join(" ");
-        const squash = hay.replace(/ /g, "");
-        if (!words.every((w) => hay.includes(w) || squash.includes(w))) continue;
-        score = title.startsWith(q) ? 90 : title.includes(q) ? 70 : names.some((n) => n.startsWith(q)) ? 60 : 40;
+  // ---------- smart search ----------
+  // Runs in this browser over the public list only (private channels are
+  // never listed). Forgiving: typos, half-typed words, any word order,
+  // accents, emoji by name, a few everyday synonyms, initials ("lnt" for
+  // "late night talk") and frequencies written any way ("98.7", "987",
+  // "98 7", "fm 98"). Best matches first, with a small lift for channels
+  // that are busy and talking right now.
+  const EMO_WORDS = { "🎵": "music", "🎶": "music", "🎧": "music headphones", "🎤": "mic sing karaoke", "🎸": "guitar music rock", "🎹": "piano music", "🥁": "drums music", "🎮": "games gaming", "🕹": "games gaming retro", "⚽": "soccer football sports", "🏀": "basketball sports", "🏈": "football sports", "📚": "books study", "📖": "books reading", "✏": "study", "💻": "tech coding", "🤖": "ai robot tech", "🎨": "art", "🎬": "movies film", "📺": "tv shows", "🍕": "food pizza", "🍔": "food", "☕": "coffee chill", "🌙": "night late", "🌃": "night late city", "😴": "sleep night", "🔥": "fire hot", "💯": "hundred", "😂": "funny laugh", "🤣": "funny laugh", "💀": "dead funny", "❤": "love heart", "💔": "heartbreak sad", "😭": "cry sad", "🙏": "pray faith", "⛪": "church faith", "🕌": "mosque faith", "🌍": "world", "🌎": "world", "🌏": "world", "🗳": "politics vote", "⚖": "law justice debate", "🧠": "brain think", "💬": "chat talk", "🗣": "talk speak debate", "👋": "hello hi", "🎉": "party", "🥳": "party", "🍻": "drinks bar", "🌿": "nature chill", "🧘": "calm meditation", "🎙": "podcast mic", "📻": "radio", "📰": "news", "✨": "sparkle", "👻": "ghost spooky", "🎃": "halloween spooky", "🎄": "christmas", "🏳️‍🌈": "pride lgbt" };
+  let emoNames = null;
+  function emojiWords(s) {
+    return s.replace(EMOJI_RE, (e) => {
+      const base = e.replace(/[️\u{1F3FB}-\u{1F3FF}]/gu, "");
+      let w = EMO_WORDS[e] || EMO_WORDS[base] || "";
+      if (!w && window.RC_EMOJI) {
+        if (!emoNames) { emoNames = new Map(); for (const x of window.RC_EMOJI.list) if (!emoNames.has(x[0])) emoNames.set(x[0], (x[1] + " " + x[2]).replace(/_/g, " ")); }
+        w = emoNames.get(e) || emoNames.get(base) || "";
       }
-      if (score) out.push([score, r]);
+      return " " + w + " ";
+    });
+  }
+  const norm = (x) => emojiWords(String(x || "")).toLowerCase().normalize("NFKD").replace(/\p{M}+/gu, "").replace(/&/g, " and ").replace(/['’]/g, "").replace(/[^a-z0-9. ]+/g, " ").replace(/\s+/g, " ").trim();
+  const STOP = new Set(["the", "a", "an", "of", "to", "in", "on", "for", "and", "with", "channel", "channels", "room", "rooms", "fm", "radio", "stream", "live"]);
+  const SYN_GROUPS = [
+    "music songs song tunes dj beats playlist mix rap hiphop rock jazz lofi singing sing karaoke",
+    "debate debates argue argument arguing discuss discussion opinions versus vs",
+    "chill chat chatting hangout hang talk talking vibes vibe relax lounge yap convo conversation",
+    "games game gaming gamer play playing videogames",
+    "sports sport football soccer basketball nba nfl",
+    "news politics political world election",
+    "study studying homework school learn learning class exam",
+    "night late latenight midnight insomnia sleep",
+    "podcast show interview",
+    "funny comedy jokes laugh memes",
+    "tech coding code programming dev developer computers ai software",
+    "art drawing design creative",
+    "movies movie film films cinema tv series",
+    "books book reading",
+    "food cooking recipes",
+    "help advice support vent",
+    "language languages english spanish french practice",
+    "questions question ask ama qna",
+    "faith religion church god bible",
+    "love dating relationships",
+  ].map((g) => g.split(" "));
+  const SYN = new Map();
+  for (const g of SYN_GROUPS) for (const w of g) SYN.set(w, (SYN.get(w) || []).concat(g.filter((x) => x !== w)));
+  // how many letters apart two words are (swapped neighbours count as one)
+  function dist(a, b, max) {
+    if (Math.abs(a.length - b.length) > max) return max + 1;
+    let p2 = null, p = Array.from({ length: b.length + 1 }, (_, i) => i);
+    for (let i = 1; i <= a.length; i++) {
+      const c = [i];
+      let low = i;
+      for (let j = 1; j <= b.length; j++) {
+        let v = Math.min(p[j] + 1, c[j - 1] + 1, p[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+        if (p2 && i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) v = Math.min(v, p2[j - 2] + 1);
+        c.push(v);
+        if (v < low) low = v;
+      }
+      if (low > max) return max + 1;
+      p2 = p; p = c;
     }
-    return out.sort((a, b) => b[0] - a[0]).map((x) => x[1]);
+    return p[b.length];
+  }
+  const slack = (n) => (n <= 3 ? (n === 3 ? 1 : 0) : n <= 5 ? 1 : n <= 8 ? 2 : 3);
+  // spelled the way it sounds ("nite" and "night", "filosofy" and "philosophie")
+  const sounds = (w) => w.replace(/ph/g, "f").replace(/ck|q/g, "k").replace(/gh/g, "").replace(/z/g, "s").replace(/y/g, "i").replace(/([a-z])\1+/g, "$1").replace(/(.{3,})e$/, "$1");
+  let fitMemo = new Map();
+  function wordFit(q, w) {
+    const key = q + "|" + w;
+    let r = fitMemo.get(key);
+    if (r === undefined) { r = wordFit1(q, w); fitMemo.set(key, r); }
+    return r;
+  }
+  function wordFit1(q, w) {
+    const v = spellFit(q, w);
+    if (v >= 0.8 || q.length < 3) return v;
+    const a = sounds(q), b = sounds(w);
+    if (a === b) return Math.max(v, 0.86);
+    const k = a.length === 3 && a[0] !== b[0] ? 0 : slack(a.length);
+    const d = k ? dist(a, b, k) : k + 1;
+    return d <= k ? Math.max(v, 0.78 - d * (0.45 / (k + 1))) : v;
+  }
+  // how well one typed word fits one word of a channel (0 to 1)
+  function spellFit(q, w) {
+    if (q === w) return 1;
+    if (w.startsWith(q)) return q.length >= 2 ? 0.92 - Math.min(0.12, (w.length - q.length) * 0.015) : 0.5;
+    if (q.length >= 4 && q.startsWith(w) && w.length >= 3) return 0.78;
+    if (q.length >= 3 && w.includes(q)) return 0.66;
+    // a three-letter word only forgives a slip after its first letter
+    const k = q.length === 3 && q[0] !== w[0] ? 0 : slack(q.length);
+    if (!k) return 0;
+    const d = dist(q, w, k);
+    if (d <= k) return 0.84 - d * (0.5 / (k + 1));
+    // a typo in a word still being typed ("musci" for "musical")
+    if (w.length > q.length && q.length >= 4) {
+      const pd = dist(q, w.slice(0, q.length), 1);
+      if (pd <= 1) return 0.6;
+    }
+    return 0;
+  }
+  const searchIdx = new Map();
+  function roomIndex(r) {
+    const key = [r.code, r.title, r.desc, r.category, (r.roles || []).join(","), (r.people || []).map((p) => p.name).join(",")].join("|");
+    const c = searchIdx.get(r.code);
+    if (c && c.key === key) return c;
+    const title = norm(r.title);
+    const tw = title.split(" ").filter(Boolean);
+    const field = (s, weight) => { const t = norm(s); return { weight, words: t.split(" ").filter(Boolean), flat: t.replace(/ /g, "") }; };
+    const fields = [
+      { weight: 1, words: tw, flat: title.replace(/ /g, "") },
+      field((r.people || []).map((p) => p.name).join(" "), 0.82),
+      field(r.category, 0.72),
+      field((r.roles || []).join(" "), 0.6),
+      field(r.desc, 0.55),
+    ];
+    const out = { key, title, initials: tw.map((w) => w[0]).join(""), fields, fm: String(r.fm || "").replace(/[^0-9]/g, "") };
+    searchIdx.set(r.code, out);
+    return out;
+  }
+  function tokenFit(q, ix) {
+    let best = 0;
+    for (const f of ix.fields) {
+      if (!f.words.length) continue;
+      let s = 0;
+      for (const w of f.words) { const v = wordFit(q, w); if (v > s) s = v; if (s === 1) break; }
+      // words run together or split apart ("latenight", "dj set" in "djset")
+      if (s < 0.7 && q.length >= 4 && f.flat.includes(q)) s = 0.7;
+      if (s < 0.7) for (const y of SYN.get(q) || []) for (const w of f.words) { const v = (y === w ? 1 : w.startsWith(y) && y.length >= 3 ? 0.9 : 0) * 0.76; if (v > s) s = v; }
+      if (s * f.weight > best) best = s * f.weight;
+    }
+    return best;
+  }
+  function queryOf(raw) {
+    const q = norm(raw);
+    const all = q.split(" ").filter(Boolean);
+    const digits = q.replace(/[^0-9]/g, "");
+    const numeric = /^[0-9. ]+$/.test(q.replace(/\bfm\b/g, "").trim()) && digits.length > 0;
+    let words = all.filter((w) => !STOP.has(w) && !/^[0-9.]+$/.test(w));
+    if (!words.length && !numeric) words = all.filter((w) => !/^[0-9.]+$/.test(w));
+    return { q, words, digits, numeric, nums: all.filter((w) => /^[0-9][0-9.]*$/.test(w)).map((w) => w.replace(/\./g, "")) };
+  }
+  function scoreRoom(r, Q) {
+    const ix = roomIndex(r);
+    let score = 0;
+    if (Q.numeric) {
+      // a frequency, however it was typed
+      if (ix.fm && ix.fm.startsWith(Q.digits)) score = 1.6 - Math.min(0.3, (ix.fm.length - Q.digits.length) * 0.1);
+      else if (ix.title.includes(Q.q)) score = 0.6;
+      else return 0;
+    } else {
+      if (!Q.words.length) return 0;
+      const fits = Q.words.map((w) => tokenFit(w, ix));
+      const hit = fits.filter((v) => v >= 0.45).length;
+      // every word should land somewhere; with three or more words, one may miss
+      if (hit < Q.words.length - (Q.words.length >= 3 ? 1 : 0)) {
+        // initials: "lnt" finds "late night talk"
+        if (Q.words.length === 1 && Q.words[0].length >= 2 && ix.initials.length >= 2 && ix.initials.startsWith(Q.words[0])) score = 0.7;
+        else return 0;
+      } else {
+        score = fits.reduce((a, b) => a + b, 0) / Q.words.length;
+      }
+      const phrase = Q.words.join(" ");
+      if (phrase.length >= 2 && ix.title.startsWith(phrase)) score += 0.45;
+      else if (phrase.length >= 3 && ix.title.includes(phrase)) score += 0.3;
+      if (Q.nums.length && ix.fm && Q.nums.some((n) => ix.fm.startsWith(n))) score += 0.5;
+    }
+    // busy and talking channels lift a little among equals
+    const live = (r.people || []).some((p) => p.talk) ? 0.06 : 0;
+    return score + live + Math.min(0.12, Math.log2(1 + (r.listeners || 0)) * 0.03);
+  }
+  function searchRooms(rooms, raw) {
+    const Q = queryOf(raw);
+    if (!Q.words.length && !Q.numeric) return rooms;
+    if (fitMemo.size > 50000) fitMemo = new Map();
+    const out = [];
+    for (const r of rooms) { const s = scoreRoom(r, Q); if (s >= 0.42) out.push([s, r]); }
+    return out.sort((a, b) => b[0] - a[0] || (b[1].listeners || 0) - (a[1].listeners || 0)).map((x) => x[1]);
+  }
+  // "did you mean": swap each word that fits nothing for the nearest word
+  // any listed channel uses, and offer it only if it finds something
+  function didYouMean(rooms, raw) {
+    const Q = queryOf(raw);
+    if (!Q.words.length || Q.numeric) return "";
+    const vocab = new Set();
+    for (const r of rooms) for (const f of roomIndex(r).fields) for (const w of f.words) if (w.length >= 2 && !/^[0-9.]+$/.test(w)) vocab.add(w);
+    let changed = false;
+    const fixed = Q.words.map((q) => {
+      if (vocab.has(q)) return q;
+      let best = q, bd = Math.max(2, Math.ceil(q.length * 0.5)) + 1;
+      for (const w of vocab) {
+        if (Math.abs(w.length - q.length) > bd) continue;
+        const d = dist(q, w, bd - 1);
+        // share the first letter or most letters, so it is a real guess
+        if (d < bd && (w[0] === q[0] || d <= 1)) { bd = d; best = w; }
+      }
+      if (best !== q) changed = true;
+      return best;
+    });
+    if (!changed) return "";
+    const s = fixed.join(" ");
+    return searchRooms(rooms, s).length ? s : "";
   }
   // opts: { search: <input>, sortEl: <div>, current: () => code of the channel this tab is in, onCurrent: fn }
   // everything a card shows, so an unchanged channel keeps its card
@@ -619,7 +795,8 @@
       const fy = filter === "foryou";
       if (opts.sortEl) opts.sortEl.hidden = fy && !q.trim();
       const arrange = (xs) => {
-        xs = q.trim() ? searchRooms(xs, q) : fy ? forYou(xs) : xs.sort(ORDER[sort]);
+        if (q.trim()) { xs = searchRooms(xs, q); for (const r of xs) r.why = ""; return xs; }
+        xs = fy ? forYou(xs) : xs.sort(ORDER[sort]);
         if (!fy) for (const r of xs) r.why = "";
         // New channels always lead, newest first, whatever the order.
         return [...xs.filter((r) => r.isNew).sort((a, b) => b.createdAt - a.createdAt), ...xs.filter((r) => !r.isNew)];
@@ -636,10 +813,11 @@
       if (cat && main.length && rest.length) items.push(note("more channels"));
       items.push(...rest);
       // channels still signing off stay where they are while the list is rebuilt
-      const msg = q.trim() ? "nothing matches that. try a frequency, a title or a host's name" : "no channels live right now, start one and it shows up here";
+      const guess = q.trim() && !main.length && !rest.length ? didYouMean(last.rooms, q) : "";
+      const msg = q.trim() ? (guess ? `nothing matches "${q.trim()}". did you mean` : "nothing matches that. try a frequency, a title, a topic or a host's name") : "no channels live right now, start one and it shows up here";
       const was = el.querySelector(":scope > .rooms-empty");
       // the empty note and its little radio stay put while nothing changes
-      if (was && !main.length && !rest.length && was.dataset.msg === msg) return;
+      if (was && !main.length && !rest.length && was.dataset.msg === msg + guess) return;
       // cards whose channel looks the same as last time are kept as they are
       // (no rebuild, no restarted glow, the pointer's tilt stays put)
       const keep = new Map(), olds = [];
@@ -652,9 +830,16 @@
         for (const c of olds) c.remove();
         const e = document.createElement("div");
         e.className = "rooms-empty";
-        e.dataset.msg = msg;
+        e.dataset.msg = msg + guess;
         e.appendChild(mascot({}));
         e.append(msg);
+        if (guess) {
+          const b = document.createElement("button");
+          b.type = "button"; b.className = "dym";
+          b.textContent = guess;
+          b.addEventListener("click", () => { opts.search.value = guess; opts.search.dispatchEvent(new Event("input")); opts.search.focus(); });
+          e.append(" ", b);
+        }
         el.appendChild(e);
         // the last channel to end still signs off before the note shows
         const outs = settleCards(before);
