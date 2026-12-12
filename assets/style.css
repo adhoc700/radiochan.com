@@ -1692,3 +1692,9 @@ body.browsing .toast { bottom: calc(118px + env(safe-area-inset-bottom, 0px)); }
 @media (prefers-reduced-motion: reduce) { .pfp.cast-pfp.talking { animation: none; } }
 .sort-tabs[hidden] { display: none; }
 .rc-why { font-size: .66rem; letter-spacing: .03em; color: rgba(255,255,255,.62); padding: .1rem .45rem; border-radius: 999px; border: 1px solid rgba(255,255,255,.14); }
+
+/* v59: motion layer for pictures moving between stage and audience */
+.fx-layer { position: fixed; inset: 0; pointer-events: none; z-index: 70; overflow: hidden; contain: strict; }
+.fx-ghost { position: absolute !important; margin: 0 !important; transform-origin: 50% 50%; will-change: transform, opacity, filter; box-shadow: 0 12px 30px rgba(0,0,0,.45); }
+.fx-ripple { position: absolute; border-radius: 50%; border: 2px solid rgba(255,255,255,.55); box-sizing: border-box; }
+.fx-drop { position: absolute; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #ff5a5f, var(--blood) 55%, #4a070a); box-shadow: 0 0 10px rgba(200,29,37,.5); }
