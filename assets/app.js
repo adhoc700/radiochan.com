@@ -383,7 +383,7 @@
   else openTuneIn();
 
   function sendJoin() {
-    send({ t: "join", name: localStorage.getItem("rc_name"), pic: localStorage.getItem("rc_pic") || "", deviceId, hostToken, dm: dmAllowed() ? RCDM.pub() : "" });
+    send({ t: "join", name: localStorage.getItem("rc_name"), pic: localStorage.getItem("rc_pic") || "", ring: myRing(), deviceId, hostToken, dm: dmAllowed() ? RCDM.pub() : "" });
   }
 
   function showJoinError(text) {
@@ -3477,12 +3477,13 @@
   // uploaded: pictures come from the library and their framing is written
   // into the picture's name, so every page draws it the same way.
   const myBanner = () => { const b = localStorage.getItem("rc_banner") || ""; return RC.bannerOk(b) ? b : ""; };
-  let prof = null; // the open draft { pic, banner, name, bio }
+  const myRing = () => { const r = (localStorage.getItem("rc_ring") || "").toLowerCase(); return RC.ringOk(r) ? r : ""; };
+  let prof = null; // the open draft { pic, banner, name, bio, ring }
   let profKept = null; // a draft left open by tapping outside, picked up next time
   let pickFor = "pic", picPanelEl = null, bannerPanelEl = null;
   let crop = null; // { kind, id, z, x, y, r, nw, nh }
-  const profSaved = () => ({ pic: localStorage.getItem("rc_pic") || "", banner: myBanner(), name: localStorage.getItem("rc_name") || "", bio: myBio() });
-  const profDirty = () => { if (!prof) return false; const s = profSaved(); return prof.pic !== s.pic || prof.banner !== s.banner || prof.name.trim() !== s.name || cleanBio(prof.bio) !== s.bio; };
+  const profSaved = () => ({ pic: localStorage.getItem("rc_pic") || "", banner: myBanner(), name: localStorage.getItem("rc_name") || "", bio: myBio(), ring: myRing() });
+  const profDirty = () => { if (!prof) return false; const s = profSaved(); return prof.pic !== s.pic || prof.banner !== s.banner || prof.name.trim() !== s.name || cleanBio(prof.bio) !== s.bio || prof.ring !== s.ring; };
   function peView(v) {
     for (const k of ["main", "pick", "crop"]) $("pe-" + k).hidden = k !== v;
     $("profile-dialog").dataset.view = v;
@@ -3491,7 +3492,8 @@
     const nm = $("profile-name").value || prof.name || "?";
     const box = $("profile-pic");
     box.textContent = "";
-    box.appendChild(avatar(nm, "prof-pfp", prof.pic));
+    box.appendChild(RC.ringVars(avatar(nm, "prof-pfp ring-preview", prof.pic), prof.ring));
+    paintRings();
     RC.bannerFill($("pe-banner-fill"), prof.banner, nm);
     const f = $("pe-flag"); f.textContent = "";
     const mu = myUser(); const fl = mu && mu.flag ? RC.flagEl(mu.flag) : null; if (fl) f.appendChild(fl);
@@ -3514,6 +3516,43 @@
     prof.bio = t.value;
     bioCount(); bioGrow();
   });
+
+  // the speaking ring: green, a preset colour or gradient, or any hex typed in
+  function paintRings() {
+    const w = $("pe-rings"); w.textContent = "";
+    const custom = prof.ring && !RC.RINGS.includes(prof.ring);
+    for (const r of RC.RINGS) {
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "ring-sw" + (prof.ring === r ? " on" : "");
+      b.style.background = RC.ringCss(r);
+      b.setAttribute("role", "radio"); b.setAttribute("aria-checked", String(prof.ring === r));
+      b.title = r ? r.replace("-", " to ") : "green (default)";
+      b.addEventListener("click", () => { prof.ring = r; $("pe-ring-custom").hidden = true; paintProf(); });
+      w.appendChild(b);
+    }
+    const h = document.createElement("button");
+    h.type = "button"; h.className = "ring-sw hex" + (custom || !$("pe-ring-custom").hidden ? " on" : "");
+    h.textContent = "#"; h.title = "type a hex colour";
+    if (custom) h.style.background = RC.ringCss(prof.ring);
+    h.addEventListener("click", () => { const c = $("pe-ring-custom"); c.hidden = !c.hidden; if (!c.hidden) { $("pe-ring-hex").value = prof.ring; hexDot(); $("pe-ring-hex").focus(); } paintRings(); });
+    w.appendChild(h);
+  }
+  // typed colours: "#f35" style short forms and missing "#" are fine
+  function cleanHex(t, two) {
+    const parts = String(t || "").toLowerCase().replace(/\s+/g, "").split(/[-,>]|to/).filter(Boolean).slice(0, two ? 2 : 1);
+    const out = [];
+    for (let p of parts) {
+      p = p.replace(/^#/, "");
+      if (/^[0-9a-f]{3}$/.test(p)) p = p.split("").map((c) => c + c).join("");
+      if (!/^[0-9a-f]{6}$/.test(p)) return "";
+      out.push("#" + p);
+    }
+    return out.join("-");
+  }
+  function hexDot() { const v = cleanHex($("pe-ring-hex").value, true); const d = $("pe-ring-custom").querySelector(".hex-dot"); d.style.background = v ? RC.ringCss(v) : ""; $("pe-ring-custom").classList.toggle("bad", !!$("pe-ring-hex").value.trim() && !v); }
+  $("pe-ring-hex").addEventListener("input", () => { hexDot(); const v = cleanHex($("pe-ring-hex").value, true); if (v) { prof.ring = v; const box = $("profile-pic").firstChild; if (box) RC.ringVars(box, v); } });
+  $("pe-ring-hex").addEventListener("change", () => paintProf());
+  $("pe-ring-hex").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); e.target.blur(); } });
 
   // the chooser: library pictures for your picture, colours or wide photos for the banner
   function openPick(kind) {
@@ -3631,6 +3670,8 @@
     prof = profKept || profSaved();
     profKept = null;
     $("profile-error").hidden = true;
+    $("pe-ring-custom").hidden = !(prof.ring && !RC.RINGS.includes(prof.ring));
+    $("pe-ring-hex").value = prof.ring;
     $("profile-name").value = prof.name;
     $("profile-bio").value = prof.bio;
     bioCount();
@@ -3664,9 +3705,14 @@
       if (banner) localStorage.setItem("rc_banner", banner); else localStorage.removeItem("rc_banner");
       send({ t: "bioRes", to: "*", bio, banner });
     }
-    if (prof.pic !== (localStorage.getItem("rc_pic") || "")) {
+    const picNew = prof.pic !== (localStorage.getItem("rc_pic") || ""), ringNew = prof.ring !== myRing();
+    if (picNew || ringNew) {
       if (prof.pic) localStorage.setItem("rc_pic", prof.pic); else localStorage.removeItem("rc_pic");
-      send({ t: "setPic", pic: prof.pic });
+      if (prof.ring) localStorage.setItem("rc_ring", prof.ring); else localStorage.removeItem("rc_ring");
+      const m = { t: "setPic" };
+      if (picNew) m.pic = prof.pic;
+      if (ringNew) m.ring = prof.ring;
+      send(m);
     }
     if (name && name !== localStorage.getItem("rc_name")) return send({ t: "rename", name }); // closes once the server agrees
     $("profile-dialog").close("saved");
@@ -3767,7 +3813,9 @@
       const size = 30 + 7 * fx + 5 * L;
       el.style.width = el.style.height = size.toFixed(1) + "px";
       el.style.fontSize = (size * 0.42).toFixed(1) + "px";
-      el.style.boxShadow = `0 0 0 ${(1 + L * 2).toFixed(1)}px rgba(200,29,37,${(0.25 + L * 0.75).toFixed(2)}), 0 0 ${(L * 16).toFixed(0)}px rgba(200,29,37,${(L * 0.6).toFixed(2)})`;
+      // their ring hugs the picture while they talk, and nothing shows while they don't
+      if (L > 0.03) { const [ca, cb] = ringFor(uid); el.style.boxShadow = `0 0 0 ${(1.5 + L * 1.5).toFixed(1)}px ${ca}, 0 0 ${(4 + L * 12).toFixed(0)}px ${hexA(cb, 0.25 + L * 0.5)}`; }
+      else el.style.boxShadow = "";
       el.style.opacity = (0.72 + 0.28 * Math.max(0, Math.min(1, fx + 1))).toFixed(2);
       if (f && f.pres > topP) { topP = f.pres; top = uid; }
     }
@@ -5422,6 +5470,9 @@
       ctx.fill();
     }
   }
+  // a person's speaking ring colours, read from who's in the channel
+  function ringFor(uid) { const u = users.find((x) => x.id === uid); return RC.ringColors(u && u.ring); }
+  const hexA = (h, a) => { const n = parseInt(h.slice(1), 16); return `rgba(${n >> 16 & 255},${n >> 8 & 255},${n & 255},${Math.max(0, Math.min(1, a)).toFixed(2)})`; };
   function drawViz(cv, pfp, dot, m, t) {
     const L = m ? m.level : 0;
     const fo = focus.get(cv.dataset.uid);
@@ -5451,17 +5502,20 @@
     const c = W / 2;
     const r = size / 2;
 
-    // speaking ring: soft green, brighter the louder the voice
-    const hue = 142 - L * 6;
-    const light = 40 + L * 18;
+    // speaking ring: their own colour (green unless they picked one),
+    // thicker and glowing more the louder the voice
+    const [ca, cb] = ringFor(cv.dataset.uid);
     ctx.beginPath();
     ctx.arc(c, c, r + 1.5, 0, Math.PI * 2);
-    ctx.strokeStyle = `hsl(${hue % 360} 80% ${light}%)`;
+    if (ca === cb) ctx.strokeStyle = ca;
+    else { const g = ctx.createLinearGradient(c - r, c - r, c + r, c + r); g.addColorStop(0, ca); g.addColorStop(1, cb); ctx.strokeStyle = g; }
+    ctx.globalAlpha = 0.85 + L * 0.15;
     ctx.lineWidth = 2 + L * 1.5;
-    ctx.shadowColor = `hsl(${hue % 360} 90% ${light}% / ${0.6 + L * 0.3})`;
+    ctx.shadowColor = cb;
     ctx.shadowBlur = 6 + L * 18;
     ctx.stroke();
     ctx.shadowBlur = 0;
+    ctx.globalAlpha = 1;
   }
 
   function vizLoop(t) {
@@ -5475,7 +5529,8 @@
     for (const el of document.querySelectorAll(".chat-pfp[data-uid], .sug-pfp[data-uid], .typing-pfp[data-uid]")) {
       const L = levels.get(el.dataset.uid) || 0;
       if (L > 0.03) {
-        el.style.boxShadow = `0 0 0 ${(1.5 + L * 1.5).toFixed(1)}px hsl(${142 - L * 6} 70% ${40 + L * 18}%), 0 0 ${(4 + L * 14).toFixed(0)}px hsl(140 80% 50% / ${(0.25 + L * 0.5).toFixed(2)})`;
+        const [ca, cb] = ringFor(el.dataset.uid);
+        el.style.boxShadow = `0 0 0 ${(1.5 + L * 1.5).toFixed(1)}px ${ca}, 0 0 ${(4 + L * 14).toFixed(0)}px ${hexA(cb, 0.25 + L * 0.5)}`;
         el.style.transform = `scale(${(1 + L * 0.06).toFixed(3)})`;
       } else if (el.style.boxShadow) { el.style.boxShadow = ""; el.style.transform = ""; }
     }
