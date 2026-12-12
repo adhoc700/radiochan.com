@@ -5366,7 +5366,7 @@
     if (!buf) return;
     const mine = myUser();
     let stopMix = null;
-    if (sbCanPlay() && mine && mine.stage && !selfMuted && !mine.hostMuted) stopMix = RCVoice.mix(buf, 0.85);
+    if (sbCanPlay() && mine && mine.stage && !selfMuted && !mine.hostMuted) stopMix = RCVoice.mix(buf);
     sbPlayBuf(buf);
     sbFlash("c:" + cid, buf.duration);
     if (!stopMix) {
@@ -5423,7 +5423,8 @@
       }
       buf = out;
     }
-    return buf;
+    // same loudness as every other sound on the board
+    return window.RCSB && RCSB.level ? RCSB.level(buf) : buf;
   }
   async function loadClips() {
     try {
