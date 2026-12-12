@@ -352,7 +352,7 @@
     side.className = "rc-side";
     const count = document.createElement("span");
     count.className = "rc-count";
-    count.textContent = `${r.listeners} listening`;
+    count.textContent = `${r.audience ?? r.listeners} listening`;
     const join = document.createElement("span");
     join.className = "btn primary rc-join";
     join.append(icon("volume", 16), document.createTextNode(" tune in"));
