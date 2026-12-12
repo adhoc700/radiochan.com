@@ -2737,11 +2737,11 @@ img.wordmark { display: block; width: auto; user-select: none; -webkit-user-drag
 }
 @media (prefers-reduced-motion: reduce) { .btn.dock.nudge .ico { animation: none; } .muted-tip { transition: none; } }
 /* v92: the search grows a touch while you search, and "did you mean" */
-.room-search > i { display: inline-flex; transition: transform .32s cubic-bezier(.2,.9,.25,1.25), color .2s; transform-origin: 50% 50%; }
+.room-search > svg, .room-search > i { flex: none; transition: transform .32s cubic-bezier(.2,.9,.25,1.25), color .2s; transform-origin: 50% 50%; }
 .room-search input { transition: font-size .28s cubic-bezier(.2,.8,.2,1), letter-spacing .28s; }
-.room-search:focus-within > i, .room-search:has(input:not(:placeholder-shown)) > i { transform: scale(1.16); color: var(--text); }
+.room-search:focus-within > svg, .room-search:has(input:not(:placeholder-shown)) > svg { transform: scale(1.16); color: var(--text); }
 .room-search:focus-within input, .room-search:has(input:not(:placeholder-shown)) input { font-size: .93rem; letter-spacing: .005em; }
-@media (prefers-reduced-motion: reduce) { .room-search > i, .room-search input { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .room-search > svg, .room-search input { transition: none; } }
 .rooms-empty .dym { all: unset; cursor: pointer; color: var(--text); font-weight: 600; border-bottom: 1px solid var(--blood); padding: 0 .1rem; text-transform: none; }
 .rooms-empty .dym:hover, .rooms-empty .dym:focus-visible { color: #fff; border-bottom-color: #e0313b; background: rgba(164,22,26,.14); border-radius: 3px; }
 /* hosts rename the channel in place */
