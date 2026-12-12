@@ -613,6 +613,13 @@
         p.appendChild(b);
       }
     }
+    if (u.stage && u.weak && !u.muted && !u.hostMuted) {
+      const b = document.createElement("span");
+      b.className = "badge weak";
+      b.title = "weak connection, their voice may break up";
+      b.appendChild(icon("bars", 13));
+      p.appendChild(b);
+    }
     if (!u.stage && u.hand) {
       p.classList.add("hand-up");
       const b = document.createElement("span");
@@ -2058,12 +2065,15 @@
       // later, because closing it mid-sound makes the speakers hiccup
       if (pubSender) pubSender.replaceTrack(silentTrack()).catch(() => {});
       meters.delete(me);
-      setTimeout(() => { if (selfMuted) releaseMic(); }, 1800);
+      const hold = holdMic || 1800;
+      holdMic = 0;
+      setTimeout(() => { if (selfMuted) releaseMic(); }, hold);
       return;
     }
     if (!pubSender) return;
     try {
-      micCap = await getMic();
+      // muted a moment ago: the mic is still open, so this is an instant swap
+      if (!micCap) micCap = await getMic();
       if (selfMuted || !pubSender) { releaseMic(); return; }
       const track = micCap.stream.getAudioTracks()[0];
       try { track.contentHint = "speech"; } catch {}
@@ -2076,6 +2086,31 @@
       render();
     }
   });
+
+  // ---------- keys ----------
+  // m mutes and unmutes. Holding space while muted is push to talk: you're
+  // live for as long as it's held. Between presses the mic stays open for 15
+  // seconds, so the next press starts at once, with no first word lost.
+  let ptt = false, holdMic = 0;
+  const typingIn = (el) => !!el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
+  const canTalk = () => { const m = myUser(); return !!(m && m.stage && !m.hostMuted && pubSender); };
+  document.addEventListener("keydown", (e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey || typingIn(document.activeElement) || document.querySelector("dialog[open]")) return;
+    if ((e.key === "m" || e.key === "M") && !e.repeat && !ptt && canTalk()) {
+      e.preventDefault();
+      $("mute-btn").click();
+    } else if (e.code === "Space" && (ptt || (selfMuted && canTalk()))) {
+      e.preventDefault();
+      if (!ptt && !e.repeat) { ptt = true; $("mute-btn").click(); }
+    }
+  });
+  function endPtt() {
+    if (!ptt) return;
+    ptt = false;
+    if (!selfMuted) { holdMic = 15000; $("mute-btn").click(); }
+  }
+  document.addEventListener("keyup", (e) => { if (e.code === "Space" && ptt) { e.preventDefault(); endPtt(); } });
+  window.addEventListener("blur", endPtt);
 
   // ---------- profile: the display name lives in this browser ----------
   let profPic = "", profPanel = null, profZ = 100, profX = 50, profY = 50;
@@ -2822,15 +2857,28 @@
     el.textContent = bits.join(" · ");
     el.dataset.grade = net.grade;
   }
+  // Everyone else sees a small mark on a speaker whose outgoing audio is
+  // breaking up, so listeners know it's that speaker's connection, not
+  // theirs. It comes on after 6 bad seconds and goes off after 10 good ones.
+  let weakSent = false, upGood = 0, weakAt = 0;
+  function sendWeak(on) {
+    if (on === weakSent) return;
+    if (on && Date.now() - weakAt < 10000) return;
+    weakSent = on; weakAt = Date.now();
+    send({ t: "net", weak: on });
+  }
   setInterval(async () => {
     const speaking = publishing && !selfMuted;
+    if (!speaking && weakSent) sendWeak(false);
     if (!me || (!soundOpen && !speaking)) return;
     const o = await readNet();
     o.grade = gradeNet(o);
     net = o;
     if (soundOpen) paintNet();
     // your voice is breaking up on its way out: say so once, with the fix
-    if (speaking && o.up != null && o.up > 0.08) upBad++; else upBad = 0;
+    if (speaking && o.up != null && o.up > 0.08) { upBad++; upGood = 0; } else { upBad = 0; upGood++; }
+    if (upBad >= 3) sendWeak(true);
+    if (upGood >= 5) sendWeak(false);
     if (upBad >= 3 && Date.now() - upWarnedAt > 180000) {
       upWarnedAt = Date.now();
       toast("your connection is dropping some of your voice. a wired connection or moving closer to the wifi will help");
@@ -2925,6 +2973,12 @@
     meter.innerHTML = '<span class="vm-bar"><i></i></span><span class="vm-text"></span>';
     meter.hidden = !micCap;
     body.appendChild(meter);
+    if (matchMedia("(pointer: fine)").matches) {
+      const k = document.createElement("div");
+      k.className = "sound-tip";
+      k.textContent = "on stage: m mutes or unmutes, hold space to talk while muted";
+      body.appendChild(k);
+    }
     for (const [k, label, desc] of MINE) {
       body.appendChild(switchRow(label, desc, !!S[k], (v) => {
         RCVoice.set(k, v);

@@ -1538,3 +1538,5 @@ body.browsing .toast { bottom: calc(118px + env(safe-area-inset-bottom, 0px)); }
 .net-line[data-grade="fair"]::before { background: #d29922; }
 .net-line[data-grade="poor"]::before { background: var(--blood-hi); }
 .dev-select { width: 100%; text-overflow: ellipsis; }
+.sound-tip { font-size: .72rem; color: var(--muted); padding: .2rem .6rem .1rem; }
+.pfp .badge.weak { left: -3px; right: auto; bottom: -3px; top: auto; width: 24px; height: 24px; background: rgba(12,10,11,.9); color: #fff; border: 2px solid var(--blood-hi); }
