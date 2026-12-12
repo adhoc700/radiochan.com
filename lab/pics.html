@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="robots" content="noindex"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>radiochan lab</title>
+<link rel="stylesheet" href="/assets/style.css?v=66">
+<style>body{padding:20px;display:flex;gap:24px;flex-wrap:wrap;align-items:flex-start}.box{position:static!important}</style>
+</head><body>
+<div class="sticker-pop box" id="a"></div>
+<div class="theme-picker box" id="b" style="width:420px;background:var(--panel-2);padding:.6rem;border-radius:14px"></div>
+<script src="/assets/config.js"></script>
+<script src="/assets/common.js?v=45"></script>
+<script>
+(async () => {
+  const src = await (await fetch("/assets/app.js?v=" + Date.now())).text();
+  const a = src.indexOf("  const OV_BLOCK"), b = src.indexOf("  // stickers: the same pictures");
+  const body = src.slice(a, b).replace("async function ovSearch(", "async function ovSearchReal(");
+  const names = ["cat-1","dog-2","owl-3","flower-3","pizza-5","car-1","whale-3","guitar-1","alpaca-2","airplane-3","apple-1","antelope-4","coffee-2","dolphin-2","castle-3","tree-4","camel-3","lighthouse-1","skyscraper-3","sculpture-1"];
+  const ars = [1, .75, 1.5, .67, 1.33, 1, 1.78, .8, 1.2, .62];
+  const ovSearch = async (q, page = 1) => { await new Promise(r => setTimeout(r, 900)); return { list: names.map((n, i) => ({ n, title: n, a: ars[(i + page) % ars.length] })), more: page < 3 }; };
+  const icon = RC.icon;
+  const picPanel = new Function("RC", "icon", "ovSearch", body + "; return picPanel;")(RC, icon, ovSearch);
+  const p1 = picPanel(() => {}); document.getElementById("a").appendChild(p1); p1.reset();
+  const p2 = picPanel(() => {}, { onlineOnly: true }); document.getElementById("b").appendChild(p2); p2.reset();
+})().catch(e => document.body.append(String(e.stack || e)));
+</script>
+</body></html>
