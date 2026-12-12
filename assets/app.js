@@ -1010,21 +1010,24 @@
 
     marksNow = new Set();
     const st = $("stage");
-    st.textContent = "";
+    // an empty stage keeps its little radio, so it doesn't restart on every update
+    const keepSt = !stage.length && st.children.length === 1 && st.firstElementChild.classList.contains("empty-stage");
+    if (!keepSt) st.textContent = "";
     paintTheme();
-    if (!stage.length) {
+    if (keepSt) {} else if (!stage.length) {
       const e = document.createElement("div");
       e.className = "empty-stage";
-      e.textContent = "no one on stage";
+      e.append(RC.mascot({ size: "lg" }), document.createTextNode("no one on stage"));
       st.appendChild(e);
     } else stage.forEach((u) => st.appendChild(person(u)));
 
     const au = $("audience");
-    au.textContent = "";
-    if (!audience.length) {
+    const keepAu = !audience.length && au.children.length === 1 && au.firstElementChild.classList.contains("aud-empty");
+    if (!keepAu) au.textContent = "";
+    if (keepAu) {} else if (!audience.length) {
       const e = document.createElement("div");
-      e.className = "muted";
-      e.textContent = "everyone here is on stage";
+      e.className = "aud-empty";
+      e.append(RC.mascot({ size: "sm" }), document.createTextNode("everyone here is on stage"));
       au.appendChild(e);
     } else audience.forEach((u) => au.appendChild(person(u)));
     marksSeen = marksNow;

@@ -2320,3 +2320,36 @@ textarea.prof-bio { width: 100%; resize: none; min-height: 4.6rem; line-height: 
 .menu .title:has(+ .menu-bio:not(.empty)) { border-bottom: 0; margin-bottom: 0; padding-bottom: .35rem; }
 .menu .menu-bio { margin-top: 0; }
 .menu .menu-bio.loading { margin-bottom: .25rem; }
+
+/* v76: dial, the site's little radio for empty places */
+.dial { width: 120px; margin: 0 auto .7rem; color: rgba(255,255,255,.86); }
+.dial-sm { width: 70px; margin-bottom: .45rem; }
+.dial-lg { width: 140px; }
+.dial svg { display: block; width: 100%; height: auto; overflow: visible; }
+.dial svg * { transform-box: view-box; }
+.dial-case { fill: #151113; }
+.dial-shadow { opacity: .14; transform-origin: 60px 124px; animation: dial-shadow 5.2s ease-in-out infinite; }
+.dial-body { transform-origin: 60px 118px; animation: dial-sway 5.2s ease-in-out infinite; }
+.dial-ant { transform-origin: 80px 37px; animation: dial-ant 3.4s ease-in-out infinite; }
+.dial-light { fill: var(--blood, #c81d25); filter: drop-shadow(0 0 3px rgba(200,29,37,.9)); animation: dial-light 3.4s ease-in-out infinite; }
+.dial-eyes { transform-origin: 49px 60px; animation: dial-blink 5.6s infinite; }
+.dial-tear { opacity: 0; animation: dial-tear 6.2s ease-in 1.2s infinite; }
+.dial-arm-l { transform-origin: 23px 64px; animation: dial-arm 5.2s ease-in-out infinite; }
+.dial-arm-r { transform-origin: 97px 64px; animation: dial-arm 5.2s ease-in-out infinite reverse; }
+.dial-mouth { transition: d .35s cubic-bezier(.2,.9,.25,1.2); }
+.dial-ant, .dial-tear { transition: opacity .3s; }
+.dial:hover .dial-mouth { d: path("M42 72.5 Q49.3 77 56.6 72.5"); }
+.dial:hover .dial-tear { animation: none; opacity: 0; }
+.dial:hover .dial-ant { animation-duration: .9s; }
+@keyframes dial-sway { 0%, 100% { transform: rotate(-2.2deg); } 50% { transform: rotate(2.2deg); } }
+@keyframes dial-shadow { 0%, 100% { transform: translateX(-2px) scaleX(.96); } 50% { transform: translateX(2px) scaleX(1.02); } }
+@keyframes dial-ant { 0%, 100% { transform: rotate(0deg); } 50% { transform: rotate(9deg); } }
+@keyframes dial-light { 0%, 100% { opacity: 1; } 46% { opacity: .95; } 50% { opacity: .35; } 54% { opacity: .9; } }
+@keyframes dial-blink { 0%, 92%, 100% { transform: scaleY(1); } 94% { transform: scaleY(.12); } 96% { transform: scaleY(1); } }
+@keyframes dial-tear { 0% { opacity: 0; transform: translateY(-2px); } 10% { opacity: .7; transform: translateY(0); } 34% { opacity: .55; transform: translateY(9px); } 42%, 100% { opacity: 0; transform: translateY(13px); } }
+@keyframes dial-arm { 0%, 100% { transform: rotate(0deg); } 50% { transform: rotate(-4deg); } }
+@media (prefers-reduced-motion: reduce) { .dial * { animation: none !important; } }
+.empty-stage .dial { margin-bottom: .9rem; }
+.aud-empty { display: flex; flex-direction: column; align-items: center; padding: .6rem 0 .4rem; color: var(--muted); font-size: .85rem; }
+.rooms-empty .dial { margin-bottom: .9rem; }
+.dm-empty { text-align: center; }
