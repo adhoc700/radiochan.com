@@ -319,6 +319,48 @@
     return d;
   }
 
+  // ---------- accounts (optional) ----------
+  // Without an account you get a temporary handle like "quiet-dial-4821",
+  // made here and kept in this browser. Account usernames never have a
+  // dash, so a handle can't pass for one. Signed in, the username comes
+  // from the server, never from this page.
+  const GH_A = "quiet late static low warm slow deep soft still faint clear lunar amber velvet hollow distant gentle midnight hazy dusky silver mellow drowsy sleepy".split(" ");
+  const GH_B = "dial wave signal tuner echo band hiss relay tower beacon carrier reverb needle crackle drift static fader knob speaker channel".split(" ");
+  function guestHandle() {
+    let h = "";
+    try { h = localStorage.getItem("rc_guest") || ""; } catch {}
+    if (/^[a-z]{3,10}-[a-z]{3,10}-\d{2,4}$/.test(h)) return h;
+    const r = crypto.getRandomValues(new Uint32Array(3));
+    h = GH_A[r[0] % GH_A.length] + "-" + GH_B[r[1] % GH_B.length] + "-" + (1000 + (r[2] % 9000));
+    try { localStorage.setItem("rc_guest", h); } catch {}
+    return h;
+  }
+  const signedInAs = () => { try { const u = localStorage.getItem("rc_acct") || ""; return /^[a-z0-9_]{3,16}$/.test(u) ? u : ""; } catch { return ""; } };
+  // the account chip in the top bar of the directory and reading pages
+  function accountChip() {
+    if (location.pathname.startsWith("/account/")) return;
+    const bar = document.querySelector(".top .top-right");
+    if (!bar || !bar.querySelector(".online") || bar.querySelector(".acct-chip")) return;
+    if (!document.getElementById("acct-chip-css")) {
+      const st = document.createElement("style");
+      st.id = "acct-chip-css";
+      st.textContent = ".acct-chip{display:inline-flex;align-items:center;gap:.35rem;height:30px;padding:0 .75rem;margin-left:.6rem;border-radius:999px;border:1px solid var(--line);color:var(--text-2);text-decoration:none;font-size:.8rem;font-weight:600;transition:color .14s,border-color .14s,background .14s}" +
+        ".acct-chip:hover{color:var(--text);border-color:rgba(255,255,255,.2);background:rgba(255,255,255,.03)}.acct-chip .u{text-transform:none}" +
+        "@media (max-width:520px){.acct-chip .t{display:none}.acct-chip{padding:0 .55rem}}";
+      document.head.appendChild(st);
+    }
+    const a = document.createElement("a");
+    a.className = "acct-chip";
+    a.href = "/account/";
+    const u = signedInAs();
+    a.appendChild(icon("user", 15));
+    const t = document.createElement("span");
+    if (u) { t.className = "u"; t.textContent = "@" + u; a.title = "your account"; }
+    else { t.className = "t"; t.textContent = "sign in"; a.setAttribute("aria-label", "sign in or create an account"); }
+    a.appendChild(t);
+    bar.appendChild(a);
+  }
+
   // ---------- lobby socket: online count + rooms ----------
   const listeners = new Set();
   let lastLobby = null;
@@ -1500,7 +1542,7 @@
   const outside = (d, e) => { const r = d.getBoundingClientRect(); return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom; };
   document.addEventListener("pointerdown", (e) => { const d = e.target; downOut = d instanceof HTMLDialogElement && d.open && outside(d, e) ? d : null; }, true);
   document.addEventListener("click", (e) => { const d = e.target; if (d instanceof HTMLDialogElement && d === downOut && d.open && outside(d, e)) d.close(); downOut = null; }, true);
-  window.RC = { RINGS, RING_DEFAULT, ringOk, ringColors, ringVars, ringCss, mascot, hasLink, embedsIn, LINK_RE, catHref, catFromPath, staticRadio, tosAccepted, WS, HTTP, uptime, fmBadge, catChip, CATEGORIES, icon, hydrateIcons, picUrl, picOk, picParts, picName, framePic, BANNERS, bannerOk, bannerFill, isOv, themeUrl, THEME_IDS, flagEl, countryName, FLAGS, avatar, nameLine, onLobby, renderRooms, renderUpcoming, scheduleShow, createRoom, roll, emojiImg, emojify, EMOJI_RE, ANIM_MARK, animOk, emojiWake, setEmojiStill, emojiStill };
+  window.RC = { guestHandle, signedInAs, RINGS, RING_DEFAULT, ringOk, ringColors, ringVars, ringCss, mascot, hasLink, embedsIn, LINK_RE, catHref, catFromPath, staticRadio, tosAccepted, WS, HTTP, uptime, fmBadge, catChip, CATEGORIES, icon, hydrateIcons, picUrl, picOk, picParts, picName, framePic, BANNERS, bannerOk, bannerFill, isOv, themeUrl, THEME_IDS, flagEl, countryName, FLAGS, avatar, nameLine, onLobby, renderRooms, renderUpcoming, scheduleShow, createRoom, roll, emojiImg, emojify, EMOJI_RE, ANIM_MARK, animOk, emojiWake, setEmojiStill, emojiStill };
   let keyCtx = null;
   // every other button gets a soft tap; the round stage buttons have their own sounds
   const OWN_SOUND = "#hand-btn, #stage-btn, #leave-stage-btn, #mute-btn, #code-btn, #chat-toggle, #mini-mute";
@@ -1526,6 +1568,7 @@
     tapSound(b.matches(".primary, .leave-red, .room-card, a.room-card"));
   }, true);
   hydrateIcons();
+  accountChip();
   connectLobby();
   // keep the site's own files in this browser (see /sw.js), so coming back
   // and hopping into a channel doesn't wait on the network for them
