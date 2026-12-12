@@ -32,7 +32,7 @@
   <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"CollectionPage","@id":"https://www.radiochan.com/channels/debate/#page","url":"https://www.radiochan.com/channels/debate/","name":"debate","description":"live voice debates on anything. hear both sides, or take the stage and make your case.","isPartOf":{"@id":"https://www.radiochan.com/#website"}},{"@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"radiochan","item":"https://www.radiochan.com/"},{"@type":"ListItem","position":2,"name":"debate","item":"https://www.radiochan.com/channels/debate/"}]}]}</script>
   <meta name="description" content="live voice debates on anything. hear both sides, or take the stage and make your case.">
   <link rel="preload" href="/assets/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="/assets/style.css?v=93">
+  <link rel="stylesheet" href="/assets/style.css?v=94">
 </head>
 <body>
   <header class="top">
@@ -48,6 +48,7 @@
     <section id="rooms">
       <div class="section-head"><div class="head-left"><h2 id="channels-count">channels</h2><button id="create-btn" class="btn slim start-btn"><i data-icon="plus" data-size="14"></i> start a channel</button></div><label class="room-search"><i data-icon="search" data-size="15"></i><input id="room-search" type="search" placeholder="search channels" autocomplete="off" aria-label="Search channels"></label><div id="cat-tabs" class="tabs"></div></div>
       <div id="sort-tabs" class="sort-tabs" aria-label="Order"></div>
+      <div id="upcoming" class="upcoming" hidden></div>
       <div id="rooms-list" class="rooms-grid"><p class="muted">Loading channels…</p></div>
     </section>
 
@@ -62,6 +63,8 @@
       <label for="room-cat">category <span class="opt">optional</span></label>
       <select id="room-cat"><option value="">None</option><option>Just Chatting</option><option>Debate</option></select>
       <button type="button" id="room-private" class="sw-row sw-inline" role="switch" aria-checked="false"><span class="sw-text"><span class="sw-label">private</span><span class="sw-desc">hidden from the directory and end-to-end encrypted. only people with your invite link can listen</span></span><span class="sw"></span></button>
+      <button type="button" id="room-later" class="sw-row sw-inline" role="switch" aria-checked="false"><span class="sw-text"><span class="sw-label">schedule for later</span><span class="sw-desc">it shows under upcoming with a countdown, and people can ask to be reminded</span></span><span class="sw"></span></button>
+      <div id="later-when" class="later-when" hidden><label for="room-at">starts at</label><input id="room-at" type="datetime-local"></div>
       <p class="muted req-note" style="font-size:.85rem"><span class="req">*</span> only a name is needed. It gets a random FM number. You'll be the host, and this browser remembers it, so there's no password.</p>
       <p id="create-error" class="error" hidden></p>
       <div class="row">
@@ -72,7 +75,7 @@
   </dialog>
 
   <script src="/assets/config.js?v=16"></script>
-  <script src="/assets/common.js?v=61"></script>
-  <script src="/assets/home.js?v=28"></script>
+  <script src="/assets/common.js?v=62"></script>
+  <script src="/assets/home.js?v=29"></script>
 </body>
 </html>
