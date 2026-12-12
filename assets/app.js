@@ -95,6 +95,20 @@
   let amMod = false;
   let curFm = "";
   let closeReason = "";
+  // Blocking: the server keeps the list for this channel and tells us which
+  // of the people here we block (ids), the short device tags on their chat
+  // messages (devs), and who here blocks us (by).
+  const blockedIds = new Set(), blockedDevs = new Set(), blockedBy = new Set();
+  const blockShown = new Set(); // runs of blocked messages you chose to see
+  function isBlockedMsg(c) { return !!c && !c.sys && c.from !== me && (blockedIds.has(c.from) || (!!c.dev && blockedDevs.has(c.dev))); }
+  function setBlock(u, on) {
+    if (!u || !u.id) return;
+    send({ t: "block", target: u.id, on });
+    if (on) { blockedIds.add(u.id); typing.delete(u.id); paintTyping(); } else blockedIds.delete(u.id);
+    toast(on ? `blocked ${u.name}. their messages fold away and they can't message you` : `unblocked ${u.name}`);
+    queueChatRender();
+    if (dmCur) { dmPaintHead(); dmPaintInput(); }
+  }
   let settings = { title: "", category: "", oneVoice: false, allowChangers: true, allowRecording: false };
   let users = [];
   let hostOnline = false;
@@ -387,7 +401,9 @@
     if (ws && ws.readyState <= 1) return;
     leaving = false;
     let opened = false;
-    ws = new WebSocket(RC.WS + "/ws?room=" + encodeURIComponent(CODE));
+    // the device id lets the channel turn away someone it banned before they
+    // see anything; the server only ever keeps a scrambled form of it
+    ws = new WebSocket(RC.WS + "/ws?room=" + encodeURIComponent(CODE) + "&d=" + encodeURIComponent(deviceId));
     const sock = ws;
     ws.onopen = () => { opened = true; reconnectDelay = 1000; if (wantJoin) sendJoin(); setTimeout(sendPing, 400); setTimeout(sendPing, 1500); };
     ws.onmessage = (ev) => {
@@ -404,21 +420,8 @@
       if (e2ee && e2ee.keys) e2ee.keys.stop();
       if (leaving || ev.code === 4001 || ev.code === 4003) return;
       if (ev.code === 4004 || (!opened && !me)) {
-        reveal();
         me = null;
-        document.body.classList.remove("tuned");
-        openTuneIn();
-        $("join-name").textContent = "channel closed";
-        $("join-name").classList.remove("quoted");
-        $("join-fm").hidden = true;
-        showJoinError(closeReason || "this channel doesn't exist anymore. channels close once everyone leaves, so start a new one from the channels page");
-        $("join-btn").disabled = true;
-        // nothing to tune in to: no name field, just the way back
-        $("join-view").classList.add("closed");
-        $("closed-go").hidden = false;
-        if (!$("closed-art").firstChild) $("closed-art").appendChild(RC.staticRadio());
-        $("closed-art").hidden = false;
-        if (browsing) showBrowse(false);
+        showGone("channel closed", closeReason || "this channel doesn't exist anymore. channels close once everyone leaves, so start a new one from the channels page");
         return;
       }
       if (me) sysMsg("connection lost, reconnecting…");
@@ -427,6 +430,25 @@
     };
   }
   connect();
+
+  // The "nothing here for you" card: a closed channel, or one that banned you.
+  function showGone(head, text, banned) {
+    reveal();
+    document.body.classList.remove("tuned");
+    openTuneIn();
+    $("join-name").textContent = head;
+    $("join-name").classList.remove("quoted");
+    $("join-fm").hidden = true;
+    showJoinError(text);
+    $("join-btn").disabled = true;
+    // nothing to tune in to: no name field, just the way back
+    $("join-view").classList.add("closed");
+    $("join-view").classList.toggle("banned", !!banned);
+    $("closed-go").hidden = false;
+    if (!$("closed-art").firstChild) $("closed-art").appendChild(RC.staticRadio());
+    $("closed-art").hidden = false;
+    if (browsing) showBrowse(false);
+  }
 
   // Your own delay to the channel server, from a ping every few seconds
   // (best of the last five, so one hiccup doesn't make it jump).
@@ -549,6 +571,14 @@
       case "typing":
         onTyping(m.id);
         break;
+      case "blocks":
+        blockedIds.clear(); for (const id of m.ids || []) blockedIds.add(id);
+        blockedDevs.clear(); for (const d of m.devs || []) blockedDevs.add(d);
+        blockedBy.clear(); for (const id of m.by || []) blockedBy.add(id);
+        for (const id of blockedIds) typing.delete(id);
+        paintTyping(); queueChatRender();
+        if (dmCur) { dmPaintHead(); dmPaintInput(); }
+        break;
       case "pin":
         setPin(m.pin);
         if ("poll" in m) setPoll(m.poll);
@@ -636,8 +666,9 @@
       case "chat":
         chatMsg(m.msg);
         typing.delete(m.msg.from); paintTyping();
+        if (m.msg.from === me) typingSent = 0; // the next message's first key tells everyone at once
         if (m.msg.enc && e2ee) openChat(m.msg, true);
-        if ((m.msg.mentions || []).includes(me)) playPing();
+        if ((m.msg.mentions || []).includes(me) && !isBlockedMsg(m.msg)) playPing();
         break;
       case "rtc": {
         const p = pending.get(m.id);
@@ -695,6 +726,7 @@
         showJoinError(m.text);
         break;
       case "kicked":
+        if (m.banned) { leaving = true; wantJoin = false; teardownMedia(); me = null; stopBackground(); showGone("banned", m.reason || "you're banned from this channel", true); break; }
         stopBackground();
         leaving = true;
         wantJoin = false;
@@ -776,6 +808,23 @@
     if (!marksSeen.has(key)) el.classList.add("fresh");
     return el;
   }
+  // how long each raised hand has been up: the server says how long when it
+  // tells us, and the count carries on here. Lowering it starts over.
+  const handStart = new Map();
+  function syncHands() {
+    const now = Date.now();
+    for (const u of users) {
+      if (!u.stage && u.hand) { if (!handStart.has(u.id)) handStart.set(u.id, now - Math.max(0, Math.min(u.handFor || 0, 864e5))); }
+      else handStart.delete(u.id);
+    }
+    for (const id of [...handStart.keys()]) if (!users.some((u) => u.id === id)) handStart.delete(id);
+  }
+  function handWaitText(id) {
+    const s = Math.max(0, Math.floor((Date.now() - (handStart.get(id) || Date.now())) / 1000));
+    const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = s % 60;
+    return "waiting " + (h ? `${h}h ${m}m` : m ? `${m}m ${String(r).padStart(2, "0")}s` : `${r}s`);
+  }
+  setInterval(() => { for (const el of document.querySelectorAll(".hand-wait[data-uid]")) { const t = handWaitText(el.dataset.uid); if (el.textContent !== t) el.textContent = t; } }, 1000);
   function person(u) {
     const d = document.createElement("div");
     d.className = "person" + (u.id === me ? " me" : "") + (u.owner ? " is-owner" : "");
@@ -802,7 +851,6 @@
       p.appendChild(b);
     }
     if (!u.stage && u.hand) {
-      p.classList.add("hand-up");
       const b = document.createElement("span");
       b.className = "badge hand";
       freshMark(b, u.id + ":hand");
@@ -819,6 +867,13 @@
     dot.className = "talk-dot";
     wrap.append(cv, p, dot);
     d.append(wrap, nameLine(u));
+    if (!u.stage && u.hand) {
+      const w = document.createElement("div");
+      w.className = "hand-wait";
+      w.dataset.uid = u.id;
+      w.textContent = handWaitText(u.id);
+      d.appendChild(w);
+    }
     if (u.chatMuted) d.classList.add("chat-muted");
     d.addEventListener("click", (e) => openMenu(u, e));
     return d;
@@ -855,13 +910,13 @@
   };
   function snapPeople() {
     const m = new Map();
-    for (const el of document.querySelectorAll("#stage .person, #audience .person")) {
+    for (const el of document.querySelectorAll("#stage .person, #hands .person, #audience .person")) {
       const p = el.querySelector(".pfp[data-uid]");
       if (!p) continue;
       const fl = flights.get(p.dataset.uid);
       const pr = (fl ? fl.ghost : p).getBoundingClientRect();
       if (!pr.width) continue;
-      m.set(p.dataset.uid, { r: el.getBoundingClientRect(), pr, p, area: el.closest("#stage") ? "stage" : "audience", font: getComputedStyle(p).fontSize });
+      m.set(p.dataset.uid, { r: el.getBoundingClientRect(), pr, p, area: el.closest("#stage") ? "stage" : "audience", sec: el.closest("#hands") ? "hands" : "", font: getComputedStyle(p).fontSize });
     }
     return m;
   }
@@ -974,7 +1029,7 @@
     everDrawn = true;
     if (first || calm()) return;
     const now = new Set();
-    for (const el of document.querySelectorAll("#stage .person, #audience .person")) {
+    for (const el of document.querySelectorAll("#stage .person, #hands .person, #audience .person")) {
       const p = el.querySelector(".pfp[data-uid]");
       const wrap = el.querySelector(".pfp-wrap");
       if (!p || !wrap) continue;
@@ -989,12 +1044,23 @@
       }
       if (fl) { fl.ghost.remove(); flights.delete(uid); }
       if (!old) {
-        if (before.size || document.querySelector("#stage .person, #audience .person")) el.animate([{ opacity: 0, transform: "scale(.6)", filter: "blur(6px)" }, { opacity: 1, transform: "none", filter: "blur(0)" }], { duration: 520, easing: "cubic-bezier(.3,1.35,.5,1)" });
+        if (before.size || document.querySelector("#stage .person, #hands .person, #audience .person")) el.animate([{ opacity: 0, transform: "scale(.6)", filter: "blur(6px)" }, { opacity: 1, transform: "none", filter: "blur(0)" }], { duration: 520, easing: "cubic-bezier(.3,1.35,.5,1)" });
         continue;
       }
       if (old.area !== area) { crossMove(el, wrap, p, old); continue; }
       const r = el.getBoundingClientRect();
       const dx = old.r.left - r.left, dy = old.r.top - r.top;
+      // raising or lowering a hand: a little hop up into the "hand raised" row, or back down
+      const sec = el.closest("#hands") ? "hands" : "";
+      if (old.sec !== sec && Math.abs(dx) + Math.abs(dy) > 1) {
+        const up = sec === "hands";
+        el.animate([
+          { transform: `translate(${dx}px,${dy}px) scale(1)` },
+          { transform: `translate(${dx * .45}px,${dy * .45 - (up ? 26 : 10)}px) scale(${up ? 1.1 : .94})`, offset: .45 },
+          { transform: "none" },
+        ], { duration: 680, easing: "cubic-bezier(.2,.9,.25,1.08)" });
+        continue;
+      }
       if (Math.abs(dx) + Math.abs(dy) > 1) el.animate([{ transform: `translate(${dx}px,${dy}px)` }, { transform: "none" }], { duration: 560, easing: "cubic-bezier(.2,.9,.25,1.05)" });
     }
     // someone who left fades away where they stood
@@ -1008,7 +1074,11 @@
   function render() {
     const before = browsing ? new Map() : snapPeople();
     const stage = users.filter((u) => u.stage).sort((a, b) => (b.host - a.host) || (a.since - b.since));
-    const audience = users.filter((u) => !u.stage).sort((a, b) => (b.hand - a.hand) || (b.host - a.host) || (a.since - b.since));
+    syncHands();
+    const audienceAll = users.filter((u) => !u.stage);
+    // raised hands get their own row on top, longest wait first
+    const hands = audienceAll.filter((u) => u.hand).sort((a, b) => (handStart.get(a.id) - handStart.get(b.id)) || (a.since - b.since));
+    const audience = audienceAll.filter((u) => !u.hand).sort((a, b) => (b.host - a.host) || (a.since - b.since));
 
     marksNow = new Set();
     const st = $("stage");
@@ -1023,6 +1093,11 @@
       st.appendChild(e);
     } else stage.forEach((u) => st.appendChild(person(u)));
 
+    const hd = $("hands");
+    hd.textContent = "";
+    $("hands-wrap").hidden = !hands.length;
+    hands.forEach((u) => hd.appendChild(person(u)));
+    $("listen-wrap").hidden = !audience.length && !!hands.length;
     const au = $("audience");
     const keepAu = !audience.length && au.children.length === 1 && au.firstElementChild.classList.contains("aud-empty");
     if (!keepAu) au.textContent = "";
@@ -1088,11 +1163,28 @@
     if (!me) return openTuneIn();
     const menu = $("menu");
     menu.textContent = "";
+    // the card: picture on the left, name with the bio in quotes under it,
+    // and the message button under that
     const title = document.createElement("div");
-    title.className = "title";
-    title.appendChild(nameLine(u));
+    title.className = "title prof-head";
+    const pp = avatar(u.name, "menu-pfp", u.pic);
+    if (u.id) pp.dataset.uid = u.id;
+    const col = document.createElement("div");
+    col.className = "prof-col";
+    col.appendChild(nameLine(u));
+    title.append(pp, col);
     menu.appendChild(title);
-    bioSlot(u, menu);
+    bioSlot(u, col);
+    if (u.id !== me) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "menu-msg";
+      const why = blockedBy.has(u.id) ? "they've blocked you" : blockedIds.has(u.id) ? "you blocked them" : !u.dm ? "they can't get messages right now" : "";
+      b.append(icon(why ? "lock" : "chat", 15), document.createTextNode(why || "Message"));
+      if (why) { b.disabled = true; b.classList.add("off"); }
+      else b.addEventListener("click", (e) => { e.stopPropagation(); closeMenu(); dmOpen(u, true); });
+      menu.appendChild(b);
+    }
     const add = (ic, label, fn, bad) => {
       const b = document.createElement("button");
       b.append(icon(ic, 16), document.createTextNode(label));
@@ -1104,8 +1196,6 @@
 
     if (u.id === me) {
       add("user", "Profile", openProfile);
-      add("smile", RC.emojiStill() ? "Play animated emojis" : "Stop animated emojis", () => RC.setEmojiStill(!RC.emojiStill()));
-      add(dmAllowed() ? "chatOff" : "chat", dmAllowed() ? "Turn off direct messages" : "Turn on direct messages", () => setDmAllowed(!dmAllowed()));
       roleChips(u, menu);
       if (u.stage) add("down", "Leave stage", () => send({ t: "leaveStage" }));
       else if (amHost || amMod) add("up", "Join stage", () => send({ t: "joinStage" }));
@@ -1143,20 +1233,12 @@
         if (amOwner && u.mod) add("star", "Make co-host", host("cohost"));
         if (amOwner && u.host) add("star", "Remove co-host", host("uncohost"));
         if (amOwner) add("key", "Make host", () => { if (confirmInline(`Hand the channel to ${u.name}?`, "Make host")) host("transfer")(); });
-        add("kick", "Kick from channel", host("kick"), true);
-        if (amHost) add("ban", "Ban for 7 days", () => { if (confirmInline(`Ban ${u.name} for 7 days?`, "Ban")) host("ban")(); }, true);
+        add("kick", "Kick", host("kick"), true);
+        if (amHost) add("ban", "Ban", () => { if (confirmInline(`Ban ${u.name} from this channel?`, "Ban")) host("ban")(); }, true);
       }
+      const bl = blockedIds.has(u.id);
+      add("block", bl ? "Unblock" : "Block", () => setBlock(u, !bl), !bl);
       add("flag", "Report", () => openReport(u), true);
-    }
-    if (u.id !== me) {
-      const mineOn = dmAllowed();
-      const b = document.createElement("button");
-      b.append(icon("chat", 16), document.createTextNode("Message"));
-      if (!u.dm || !mineOn) {
-        b.disabled = true;
-        b.title = !mineOn ? "turn on direct messages in your own menu first" : "they aren't taking direct messages";
-      } else b.addEventListener("click", (e) => { e.stopPropagation(); closeMenu(); dmOpen(u, true); });
-      menu.insertBefore(b, menu.children[1]);
     }
     menu.hidden = false;
     document.body.classList.add("menu-open");
@@ -1371,7 +1453,21 @@
     // Messages from the same person within a few minutes read as one block:
     // the picture and name show once, the rest line up under the first.
     let prev = null;
-    for (const c of chat) {
+    for (let i = 0; i < chat.length; i++) {
+      const c = chat[i];
+      // someone you blocked: their messages in a row fold into one line you
+      // can open, like discord
+      if (isBlockedMsg(c) && !c.deleted) {
+        let j = i;
+        while (j + 1 < chat.length && isBlockedMsg(chat[j + 1])) j++;
+        const run = chat.slice(i, j + 1).filter((x) => !x.deleted);
+        const open = blockShown.has(c.id);
+        log.appendChild(blockedLine(c.id, run.length, open));
+        if (open) for (const x of run) { const r = chatRow(x, byId); r.classList.add("blocked-shown"); log.appendChild(r); }
+        prev = null;
+        i = j;
+        continue;
+      }
       const row = chatRow(c, byId);
       if (prev && !c.sys && !prev.sys && prev.from === c.from && prev.name === c.name && !c.replyTo && !c.deleted && !prev.deleted && c.at - prev.at < 300000) row.classList.add("cont");
       log.appendChild(row);
@@ -1382,6 +1478,20 @@
     renderPin();
     paintJump();
     if (editing && editing.focused) { const ta = editing.ta; ta.focus({ preventScroll: true }); ta.setSelectionRange(editing.s0, editing.s1); }
+  }
+  function blockedLine(id, n, open) {
+    const d = document.createElement("div");
+    d.className = "msg blocked-line" + (open ? " open" : "");
+    const b = document.createElement("button");
+    b.type = "button";
+    b.append(icon("block", 13), document.createTextNode(` ${n} blocked message${n === 1 ? "" : "s"}`));
+    const t = document.createElement("span");
+    t.className = "blocked-act";
+    t.textContent = open ? "hide" : "show";
+    b.appendChild(t);
+    b.addEventListener("click", (e) => { e.stopPropagation(); if (open) blockShown.delete(id); else blockShown.add(id); queueChatRender(); });
+    d.appendChild(b);
+    return d;
   }
   // a tap anywhere outside a message puts its buttons away again
   document.addEventListener("click", (e) => {
@@ -2200,7 +2310,7 @@
   function floatObstacles(layer) {
     const L = layer.getBoundingClientRect();
     const out = [];
-    for (const el of document.querySelectorAll("#stage .pfp, #audience .pfp, .controls .btn.dock .ico")) {
+    for (const el of document.querySelectorAll("#stage .pfp, #hands .pfp, #audience .pfp, .controls .btn.dock .ico")) {
       const r = el.getBoundingClientRect();
       if (!r.width) continue;
       out.push({ el, x: r.left - L.left + r.width / 2, y: r.top - L.top + r.height / 2, r: r.width / 2 });
@@ -2556,7 +2666,7 @@
   // ---------- who is typing: their pictures bunched up, like a little crowd ----------
   const typing = new Map();
   let typingSent = 0;
-  function onTyping(id) { typing.set(id, Date.now() + 5000); paintTyping(); }
+  function onTyping(id) { if (blockedIds.has(id)) return; typing.set(id, Date.now() + 4000); paintTyping(); }
   function paintTyping() {
     const now = Date.now();
     for (const [id, until] of typing) if (until < now) typing.delete(id);
@@ -2584,7 +2694,7 @@
     // you see yourself in the row too, for as long as there is something in the box
     if (!v.trim() || v.startsWith("/")) { if (typing.delete(me)) paintTyping(); return; }
     typing.set(me, Date.now() + 4000); paintTyping();
-    if (Date.now() - typingSent < 2500) return;
+    if (Date.now() - typingSent < 1000) return;
     typingSent = Date.now();
     send({ t: "typing" });
   }
@@ -2762,16 +2872,11 @@
   // Sealed in the browser for one person (see dm.js). The server passes them
   // through and keeps nothing, so they last only while you both stay.
   const dms = new Map(); // their public key -> conversation
-  const dmBlocked = new Set();
   let dmCur = null;
-  const DM_WHY = { off: "they aren't taking direct messages right now", gone: "they've left the channel", slow: "slow down a little", muted: "you're muted in chat, so you can't send direct messages" };
-  function dmAllowed() { return localStorage.getItem("rc_dm_off") !== "1"; }
-  function setDmAllowed(on) {
-    localStorage.setItem("rc_dm_off", on ? "0" : "1");
-    send({ t: "dmKey", k: on ? RCDM.pub() : "" });
-    toast(on ? "direct messages on" : "direct messages off. no one can message you");
-    if (!on) { for (const c of dms.values()) c.open = false; dmShow(null); }
-  }
+  const DM_WHY = { blocked: "they've blocked you", youBlocked: "you blocked them. unblock them to send messages", off: "they can't get messages right now", gone: "they've left the channel", slow: "slow down a little", muted: "you're muted in chat, so you can't send direct messages" };
+  // everyone can get direct messages; blocking someone is how you stop theirs
+  localStorage.removeItem("rc_dm_off");
+  function dmAllowed() { return true; }
   function dmLive(c) { return users.find((u) => u.dm === c.key) || null; }
   function dmConv(u) {
     let c = dms.get(u.dm);
@@ -2840,6 +2945,8 @@
       n.className = "dm-name";
       n.textContent = label;
       b.appendChild(n);
+      // sealed end to end: only the two of you can read it
+      if (c) { const lk = icon("lock", 11); lk.classList.add("dm-lock"); lk.setAttribute("aria-label", "end-to-end encrypted"); b.appendChild(lk); }
       if (c && c.unread) { const d = document.createElement("span"); d.className = "dm-dot"; d.textContent = c.unread > 9 ? "9+" : String(c.unread); b.appendChild(d); }
       b.addEventListener("click", () => { uiSound("tick"); dmShow(key); });
       if (c) {
@@ -2876,24 +2983,30 @@
       code.textContent = "safety code " + c.code;
       row.appendChild(code);
     }
-    const blk = document.createElement("button");
-    blk.type = "button"; blk.className = "btn slim ghost dm-block";
-    blk.append(icon("ban", 13), document.createTextNode(" block"));
-    blk.addEventListener("click", () => {
-      dmBlocked.add(c.key);
-      dms.delete(c.key);
-      dmShow(null);
-      toast(`blocked ${c.name}. you won't get messages from them this visit`);
-    });
-    row.appendChild(blk);
+    const live = dmLive(c);
+    if (live) {
+      const bl = blockedIds.has(live.id);
+      const blk = document.createElement("button");
+      blk.type = "button"; blk.className = "btn slim ghost dm-block";
+      blk.append(icon("block", 13), document.createTextNode(bl ? " unblock" : " block"));
+      blk.addEventListener("click", () => setBlock(live, !bl));
+      row.appendChild(blk);
+      if (bl || blockedBy.has(live.id)) {
+        const w = document.createElement("div");
+        w.className = "dm-blocked";
+        w.textContent = bl ? "you blocked them, so messages can't go either way" : "they've blocked you, so your messages won't reach them";
+        h.appendChild(w);
+      }
+    }
     h.appendChild(row);
   }
   function dmPaintInput() {
     const c = dms.get(dmCur), inp = $("chat-input");
     if (!c) { inp.placeholder = "Say something"; inp.disabled = false; return; }
     const live = dmLive(c);
-    inp.disabled = !live;
-    inp.placeholder = live ? `Message ${c.name}` : `${c.name} has left the channel`;
+    const bl = live && (blockedIds.has(live.id) || blockedBy.has(live.id));
+    inp.disabled = !live || bl;
+    inp.placeholder = !live ? `${c.name} has left the channel` : blockedIds.has(live.id) ? `you blocked ${c.name}` : blockedBy.has(live.id) ? `${c.name} has blocked you` : `Message ${c.name}`;
   }
   function dmPaintLog(jump) {
     const c = dms.get(dmCur), log = $("dm-log");
@@ -2940,7 +3053,7 @@
   }
   async function dmIn(m) {
     const u = users.find((x) => x.id === m.from);
-    if (!u || !u.dm || dmBlocked.has(u.dm) || !dmAllowed()) return;
+    if (!u || !u.dm || blockedIds.has(u.id)) return;
     const text = await RCDM.open(u.dm, m.iv, m.ct);
     if (text == null) return;
     const c = dmConv(u);
@@ -4679,7 +4792,7 @@
   }
   // someone played a sound: a small label rises off their picture
   function sbChip(from, name) {
-    const p = document.querySelector(`#stage .pfp[data-uid="${CSS.escape(from || "")}"], #audience .pfp[data-uid="${CSS.escape(from || "")}"]`);
+    const p = document.querySelector(`#stage .pfp[data-uid="${CSS.escape(from || "")}"], #hands .pfp[data-uid="${CSS.escape(from || "")}"], #audience .pfp[data-uid="${CSS.escape(from || "")}"]`);
     const person = p && p.closest(".person");
     if (!person) return;
     const chip = document.createElement("span");
