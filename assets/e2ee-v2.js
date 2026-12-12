@@ -65,6 +65,15 @@ export async function createKeys({ code, master, send, worker, onChange }) {
   let lastShown = "";
   const asked = new Map();      // "id|tag" -> last time a member asked for a key again
   const reported = new Map();   // tag -> bad reports
+  const misses = new Map();     // tag -> times we asked for it since it last arrived
+  let openFails = 0;
+  // something keeps going wrong on this device: everyone goes back to the link key
+  async function giveUp() {
+    if (failed) return;
+    failed = true;
+    out({ k: "fail", mac: await sign(["fail", code, myId]) });
+    sync();
+  }
   let sendLegacy = true;        // what the worker currently sends
 
   const post = (m) => { try { worker.postMessage(m); } catch {} };
@@ -267,8 +276,9 @@ export async function createKeys({ code, master, send, worker, onChange }) {
           const tag = body.slice(0, 4);
           post({ t: "rk", tag, gen: body[4], raw: body.slice(5) });
           const t = b64u(tag);
+          misses.delete(t);
           out({ k: "ok", to: from, tag: t, mac: await sign(["ok", code, myId, from, t]) });
-        } catch (e) { console.warn("key open failed", e); }
+        } catch (e) { console.warn("key open failed", e); if (++openFails >= 2) await giveUp(); }
       } else if (m.k === "ok") {
         if (!next || typeof m.tag !== "string" || m.tag !== b64u(next.chain.tag)) return;
         if (!(await check(["ok", code, from, myId, m.tag], m.mac))) return;
@@ -295,17 +305,16 @@ export async function createKeys({ code, master, send, worker, onChange }) {
       if (!d || !myId) return;
       if (d.t === "miss" && d.tag) {
         const t = b64u(d.tag);
+        const n = (misses.get(t) || 0) + 1;
+        misses.set(t, n);
+        if (n >= 6) return giveUp(); // about ten seconds of asking with nothing arriving
         out({ k: "need", tag: t, mac: await sign(["need", code, myId, t]) });
       } else if (d.t === "bad" && d.tag) {
         // a key that keeps failing: give up on new keys for this visit
         const t = b64u(d.tag);
         const n = (reported.get(t) || 0) + 1;
         reported.set(t, n);
-        if (n >= 2 && !failed) {
-          failed = true;
-          out({ k: "fail", mac: await sign(["fail", code, myId]) });
-          sync();
-        }
+        if (n >= 2) await giveUp();
       }
     },
   };
