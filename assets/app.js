@@ -99,9 +99,45 @@
     const info = (t) => ({ name: "HKDF", hash: "SHA-256", salt: new TextEncoder().encode("radiochan " + CODE), info: new TextEncoder().encode(t) });
     const audio = await crypto.subtle.deriveBits(info("audio"), master, 256);
     const chatKey = await crypto.subtle.deriveKey(info("chat"), master, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
-    const worker = new Worker("/assets/e2ee-worker.js?v=1");
+    const worker = new Worker("/assets/e2ee-worker.js?v=2");
     worker.postMessage({ t: "key", raw: audio });
-    e2ee = { worker, chatKey };
+    e2ee = { worker, chatKey, keys: null };
+    // keys that change as people come and go, sealed with post-quantum X-Wing
+    // (e2ee-v2.js). Until they're ready, or if they fail, the link key is used.
+    const mine = e2ee;
+    import("/assets/e2ee-v2.js?v=1")
+      .then((mod) => mod.createKeys({ code: CODE, master: unb64u(KEY_B64), worker, send: (o) => send({ t: "e2e", ...o }), onChange: showE2e }))
+      .then((k) => {
+        if (e2ee !== mine) return;
+        mine.keys = k;
+        worker.onmessage = (ev) => k.onWorker(ev.data);
+        if (me) { k.start(me); syncE2e(); }
+      })
+      .catch((err) => console.warn("changing keys unavailable, using the link key", err));
+  }
+  function syncE2e() {
+    const k = e2ee && e2ee.keys;
+    if (!k || !me) return;
+    k.members(users.filter((u) => u.id !== me).map((u) => u.id));
+    const mu = users.find((u) => u.id === me);
+    k.speaking(!!(mu && mu.stage));
+  }
+  // the lock line under the stage, and a safety code everyone can compare
+  function showE2e(info) {
+    if (!isPrivate) return;
+    $("enc-voice").lastChild.textContent = info.v2
+      ? " voice end-to-end encrypted with post-quantum keys that change as people come and go"
+      : " voice aes-256-gcm end-to-end encrypted";
+    let line = $("enc-code");
+    if (!line) {
+      line = document.createElement("div");
+      line.id = "enc-code";
+      line.className = "enc-line e2e";
+      line.title = "everyone here should see the same code. if someone's is different, the server may be showing you different people";
+      $("enc-voice").after(line);
+    }
+    line.hidden = !info.code;
+    line.textContent = info.code ? `safety code ${info.code}` : "";
   }
   function pcConfig() {
     const cfg = { iceServers: ICE, bundlePolicy: "max-bundle" };
@@ -321,6 +357,7 @@
       for (const [, p] of pending) p.reject(new Error("disconnected"));
       pending.clear();
       teardownMedia();
+      if (e2ee && e2ee.keys) e2ee.keys.stop();
       if (leaving || ev.code === 4001 || ev.code === 4003) return;
       if (ev.code === 4004 || (!opened && !me)) {
         me = null;
@@ -488,6 +525,7 @@
         break;
       case "welcome":
         me = m.you;
+        if (e2ee && e2ee.keys) e2ee.keys.start(me);
         amHost = m.host;
         amOwner = m.owner;
         amMod = !!m.mod;
@@ -524,6 +562,9 @@
       case "dm": dmIn(m); break;
       case "dmSent": dmAck(m, ""); break;
       case "dmFail": dmAck(m, m.why || "gone"); break;
+      case "e2e":
+        if (e2ee && e2ee.keys) e2ee.keys.onMessage(m);
+        break;
       case "category":
         category = m.category || "";
         render();
@@ -623,6 +664,7 @@
     liveSince = m.liveSince || 0;
     render();
     if (me && (subReady || users.some((u) => u.stage && u.track && u.id !== me))) syncSubscriptions();
+    syncE2e();
   }
 
   let picsKey = "";
