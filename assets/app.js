@@ -654,6 +654,7 @@
         dmSync();
         break;
       case "dm": dmIn(m); break;
+      case "dmx": dmX(m); break;
       case "dmSent": dmAck(m, ""); break;
       case "dmFail": dmAck(m, m.why || "gone"); break;
       case "e2e":
@@ -2878,11 +2879,18 @@
   localStorage.removeItem("rc_dm_off");
   function dmAllowed() { return true; }
   function dmLive(c) { return users.find((u) => u.dm === c.key) || null; }
+  // dm.js talks to the other page through the server for the post-quantum
+  // keys, and says when a conversation's sealing is settled ("pq" or "classic")
+  RCDM.link({
+    send: (theirs, k, p) => { const u = users.find((x) => x.dm === theirs); if (u) send({ t: "dmx", to: u.id, k, p }); },
+    onStatus: (theirs) => { if (dmCur === theirs) dmPaintHead(); },
+  });
   function dmConv(u) {
     let c = dms.get(u.dm);
     if (!c) {
       c = { key: u.dm, name: u.name, pic: u.pic || "", flag: u.flag || "", msgs: [], unread: 0, open: true, code: "" };
       dms.set(u.dm, c);
+      RCDM.prepare(u.dm);
       RCDM.code(u.dm).then((x) => { c.code = x; if (dmCur === c.key) dmPaintHead(); });
     }
     return c;
@@ -2972,7 +2980,11 @@
     h.textContent = "";
     const line = document.createElement("div");
     line.className = "dm-seal";
-    line.append(icon("lock", 12), document.createTextNode(` only you and ${c.name} can read these. they vanish when either of you leaves`));
+    const pqOn = RCDM.status(c.key) === "pq";
+    line.classList.toggle("pq", pqOn);
+    line.append(icon("lock", 12), document.createTextNode(pqOn
+      ? ` only you and ${c.name} can read these, sealed with post-quantum keys that change as you talk. they vanish when either of you leaves`
+      : ` only you and ${c.name} can read these. they vanish when either of you leaves`));
     h.appendChild(line);
     const row = document.createElement("div");
     row.className = "dm-row";
@@ -3054,10 +3066,17 @@
   async function dmIn(m) {
     const u = users.find((x) => x.id === m.from);
     if (!u || !u.dm || blockedIds.has(u.id)) return;
-    const text = await RCDM.open(u.dm, m.iv, m.ct);
+    dmGot(u, await RCDM.open(u.dm, m.iv, m.ct), m.at);
+  }
+  async function dmX(m) {
+    const u = users.find((x) => x.id === m.from);
+    if (!u || !u.dm || blockedIds.has(u.id)) return;
+    dmGot(u, await RCDM.onX(u.dm, m.k, m.p), m.at);
+  }
+  function dmGot(u, text, at) {
     if (text == null) return;
     const c = dmConv(u);
-    c.msgs.push({ mine: false, text: text.slice(0, 2000), at: m.at || Date.now() });
+    c.msgs.push({ mine: false, text: text.slice(0, 2000), at: at || Date.now() });
     if (c.msgs.length > 200) c.msgs.splice(0, c.msgs.length - 200);
     const chatShown = document.body.classList.contains("chat-open") || !matchMedia("(max-width: 720px)").matches;
     const seen = dmCur === c.key && chatShown && !document.hidden;
@@ -3089,7 +3108,8 @@
     c.msgs.push({ mine: true, text, at: Date.now(), n });
     dmPaintLog(true);
     const sealed = await RCDM.seal(u.dm, text);
-    send({ t: "dm", to: u.id, n, iv: sealed.iv, ct: sealed.ct });
+    if (sealed.v === 2) send({ t: "dmx", to: u.id, k: "m", n, p: sealed.p });
+    else send({ t: "dm", to: u.id, n, iv: sealed.iv, ct: sealed.ct });
   }
 
   // ---------- channel description: a card at the top of chat that folds to an icon ----------
