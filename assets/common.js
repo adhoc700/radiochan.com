@@ -598,6 +598,8 @@
     return out.sort((a, b) => b[0] - a[0]).map((x) => x[1]);
   }
   // opts: { search: <input>, sortEl: <div>, current: () => code of the channel this tab is in, onCurrent: fn }
+  // everything a card shows, so an unchanged channel keeps its card
+  const cardSig = (r, here) => JSON.stringify([r.code, r.title, r.fm, r.category, r.theme, r.isNew, r.why, r.liveSince, r.flags, r.people, r.crowd, r.audience, r.listeners, here]);
   function renderRooms(el, filterEl, opts = {}) {
     let filter = opts.filter || "foryou";
     let sort = "trending";
@@ -638,8 +640,16 @@
       const was = el.querySelector(":scope > .rooms-empty");
       // the empty note and its little radio stay put while nothing changes
       if (was && !main.length && !rest.length && was.dataset.msg === msg) return;
-      for (const c of [...el.children]) if (!c.classList.contains("rc-off") && !c.classList.contains("rc-out")) c.remove();
+      // cards whose channel looks the same as last time are kept as they are
+      // (no rebuild, no restarted glow, the pointer's tilt stays put)
+      const keep = new Map(), olds = [];
+      for (const c of el.children) {
+        if (c.classList.contains("rc-off") || c.classList.contains("rc-out")) continue;
+        olds.push(c);
+        if (c._sig && c.classList.contains("room-card")) keep.set(c.dataset.code, c);
+      }
       if (!main.length && !rest.length) {
+        for (const c of olds) c.remove();
         const e = document.createElement("div");
         e.className = "rooms-empty";
         e.dataset.msg = msg;
@@ -653,30 +663,46 @@
       }
       const cur = opts.current ? opts.current() : "";
       let fresh = 0;
+      const nodes = [];
       // Long lists are built a page at a time as you scroll.
       items.slice(0, shown).forEach((r) => {
-        if (r instanceof Node) return el.appendChild(r);
+        if (r instanceof Node) return nodes.push(r);
+        const here = !!(cur && r.code === cur);
+        const sig = cardSig(r, here);
+        const old = keep.get(r.code);
+        if (old && old._sig === sig) { keep.delete(r.code); nodes.push(old); return; }
         const card = roomCard(r);
+        card._sig = sig;
         // the entrance plays once per new channel, not on every refresh
         if (r.isNew && !seenNew.has(r.code)) { seenNew.add(r.code); card.classList.add("enter"); }
         else if (!before.has(r.code) && !motionOff()) { card.classList.add("rc-in"); card.style.animationDelay = Math.min(fresh++, 10) * 45 + "ms"; card.addEventListener("animationend", function done(e) { if (e.target !== card) return; card.classList.remove("rc-in"); card.style.animationDelay = ""; card.removeEventListener("animationend", done); }); }
-        if (cur && r.code === cur) {
+        if (here) {
           card.classList.add("is-here");
           const j = card.querySelector(".rc-join");
           if (j) { j.textContent = ""; j.append(icon("expand", 16), document.createTextNode(" you're here")); }
           card.addEventListener("click", (e) => { e.preventDefault(); opts.onCurrent && opts.onCurrent(); });
         }
-        el.appendChild(card);
+        nodes.push(card);
       });
-      settleCards(before);
       if (items.length > shown) {
         const more = document.createElement("div");
         more.className = "rooms-more";
-        el.appendChild(more);
+        nodes.push(more);
         if (pager) pager.disconnect();
         pager = new IntersectionObserver((es) => { if (es.some((x) => x.isIntersecting)) { shown += PAGE; draw(); } }, { rootMargin: "600px" });
         pager.observe(more);
       }
+      // put the list in order, moving only what has to move: a card left
+      // where it was keeps running as it was
+      const want = new Set(nodes);
+      for (const c of olds) if (!want.has(c)) c.remove();
+      let at = el.firstChild;
+      for (const n of nodes) {
+        while (at && at !== n && (at.nodeType !== 1 || at.classList.contains("rc-off") || at.classList.contains("rc-out"))) at = at.nextSibling;
+        if (at === n) at = at.nextSibling;
+        else el.insertBefore(n, at);
+      }
+      settleCards(before);
     };
     // Cards glide to their new place when the order changes, and a channel
     // that ends dissolves where it stood instead of vanishing.
