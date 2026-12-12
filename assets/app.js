@@ -71,7 +71,9 @@
   function tidyAddress() {
     const slug = isPrivate ? "" : slugOf(nowTitle);
     const path = `/channel/${CODE}/${slug ? encodeURIComponent(slug).replace(/%2D/g, "-") : ""}`;
-    if (location.pathname !== path) { try { history.replaceState(history.state, "", path + location.search + location.hash); } catch {} }
+    // exactly the share link: no query, and only the private key after the #
+    const hash = KEY_B64 ? "#k=" + KEY_B64 : "";
+    if (location.pathname !== path || location.search || location.hash !== hash) { try { history.replaceState(history.state, "", path + hash); } catch {} }
   }
   $("join-code").textContent = `radiochan.com/channel/${CODE}`;
   $("room-code").textContent = CODE;
