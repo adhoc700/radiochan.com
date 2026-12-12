@@ -2430,7 +2430,12 @@ img.wordmark { display: block; width: auto; user-select: none; -webkit-user-drag
 .logo.wordmark { height: 22px; transition: opacity var(--t-fast) var(--ease-out); }
 .logo-link:hover .logo.wordmark { opacity: .86; }
 .hero h1 { line-height: 0; }
-.hero-mark { height: clamp(52px, 10vw, 88px); margin: 0 auto; }
+.hero-mark { height: clamp(52px, 10vw, 88px); margin: 0 auto .55rem; }
+.hero h1 picture { display: block; }
+/* v87: on the home pages the mic tile sits in the header and its head
+   settles into the stem, then sends a slow signal every few seconds */
+.logo-link picture.logo-mark { display: block; width: 28px; height: 28px; flex: none; }
+.logo-link picture.logo-mark img { display: block; width: 28px; height: 28px; border-radius: 8px; }
 .logo-link .logo-mark { display: none; width: 28px; height: 28px; border-radius: 8px; flex: none; }
 @media (max-width: 720px) { .app .logo-link .logo-mark { display: block; } .hero-mark { height: clamp(44px, 12vw, 64px); } }
 
