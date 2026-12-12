@@ -2288,3 +2288,11 @@ body.arriving .chat { animation: arr-fade .7s .25s both; }
   animation: rc-offair .5s .2s cubic-bezier(.3,1.5,.5,1) both; }
 @keyframes rc-offair { from { opacity: 0; transform: translate(-50%, -50%) scale(.7); } to { opacity: 1; transform: translate(-50%, -50%) scale(1); } }
 @media (prefers-reduced-motion: reduce) { .room-card.rc-off { animation-duration: .01s, .01s; animation-delay: 0s, 0s; } }
+
+/* no red line on hover: the tuning needle is gone, the 4th style is now a
+   soft glass light from above, and the border lifts to a gentle light edge */
+.hv-4 .rc-fx::before, .hv-4:hover .rc-fx::before { animation: none; width: auto; inset: 0; left: 0; transform: none; box-shadow: none;
+  background: radial-gradient(120% 70% at 50% -20%, rgba(255,255,255,.1), transparent 60%); opacity: 0; transition: opacity .4s; }
+.hv-4:hover .rc-fx::before { opacity: 1; }
+.hv-4 .rc-fx::after, .hv-4:hover .rc-fx::after { display: none; }
+.room-card:hover { border-color: rgba(255,255,255,.16); }
