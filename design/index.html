@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <!-- Pages may only talk to this site, its room server and the picture search. Nothing a visitor
+       types or picks can make someone else's browser contact another address. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://api.radiochan.com; font-src 'self'; connect-src 'self' https://api.radiochan.com wss://api.radiochan.com https://api.openverse.org; media-src 'self' blob: data:; worker-src 'self' blob:; manifest-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <meta name="referrer" content="no-referrer">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>design · radiochan</title>
+  <meta name="robots" content="noindex, nofollow">
+  <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg?v=2">
+  <link rel="stylesheet" href="/assets/style.css?v=79">
+</head>
+<body>
+  <header class="top">
+    <a href="/channels/" class="logo-link"><i data-icon="radio" data-size="22"></i><span class="logo">radio<span>chan</span></span></a>
+  </header>
+  <main class="legal about ds">
+    <h1>design</h1>
+    <p class="lede">radiochan should feel like a dark studio at night: everything quiet and close, one red light that means you're on air. these are the rules every screen follows.</p>
+
+    <h2>principles</h2>
+    <ul>
+      <li><b>one red light:</b> red is the only colour that means something. it marks live, on air, the one main action and danger. everything else is white on near black. if two things on a screen are red, one of them is wrong.</li>
+      <li><b>people first:</b> faces and voices are the content. pictures are round, large and lit by who's talking. chrome stays small, thin and grey until it's needed.</li>
+      <li><b>quiet glass:</b> surfaces are dark panels with a faint blur, a hairline edge and a soft light that follows the pointer. never shiny, never bubbly, never a gradient for its own sake.</li>
+      <li><b>lowercase, plain words:</b> all text is lowercase and says what happens: "tune in", "join stage", "off air". no emoji in the interface, no exclamation marks.</li>
+      <li><b>white line icons:</b> one icon set, 1.6 to 2 px strokes, round caps, no fills except the red light.</li>
+      <li><b>motion explains:</b> things arrive, move and leave so you can follow them, quickly and with a small settle at the end. nothing loops unless it's live. reduced motion turns movement off.</li>
+      <li><b>it should never look broken:</b> nothing pops in half drawn. the page waits behind the tuning in screen, empty places get the little radio, ended channels sign off instead of vanishing.</li>
+    </ul>
+
+    <h2>colour</h2>
+    <div class="ds-row">
+      <div class="ds-sw" style="background:var(--bg)"><span>bg</span><code>#0b0a0b</code></div>
+      <div class="ds-sw" style="background:var(--panel)"><span>panel</span><code>#141214</code></div>
+      <div class="ds-sw" style="background:var(--panel-2)"><span>panel 2</span><code>#1c191c</code></div>
+      <div class="ds-sw" style="background:var(--line)"><span>line</span><code>#2a2528</code></div>
+      <div class="ds-sw" style="background:var(--blood)"><span>blood</span><code>#a4161a</code></div>
+      <div class="ds-sw" style="background:var(--blood-hi)"><span>blood hi</span><code>#c81d25</code></div>
+      <div class="ds-sw" style="background:var(--blood-deep)"><span>blood deep</span><code>#660708</code></div>
+      <div class="ds-sw light" style="background:var(--text)"><span>text</span><code>#f1eeef</code></div>
+      <div class="ds-sw" style="background:var(--muted)"><span>muted</span><code>#9a9195</code></div>
+    </div>
+    <p>talking is the one exception to red: a soft green ring shows who's speaking, because it's a signal about a person, not the interface.</p>
+
+    <h2>type</h2>
+    <p>inter, one family. titles 600 to 800 weight with tight tracking, body 15 px at 1.45, small labels 11 to 12 px in muted grey. numbers that change use tabular figures.</p>
+    <div class="ds-type"><p style="font-size:2rem;font-weight:800;letter-spacing:-.03em;margin:0">late night talk</p><p style="font-size:1.05rem;font-weight:600;margin:.2rem 0">channel title</p><p style="margin:.2rem 0">body text says what happens next</p><p class="muted" style="font-size:.75rem;margin:0">small label</p></div>
+
+    <h2>shape</h2>
+    <div class="ds-row">
+      <div class="ds-box" style="border-radius:var(--r-xs)">xs 4</div>
+      <div class="ds-box" style="border-radius:var(--r-sm)">sm 8</div>
+      <div class="ds-box" style="border-radius:var(--r-md)">md 12</div>
+      <div class="ds-box" style="border-radius:var(--r-lg)">lg 16</div>
+      <div class="ds-box" style="border-radius:var(--r-xl)">xl 20</div>
+      <div class="ds-box" style="border-radius:var(--r-pill)">pill</div>
+    </div>
+    <p>small things (chips, menus items, thumbnails) use sm, inputs and cards use md, dialogs and panels use lg or xl, buttons and tabs are pills, pictures are circles.</p>
+
+    <h2>motion</h2>
+    <ul>
+      <li><b>ease out</b> <code>cubic-bezier(.2,.9,.25,1)</code> for things arriving and moving.</li>
+      <li><b>spring</b> <code>cubic-bezier(.2,.9,.25,1.2)</code> for a small settle on things you pressed.</li>
+      <li><b>ease in</b> <code>cubic-bezier(.55,0,.75,.2)</code> only for things leaving.</li>
+      <li><b>timing:</b> 140 ms for hovers, 240 ms for small moves, 420 ms for things entering or leaving, longer only for live moments like going on stage.</li>
+    </ul>
+
+    <h2>components</h2>
+    <div class="ds-row ds-comp">
+      <button class="btn primary" type="button">tune in</button>
+      <button class="btn" type="button">copy link</button>
+      <button class="btn primary" type="button" disabled>start</button>
+      <span class="tab active">for you</span><span class="tab">debate</span>
+    </div>
+    <div id="ds-dial"></div>
+    <p>the little radio is called dial. it appears only where something is empty, never as decoration, and it's always a bit sad that no one's there.</p>
+  </main>
+  <script src="/assets/config.js?v=16"></script>
+  <script src="/assets/common.js?v=53"></script>
+  <script src="/assets/design.js?v=1"></script>
+</body>
+</html>
