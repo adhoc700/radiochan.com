@@ -647,12 +647,12 @@
     inp.className = "title-edit"; inp.maxLength = 60; inp.spellcheck = false; inp.autocomplete = "off";
     inp.setAttribute("aria-label", "Channel name");
     inp.value = start || settings.title || nowTitle;
-    h.hidden = true; $("title-pen").hidden = true; h.after(inp);
+    h.hidden = true; h.after(inp);
     titleEdit = inp;
     inp.focus(); inp.select();
     const done = () => {
       if (titleEdit !== inp) return;
-      titleEdit = null; inp.remove(); h.hidden = false; $("title-pen").hidden = !amHost;
+      titleEdit = null; inp.remove(); h.hidden = false;
     };
     inp.addEventListener("keydown", (e) => {
       e.stopPropagation();
@@ -669,13 +669,6 @@
   }
   {
     const h = $("room-title");
-    const pen = document.createElement("button");
-    pen.type = "button"; pen.id = "title-pen"; pen.className = "title-pen"; pen.hidden = true;
-    pen.title = "Rename the channel"; pen.setAttribute("aria-label", "Rename the channel");
-    pen.appendChild(RC.icon("pencil", 13));
-    pen.addEventListener("mousedown", (e) => e.preventDefault());
-    pen.addEventListener("click", () => editTitle());
-    h.after(pen);
     h.addEventListener("click", () => editTitle());
     h.addEventListener("keydown", (e) => { if ((e.key === "Enter" || e.key === " ") && amHost) { e.preventDefault(); editTitle(); } });
   }
@@ -739,8 +732,24 @@
         break;
       }
       case "del": {
+        // a deleted message leaves no trace: its row folds shut, then it's
+        // gone; replies to it keep their words and say what they answered was deleted
         const c = chat.find((x) => x.id === m.id);
-        if (c) { c.deleted = true; c.text = ""; delete c.enc; delete c.reactions; c.mentions = []; queueChatRender(); }
+        for (const o of chat) if (o.replyTo === m.id) { o.replySnippet = null; o.replyDel = true; }
+        if (c) {
+          c.text = ""; delete c.enc; delete c.reactions; delete c.yt; delete c.xp; c.mentions = [];
+          if (editing && editing.id === c.id) cancelEdit();
+          if (replyTo && replyTo.id === c.id) cancelReply();
+          const row = $("chat-log").querySelector(`.msg[data-id="${CSS.escape(c.id)}"]`);
+          const gone = () => { const i = chat.indexOf(c); if (i >= 0) chat.splice(i, 1); queueChatRender(); };
+          c.deleted = true;
+          if (row && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+            row.style.height = row.offsetHeight + "px";
+            row.getBoundingClientRect();
+            row.classList.add("vanish");
+            setTimeout(gone, 260);
+          } else gone();
+        } else queueChatRender();
         break;
       }
       case "typing":
@@ -1314,7 +1323,6 @@
     {
       const h = $("room-title"), can = !!me && amHost;
       h.classList.toggle("editable", can);
-      $("title-pen").hidden = !can;
       if (can) { h.tabIndex = 0; h.setAttribute("role", "button"); }
       else { h.removeAttribute("tabindex"); h.removeAttribute("role"); if (titleEdit) titleEdit.blur(); }
     }
@@ -1752,7 +1760,7 @@
     let prev = null;
     for (let i = 0; i < chat.length; i++) {
       const c = chat[i];
-      if (c.early) continue;
+      if (c.early || c.deleted) continue;
       // someone you blocked: their messages in a row fold into one line you
       // can open, like discord
       if (isBlockedMsg(c) && !c.deleted) {
@@ -1954,11 +1962,17 @@
       const q = document.createElement("button");
       q.type = "button";
       q.className = "quote";
-      let src = parent && !parent.deleted ? withEmoji(parent.text || "") : c.replySnippet || "";
-      if (stickerOf(src)) src = "sticker";
+      const dead = c.replyDel || (parent ? parent.deleted : false);
       q.append(icon("reply", 12));
-      RC.emojify(q, ` ${parent ? parent.name : c.replyName || "someone"}${src ? ": " + [...src].slice(0, 90).join("") : parent && parent.deleted ? ": message deleted" : ""}`);
-      q.addEventListener("click", (e) => { e.stopPropagation(); jumpTo(c.replyTo); });
+      if (dead) {
+        q.classList.add("dead"); q.disabled = true; q.tabIndex = -1;
+        const em = document.createElement("i"); em.textContent = " message deleted"; q.appendChild(em);
+      } else {
+        let src = parent ? withEmoji(parent.text || "") : c.replySnippet || "";
+        if (stickerOf(src)) src = "sticker";
+        RC.emojify(q, ` ${parent ? parent.name : c.replyName || "someone"}${src ? ": " + [...src].slice(0, 90).join("") : ""}`);
+        q.addEventListener("click", (e) => { e.stopPropagation(); jumpTo(c.replyTo); });
+      }
       body.appendChild(q);
     }
     const t = document.createElement("div");
