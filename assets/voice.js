@@ -7,7 +7,7 @@
 (() => {
   "use strict";
   const BASE = "/assets/voice/";
-  const VER = "?v=10";
+  const VER = "?v=11";
   const DEFAULTS = { ns: true, level: true, polish: true, echo: true, anon: false, clarity: false, night: false, headphones: false, whisper: false, ptt: false, micId: "", outId: "" };
   const settings = Object.assign({}, DEFAULTS);
   try { Object.assign(settings, JSON.parse(localStorage.getItem("rc_voice") || "{}")); } catch {}
@@ -86,6 +86,27 @@
     };
   }
 
+  // Mic memory: the level and tone the chain learnt for each mic, kept on
+  // this device only (never sent), so a known mic sounds right from the first
+  // word. Not kept for whisper or anonymous voice, or with polish or auto
+  // level off.
+  const MICS = "rc_mics";
+  const memOk = () => settings.level && settings.polish && !settings.whisper && !anonOn();
+  const micKey = (raw) => {
+    const t = raw.getAudioTracks()[0];
+    if (!t) return null;
+    const id = t.label || (t.getSettings ? t.getSettings().deviceId : "") || "";
+    return id ? id + "|" + (settings.ns && hasNs ? 1 : 0) : null;
+  };
+  const micMem = () => { try { return JSON.parse(localStorage.getItem(MICS)) || {}; } catch { return {}; } };
+  const micSave = (key, p) => {
+    const all = micMem();
+    all[key] = { p, t: Date.now() };
+    const keys = Object.keys(all).sort((a, b) => all[b].t - all[a].t);
+    for (const k of keys.slice(6)) delete all[k];
+    try { localStorage.setItem(MICS, JSON.stringify(all)); } catch {}
+  };
+
   // Opens the mic and returns { stream, raw, stop(), onVad, onMeter, chain }.
   // `stream` is what gets sent; `raw` is the untouched mic.
   async function capture() {
@@ -126,8 +147,11 @@
       src.connect(hp);
       wire();
       polish.connect(dest);
+      const key = micKey(raw);
+      if (key && memOk()) { const m = micMem()[key]; if (m && m.p) polish.port.postMessage({ profile: m.p }); }
       polish.port.onmessage = (e) => {
         const d = e.data;
+        if (d.profile && key && memOk()) micSave(key, d.profile);
         if (d.vad !== undefined && cap.onVad) cap.onVad(d.vad);
         if (d.meter && cap.onMeter) cap.onMeter(d.meter);
       };
