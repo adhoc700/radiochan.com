@@ -503,6 +503,8 @@
 
   function handle(m) {
     switch (m.t) {
+      case "bioReq": if (m.from) send({ t: "bioRes", to: m.from, bio: myBio() }); break;
+      case "bio": bioIn(m); break;
       case "pong":
         onPong();
         break;
@@ -1085,6 +1087,7 @@
     title.className = "title";
     title.appendChild(nameLine(u));
     menu.appendChild(title);
+    bioSlot(u, menu);
     const add = (ic, label, fn, bad) => {
       const b = document.createElement("button");
       b.append(icon(ic, 16), document.createTextNode(label));
@@ -1203,6 +1206,46 @@
     toast(`${text} choose ${again.toLowerCase()} again to confirm`);
     setTimeout(() => { if (armed === text) armed = null; }, 4000);
     return false;
+  }
+
+  // ---------- bios: kept in each browser, passed person to person, never stored ----------
+  const BIO_MAX = 160;
+  const bios = new Map(); // id -> { bio, at }
+  let bioOpen = null; // { id, el }
+  const myBio = () => (localStorage.getItem("rc_bio") || "").slice(0, BIO_MAX);
+  function cleanBio(t) {
+    const lines = String(t || "").replace(/\r/g, "").split("\n").map((l) => l.replace(/\s+/g, " ").trim());
+    const out = [];
+    for (const l of lines) { if (l || (out.length && out[out.length - 1])) out.push(l); }
+    return out.slice(0, 4).join("\n").trim().slice(0, BIO_MAX);
+  }
+  function fillBio(el, bio) {
+    el.classList.remove("loading");
+    el.textContent = "";
+    if (!bio) { el.classList.add("empty"); return; }
+    el.classList.remove("empty");
+    const q = document.createElement("p");
+    q.className = "bio-text";
+    RC.emojify(q, bio);
+    el.appendChild(q);
+    el.classList.remove("bio-in"); void el.offsetWidth; el.classList.add("bio-in");
+  }
+  function bioSlot(u, menu) {
+    const el = document.createElement("div");
+    el.className = "menu-bio";
+    menu.appendChild(el);
+    if (u.id === me) { fillBio(el, myBio()); if (!myBio()) { el.classList.remove("empty"); el.classList.add("own-empty"); const b = document.createElement("button"); b.type = "button"; b.className = "bio-add"; b.textContent = "add a bio"; b.addEventListener("click", (e) => { e.stopPropagation(); closeMenu(); openProfile(true); }); el.appendChild(b); } return; }
+    bioOpen = { id: u.id, el };
+    const c = bios.get(u.id);
+    if (c && Date.now() - c.at < 120000) return fillBio(el, c.bio);
+    if (c) fillBio(el, c.bio); else el.classList.add("loading");
+    send({ t: "bioReq", id: u.id });
+    setTimeout(() => { if (el.classList.contains("loading")) fillBio(el, ""); }, 2500);
+  }
+  function bioIn(m) {
+    const bio = cleanBio(m.bio);
+    bios.set(m.id, { bio, at: Date.now() });
+    if (bioOpen && bioOpen.id === m.id && bioOpen.el.isConnected && !$("menu").hidden) fillBio(bioOpen.el, bio);
   }
 
   function closeMenu() { $("menu").hidden = true; document.body.classList.remove("menu-open"); }
@@ -3095,21 +3138,40 @@
   // names are letters and numbers only, so anything else never lands in the box
   for (const id of ["name", "profile-name"]) $(id).addEventListener("input", (e) => { const v = e.target.value.replace(/[^A-Za-z0-9]/g, ""); if (v !== e.target.value) e.target.value = v; });
   $("profile-name").addEventListener("input", paintProfPic);
-  function openProfile() {
+  function bioCount() {
+    const n = [...$("profile-bio").value].length;
+    $("profile-bio-count").textContent = `${n}/${BIO_MAX}`;
+    $("profile-bio-count").classList.toggle("near", n >= BIO_MAX - 20);
+  }
+  $("profile-bio").addEventListener("input", () => {
+    const t = $("profile-bio");
+    const lines = t.value.split("\n");
+    if (lines.length > 4) t.value = lines.slice(0, 4).join("\n");
+    bioCount();
+  });
+  function openProfile(focusBio) {
     const pp = RC.picParts(localStorage.getItem("rc_pic") || "");
     profPic = pp.id; profZ = Math.round(pp.z * 100); profX = pp.x; profY = pp.y;
     if (!profPanel) { profPanel = picPanel((n) => { profPic = n; profZ = 100; profX = 50; profY = 50; paintProfPic(); }); $("profile-pics").appendChild(profPanel); }
     profPanel.reset();
     $("profile-error").hidden = true;
     $("profile-name").value = localStorage.getItem("rc_name") || "";
+    $("profile-bio").value = myBio();
+    bioCount();
     paintProfPic();
     $("profile-dialog").showModal();
+    if (focusBio === true) $("profile-bio").focus();
   }
   $("profile-form").addEventListener("submit", (e) => {
     if (e.submitter && e.submitter.value === "cancel") return;
     e.preventDefault();
     const name = $("profile-name").value.trim();
     const pv = profValue();
+    const bio = cleanBio($("profile-bio").value);
+    if (bio !== myBio()) {
+      if (bio) localStorage.setItem("rc_bio", bio); else localStorage.removeItem("rc_bio");
+      send({ t: "bioRes", to: "*", bio });
+    }
     if (pv !== (localStorage.getItem("rc_pic") || "")) {
       if (pv) localStorage.setItem("rc_pic", pv); else localStorage.removeItem("rc_pic");
       send({ t: "setPic", pic: pv });

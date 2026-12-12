@@ -17,7 +17,7 @@
   <script src="/assets/route.js?v=4"></script>
   <link rel="preconnect" href="https://api.radiochan.com" crossorigin>
   <link rel="preconnect" href="https://api.openverse.org" crossorigin>
-  <link rel="stylesheet" href="/assets/style.css?v=74">
+  <link rel="stylesheet" href="/assets/style.css?v=75">
 </head>
 <body>
   <div id="boot" class="boot" aria-live="polite"><div class="boot-dial"><i></i><i></i><i></i><span class="boot-core"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="2"/><path d="M16.24 7.76a6 6 0 0 1 0 8.49"/><path d="M7.76 16.24a6 6 0 0 1 0-8.49"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/><path d="M4.93 19.07a10 10 0 0 1 0-14.14"/></svg></span></div><div class="boot-text">tuning in</div></div>
@@ -140,6 +140,8 @@
       <div class="prof-pic-row"><div id="profile-pic"></div><span class="muted">pick one below, it shows next to your name everywhere</span><button type="button" id="profile-nopic" class="btn ghost slim" hidden>use my initial</button></div>
       <div id="profile-zoom-row" class="prof-zoom-row" hidden><span>zoom</span><input type="range" id="profile-zoom" min="100" max="300" step="5" value="100" aria-label="Zoom"><span class="muted">drag the picture to move it</span></div>
       <div id="profile-pics"></div>
+      <div class="bio-head"><label for="profile-bio">Bio</label><span id="profile-bio-count" class="bio-count">0/160</span></div>
+      <textarea id="profile-bio" class="prof-bio" rows="3" maxlength="160" placeholder="a line or two about you, shown when someone opens your profile"></textarea>
       <p class="muted" style="font-size:.85rem">kept in this browser and used in every channel. your flag comes from your connection and can't be changed</p>
       <p id="profile-error" class="error" hidden></p>
       <div class="row">
@@ -244,6 +246,6 @@
   <script src="/assets/voice.js?v=32"></script>
   <script src="/assets/soundboard.js?v=4"></script>
   <script src="/assets/dm.js?v=1"></script>
-  <script src="/assets/app.js?v=77"></script>
+  <script src="/assets/app.js?v=78"></script>
 </body>
 </html>
