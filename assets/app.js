@@ -4567,6 +4567,7 @@
     const cap = await RCVoice.capture();
     cap.onVad = (on) => { if (selfMuted) mutedVoice(on); else setTalking(on); };
     cap.onMeter = (m) => { if (soundOpen) paintMeter(m); };
+    cap.onClip = micClipped;
     return cap;
   }
 
@@ -4657,7 +4658,7 @@
     }, MUTED_SPEECH_MS);
   }
   let mutedTip = null;
-  function showMutedHint() {
+  function showMutedHint(note) {
     const btn = $("mute-btn");
     if (!btn || btn.hidden) return;
     const ico = btn.querySelector(".ico") || btn;
@@ -4667,11 +4668,13 @@
       mutedTip = document.createElement("div");
       mutedTip.className = "muted-tip";
       mutedTip.setAttribute("role", "status");
-      mutedTip.addEventListener("click", () => { hideMutedHint(); if (selfMuted) btn.click(); });
+      mutedTip.addEventListener("click", () => { const unmute = !mutedTip.note; hideMutedHint(); if (unmute && selfMuted) btn.click(); });
       document.body.appendChild(mutedTip);
     }
     const fine = matchMedia("(pointer: fine)").matches;
-    mutedTip.textContent = fine && RCVoice.settings.ptt ? "you're muted. hold space to talk" : fine ? "you're muted. press m to talk" : "you're muted. tap to talk";
+    mutedTip.note = !!note;
+    mutedTip.classList.toggle("wrap", !!note);
+    mutedTip.textContent = note ? note : fine && RCVoice.settings.ptt ? "you're muted. hold space to talk" : fine ? "you're muted. press m to talk" : "you're muted. tap to talk";
     mutedTip.style.left = r.left + r.width / 2 + "px";
     mutedTip.style.top = r.top - 10 + "px";
     mutedTip.classList.remove("show");
@@ -4679,9 +4682,23 @@
     mutedTip.classList.add("show");
     btn.classList.remove("nudge");
     void btn.offsetWidth;
-    btn.classList.add("nudge");
+    if (!note) btn.classList.add("nudge");
     clearTimeout(mutedTip.t);
-    mutedTip.t = setTimeout(hideMutedHint, 3500);
+    mutedTip.t = setTimeout(hideMutedHint, note ? 7000 : 3500);
+  }
+  // A mic turned up so far that its loudest moments are cut flat. Short cuts
+  // are redrawn on the device (see voice.js); when they come too often or
+  // too long to redraw, the speaker gets one quiet tip, at most every 10 min.
+  const CLIP_TIP_GAP_MS = 10 * 60000;
+  let clipBad = [], clipTipAt = 0;
+  function micClipped(c) {
+    if (selfMuted || !(c.long >= 3 || c.fixed >= 100)) return;
+    const now = Date.now();
+    clipBad = clipBad.filter((t) => now - t < 10000);
+    clipBad.push(now);
+    if (clipBad.length < 3 || now - clipTipAt < CLIP_TIP_GAP_MS) return;
+    clipTipAt = now; clipBad = [];
+    showMutedHint("your mic is too loud and crackles. turn its input down a little");
   }
   function hideMutedHint() {
     if (mutedTip) mutedTip.classList.remove("show");
