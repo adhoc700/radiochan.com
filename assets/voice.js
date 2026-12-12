@@ -6,7 +6,10 @@
   "use strict";
   const BASE = "/assets/voice/";
   const VER = "?v=4";
-  const DEFAULTS = { ns: true, level: true, polish: true, echo: true, anon: false, clarity: false, night: false, headphones: false };
+  // Seat-placed voices start on where they help: computers. Phones keep plain
+  // playback, which is what lets a channel play on with the screen locked.
+  const phone = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
+  const DEFAULTS = { ns: true, level: true, polish: true, echo: true, anon: false, clarity: false, night: false, headphones: false, spatial: !phone, micId: "", outId: "" };
   const settings = Object.assign({}, DEFAULTS);
   try { Object.assign(settings, JSON.parse(localStorage.getItem("rc_voice") || "{}")); } catch {}
   const listeners = new Set();
@@ -63,6 +66,7 @@
   function constraints(chain) {
     return {
       audio: {
+        ...(settings.micId ? { deviceId: { ideal: settings.micId } } : {}),
         channelCount: 1, sampleRate: 48000, sampleSize: 16,
         echoCancellation: !!settings.echo,
         // With our own chain running, the browser's cruder versions stay off.
@@ -149,6 +153,6 @@
     setPolicy(k, v) { if (policy[k] === v) return; policy[k] = v; for (const cap of live) if (cap.rewire) cap.rewire(); },
     onChange(fn) { listeners.add(fn); },
     // changing these needs the mic to be reopened
-    needsReopen: (key) => key === "echo" || (key === "ns" && !hasNs),
+    needsReopen: (key) => key === "echo" || key === "micId" || (key === "ns" && !hasNs),
   };
 })();

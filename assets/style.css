@@ -1530,3 +1530,13 @@ body.browsing .toast { bottom: calc(118px + env(safe-area-inset-bottom, 0px)); }
 .pic.web:hover { transform: scale(1.05); background: rgba(255,255,255,.05); }
 .pic-by { font-size: .62rem; letter-spacing: .04em; color: var(--muted); text-align: right; opacity: .8; }
 .theme-picker .pic-grid { height: 160px; }
+
+/* sound panel: connection line and device pickers */
+.net-line { font-size: .74rem; color: var(--muted); padding: .5rem .6rem 0; line-height: 1.35; }
+.net-line::before { content: ""; display: inline-block; width: .5rem; height: .5rem; border-radius: 50%; background: var(--muted); margin-right: .45rem; vertical-align: .05em; }
+.net-line[data-grade="good"]::before { background: #3fb950; }
+.net-line[data-grade="fair"]::before { background: #d29922; }
+.net-line[data-grade="poor"]::before { background: var(--blood-hi); }
+.dev-select { width: 100%; text-overflow: ellipsis; }
+.sound-tip { font-size: .72rem; color: var(--muted); padding: .2rem .6rem .1rem; }
+.pfp .badge.weak { left: -3px; right: auto; bottom: -3px; top: auto; width: 24px; height: 24px; background: rgba(12,10,11,.9); color: #fff; border: 2px solid var(--blood-hi); }
