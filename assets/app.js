@@ -20,23 +20,17 @@
   // it needs, then appears in one piece: no half-built page, no picture
   // jumping from the audience to the stage.
   let booting = true;
-  document.body.classList.add("booting");
-  {
-    const b = document.createElement("div");
-    b.id = "boot"; b.className = "boot"; b.setAttribute("aria-live", "polite");
-    b.innerHTML = '<div class="boot-dial"><i></i><i></i><i></i><span class="boot-core"></span></div><div class="boot-text">tuning in</div>';
-    b.querySelector(".boot-core").appendChild(RC.icon("radio", 26));
-    document.body.appendChild(b);
-  }
+  document.documentElement.classList.add("booting");
   function reveal() {
     if (!booting) return;
     booting = false;
     everDrawn = false; // the first full draw places everyone without a show
     if (typeof render === "function") render();
-    document.body.classList.remove("booting");
+    document.documentElement.classList.remove("booting");
     document.body.classList.add("arriving");
     const b = $("boot"); if (b) { b.classList.add("out"); setTimeout(() => b.remove(), 700); }
     setTimeout(() => document.body.classList.remove("arriving"), 1600);
+    if (!$("join-view").hidden && !me) setTimeout(() => ($("name-field").hidden ? $("join-btn") : $("name")).focus(), 30);
   }
   setTimeout(reveal, 9000); // never stay on the loading screen
   // Audio: mono Opus at 64 kbps with in-band FEC, DTX for silence, full 48 kHz band.
