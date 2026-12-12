@@ -7,7 +7,7 @@
 (() => {
   "use strict";
   const BASE = "/assets/voice/";
-  const VER = "?v=11";
+  const VER = "?v=12";
   const DEFAULTS = { ns: true, level: true, polish: true, echo: true, anon: false, clarity: false, night: false, headphones: false, whisper: false, ptt: false, micId: "", outId: "" };
   const settings = Object.assign({}, DEFAULTS);
   try { Object.assign(settings, JSON.parse(localStorage.getItem("rc_voice") || "{}")); } catch {}
@@ -119,6 +119,9 @@
     try {
       await ctx.resume();
       const src = ctx.createMediaStreamSource(raw);
+      // mic peaks flattened by too much input level are redrawn first
+      let declip = null;
+      try { declip = new AudioWorkletNode(ctx, "radiochan-declip", { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1], channelCount: 1, channelCountMode: "explicit" }); } catch (e) { console.warn("declip unavailable", e); }
       const hp = ctx.createBiquadFilter();
       hp.type = "highpass"; hp.frequency.value = 80; hp.Q.value = 0.707;
       const polish = new AudioWorkletNode(ctx, "radiochan-polish", { numberOfInputs: 3, numberOfOutputs: 1, outputChannelCount: [1], channelCount: 1, channelCountMode: "explicit" });
@@ -144,7 +147,7 @@
         // whispers get lifted a long way, so the room trace goes down to match
         polish.port.postMessage({ opts: { level: !!settings.level, polish: !!settings.polish, whisper: !!settings.whisper }, trace: settings.whisper ? 0.02 : 0.063, anon: anonOn() ? disguise : null });
       };
-      src.connect(hp);
+      if (declip) { src.connect(declip); declip.connect(hp); declip.port.onmessage = (e) => { if (e.data.clip && cap.onClip) cap.onClip(e.data.clip); }; } else src.connect(hp);
       wire();
       polish.connect(dest);
       const key = micKey(raw);
@@ -167,7 +170,7 @@
         live.delete(cap);
         raw.getTracks().forEach((t) => t.stop());
         dest.stream.getTracks().forEach((t) => t.stop());
-        try { src.disconnect(); hp.disconnect(); dry.disconnect(); clipIn.disconnect(); polish.disconnect(); } catch {}
+        try { src.disconnect(); if (declip) { declip.disconnect(); declip.port.onmessage = null; } hp.disconnect(); dry.disconnect(); clipIn.disconnect(); polish.disconnect(); } catch {}
         if (ns) { try { ns.port.postMessage("destroy"); ns.disconnect(); } catch {} }
         polish.port.onmessage = null;
         if (!live.size && ctx) ctx.suspend().catch(() => {});

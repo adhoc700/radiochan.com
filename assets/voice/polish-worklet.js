@@ -694,7 +694,110 @@
 
   root.RadiochanChanger = Changer;
 
+  // ---------- clipped peaks ----------
+  // A mic turned up too far flattens every loud peak against full scale,
+  // which sounds like crackle and can't be fixed further down the chain. A
+  // short flattened run (up to CLIP_RUN samples, about 1 ms) is redrawn as
+  // the smooth curve the wave was following into and out of it, so a mic
+  // that only just clips sounds clean. Longer runs are left alone (too much
+  // is missing to guess); the page counts them and tells the speaker.
+  const CLIP_AT = 0.999, CLIP_RUN = 96, CLIP_K = 3, CLIP_DELAY = 112, CLIP_RING = 256;
+  class Declip {
+    constructor() {
+      this.r = new Float32Array(CLIP_RING); this.n = 0; this.start = -1; this.sign = 0;
+      this.pa = 0; this.pb = -1e9; this.ps = 0;
+      this.runs = 0; this.long = 0;
+      this.A = new Float64Array(16); this.b = new Float64Array(4);
+    }
+    // a cubic through the CLIP_K good samples on each side (least squares),
+    // drawn across the flat run from a + 1 to b - 1
+    fix(a, b, sg) {
+      const r = this.r, M = CLIP_RING - 1, k = CLIP_K, sc = 1 / (b - a);
+      for (let i = a - k + 1; i <= a; i++) if (Math.abs(r[i & M]) >= CLIP_AT) return false;
+      for (let i = b; i < b + k; i++) if (Math.abs(r[i & M]) >= CLIP_AT) return false;
+      const A = this.A, B = this.b;
+      A.fill(0); B.fill(0);
+      const add = (i) => {
+        const t = (i - a) * sc, y = r[i & M];
+        let tp = 1;
+        const pw = [1, t, t * t, t * t * t];
+        for (let p = 0; p < 4; p++) { B[p] += y * pw[p]; for (let q = 0; q < 4; q++) A[p * 4 + q] += pw[p] * pw[q]; }
+        return tp;
+      };
+      for (let i = a - k + 1; i <= a; i++) add(i);
+      for (let i = b; i < b + k; i++) add(i);
+      // solve A c = B (Gaussian elimination, partial pivoting)
+      for (let c = 0; c < 4; c++) {
+        let piv = c;
+        for (let rr = c + 1; rr < 4; rr++) if (Math.abs(A[rr * 4 + c]) > Math.abs(A[piv * 4 + c])) piv = rr;
+        if (Math.abs(A[piv * 4 + c]) < 1e-12) return false;
+        if (piv !== c) { for (let q = 0; q < 4; q++) { const t = A[c * 4 + q]; A[c * 4 + q] = A[piv * 4 + q]; A[piv * 4 + q] = t; } const t = B[c]; B[c] = B[piv]; B[piv] = t; }
+        for (let rr = c + 1; rr < 4; rr++) {
+          const f = A[rr * 4 + c] / A[c * 4 + c];
+          for (let q = c; q < 4; q++) A[rr * 4 + q] -= f * A[c * 4 + q];
+          B[rr] -= f * B[c];
+        }
+      }
+      const co = [0, 0, 0, 0];
+      for (let c = 3; c >= 0; c--) { let v = B[c]; for (let q = c + 1; q < 4; q++) v -= A[c * 4 + q] * co[q]; co[c] = v / A[c * 4 + c]; }
+      for (let i = a + 1; i < b; i++) {
+        const t = (i - a) * sc;
+        let y = co[0] + t * (co[1] + t * (co[2] + t * co[3]));
+        // never inside the flat part, never more than twice full scale
+        if (sg > 0) y = y < CLIP_AT ? CLIP_AT : y > 2 ? 2 : y; else y = y > -CLIP_AT ? -CLIP_AT : y < -2 ? -2 : y;
+        r[i & M] = y;
+      }
+      return true;
+    }
+    process(buf) {
+      const r = this.r, M = CLIP_RING - 1;
+      for (let s = 0; s < buf.length; s++) {
+        let x = buf[s];
+        if (x !== x) x = 0;
+        const n = this.n;
+        r[n & M] = x;
+        // a run that ended earlier: the good samples after it are now known
+        if (n === this.pb + CLIP_K - 1) {
+          const L = this.pb - this.pa - 1;
+          if (L >= 2 && L <= CLIP_RUN) { if (this.fix(this.pa, this.pb, this.ps)) this.runs++; } else if (L > CLIP_RUN) this.long++;
+          this.pb = -1e9;
+        }
+        const c = x >= CLIP_AT ? 1 : x <= -CLIP_AT ? -1 : 0;
+        if (this.start < 0) {
+          if (c) { this.start = n; this.sign = c; }
+        } else if (c !== this.sign) {
+          if (!c) { if (this.pb < 0) { this.pa = this.start - 1; this.pb = n; this.ps = this.sign; } this.start = -1; }
+          else { this.start = n; this.sign = c; } // flipped straight to the other rail: nothing to draw from
+        }
+        buf[s] = r[(n - CLIP_DELAY) & M];
+        this.n = n + 1;
+      }
+    }
+  }
+  root.RadiochanDeclip = Declip;
+
   if (typeof registerProcessor === "function") {
+    // first in the chain, before anything else smooths the flattened peaks
+    registerProcessor("radiochan-declip", class extends AudioWorkletProcessor {
+      constructor() {
+        super();
+        this.d = new Declip(); this.t = 0;
+      }
+      process(inputs, outputs) {
+        const i = inputs[0] && inputs[0][0], o = outputs[0] && outputs[0][0];
+        if (!o) return true;
+        if (i) o.set(i); else o.fill(0);
+        this.d.process(o); // bit for bit the same when nothing clips, 2.3 ms later
+        // once a second: how many runs were redrawn, and how many too long to
+        this.t += o.length;
+        if (this.t >= sampleRate) {
+          this.t = 0;
+          if (this.d.runs || this.d.long) this.port.postMessage({ clip: { fixed: this.d.runs, long: this.d.long } });
+          this.d.runs = 0; this.d.long = 0;
+        }
+        return true;
+      }
+    });
     registerProcessor("radiochan-polish", class extends AudioWorkletProcessor {
       constructor() {
         super();

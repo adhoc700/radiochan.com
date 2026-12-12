@@ -2734,6 +2734,7 @@ img.wordmark { display: block; width: auto; user-select: none; -webkit-user-drag
   opacity: 0; pointer-events: none; cursor: pointer;
   transition: opacity .25s ease, transform .25s ease;
 }
+.muted-tip.wrap { white-space: normal; width: max-content; max-width: min(17rem, 88vw); text-align: center; line-height: 1.35; }
 .muted-tip.show { opacity: 1; pointer-events: auto; transform: translate(-50%, -100%); }
 .muted-tip::after {
   content: ""; position: absolute; left: 50%; bottom: -5px; width: 8px; height: 8px;
