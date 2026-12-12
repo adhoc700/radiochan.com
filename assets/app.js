@@ -266,6 +266,7 @@
     listenPaused = p;
     if (keepAlive) { if (p) keepAlive.pause(); else keepAlive.play().catch(() => {}); }
     rerouteAll();
+    syncSubscriptions();
     paintMediaSession();
     if (p) toast("listening paused. press play to hear the channel again");
   }
@@ -3574,9 +3575,15 @@
     );
   }
 
+  // A voice you've turned all the way down, or every voice while you've
+  // paused listening, isn't fetched at all: no data is spent on sound
+  // nobody hears. The voice server only stops sending when the connection
+  // closes, so dropping one means rebuilding the rest (a moment's gap).
+  const heard = (u) => !listenPaused && !(vols.has(u.id) && vols.get(u.id) === 0);
   async function doSync() {
     if (!me) return;
-    const live = users.filter((u) => u.stage && u.track && u.id !== me);
+    const live = users.filter((u) => u.stage && u.track && u.id !== me && heard(u));
+    if ([...pulled.values()].some((p) => { const u = users.find((x) => x.id === p.speaker); return u && u.stage && !heard(u); })) resetSub();
     const liveNames = new Set(live.map((u) => u.track));
     for (const [name, p] of pulled) {
       if (!liveNames.has(name)) {
@@ -3706,9 +3713,13 @@
   function rerouteAll() {
     for (const p of pulled.values()) applyVolume(p);
   }
+  let volSync = 0;
   function setVolume(uid, v) {
+    const was = vols.has(uid) ? vols.get(uid) : 1;
     vols.set(uid, v);
     for (const p of pulled.values()) if (p.speaker === uid) applyVolume(p);
+    // to or from silent: fetch that voice or stop fetching it, once the slider rests
+    if ((was === 0) !== (v === 0) || v === 0) { clearTimeout(volSync); volSync = setTimeout(syncSubscriptions, 1500); }
   }
 
   function teardownMedia() {
