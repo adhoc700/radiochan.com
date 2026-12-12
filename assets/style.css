@@ -2651,3 +2651,66 @@ img.wordmark { display: block; width: auto; user-select: none; -webkit-user-drag
 .cpick.compact .cp-sv { height: 96px; }
 .cpick.compact .cp-hue { height: 10px; }
 .cpick.compact .cp-dot { width: 14px; height: 14px; box-shadow: 0 0 0 2px #fff, 0 1px 5px rgba(0,0,0,.5); }
+
+/* v89: your colour (own colour or two-colour gradient) */
+.pe-ring-h i { font-style: normal; color: rgba(255,255,255,.35); margin-left: .35rem; letter-spacing: 0; }
+.ring-sw.own { display: grid; place-items: center; color: #cfc6c9; background: rgba(255,255,255,.08); }
+.pe-ring-custom { display: grid; gap: .5rem; padding: .55rem; border-radius: var(--r-md); background: rgba(255,255,255,.035); box-shadow: inset 0 0 0 1px rgba(255,255,255,.07); max-width: 300px; }
+.pe-ring-custom[hidden] { display: none; }
+.own-slots { display: flex; gap: .3rem; flex-wrap: wrap; }
+.own-slot { display: inline-flex; align-items: center; gap: .35rem; height: 26px; padding: 0 .6rem 0 .35rem; font: inherit; font-size: .72rem; color: #d9d2d4; background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.08); border-radius: var(--r-pill); cursor: pointer; transition: border-color .15s, color .15s, background .15s; }
+.own-slot:hover { color: #fff; background: rgba(255,255,255,.08); }
+.own-slot.on { color: #fff; border-color: rgba(255,255,255,.45); }
+.own-slot.add { padding: 0 .6rem 0 .45rem; color: var(--muted); }
+.own-dot { width: 14px; height: 14px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(255,255,255,.2); }
+
+/* v89: profile card: one button system, tinted with the person's colour */
+.menu.pcard-menu { --pc-ink: #f4f0f1; --pc-mute: rgba(255,255,255,.62); --pc-btn: rgba(255,255,255,.06); --pc-btn-h: rgba(255,255,255,.11); --pc-line: rgba(255,255,255,.08); --pc-bad: #ff7a7e; --pc-base: var(--panel-2); }
+.menu.pcard-menu.tinted {
+  --pc-base: var(--pc1);
+  background: linear-gradient(rgba(0,0,0,.22), rgba(0,0,0,.34)), linear-gradient(165deg, var(--pc1), var(--pc2));
+  border-color: rgba(255,255,255,.12);
+  --pc-btn: rgba(255,255,255,.12); --pc-btn-h: rgba(255,255,255,.2); --pc-line: rgba(255,255,255,.16); --pc-mute: rgba(255,255,255,.72); --pc-bad: #ffd2d4;
+}
+.menu.pcard-menu.tinted.light {
+  background: linear-gradient(rgba(255,255,255,.08), rgba(255,255,255,0)), linear-gradient(165deg, var(--pc1), var(--pc2));
+  --pc-ink: #171214; --pc-mute: rgba(20,14,16,.66); --pc-btn: rgba(0,0,0,.08); --pc-btn-h: rgba(0,0,0,.14); --pc-line: rgba(0,0,0,.12); --pc-bad: #9e0f16;
+}
+.menu.pcard-menu, .menu.pcard-menu .nameline, .menu.pcard-menu .nameline .name { color: var(--pc-ink); }
+.menu.pcard-menu.tinted .banner-fill::after { background: linear-gradient(180deg, rgba(0,0,0,0) 35%, color-mix(in srgb, var(--pc1) 70%, transparent) 100%); }
+.menu.pcard-menu.tinted .pfp.menu-pfp { box-shadow: 0 0 0 4px color-mix(in srgb, var(--pc1) 80%, #000); }
+.menu.pcard-menu.tinted.light .pfp.menu-pfp { box-shadow: 0 0 0 4px var(--pc1); }
+.menu.pcard-menu .prof-col .menu-bio .bio-text { color: var(--pc-ink); opacity: .86; }
+.menu.pcard-menu .menu-bio .bio-add, .menu.pcard-menu .vvol { color: var(--pc-mute); }
+.menu.pcard-menu.light .vvol-track { background: rgba(0,0,0,.14); }
+.menu.pcard-menu.light .vvol-val { color: #0f5d2e; }
+
+.menu .pcard-acts { padding: 0 .6rem .55rem; }
+.menu .pcard-acts button.menu-msg { height: 34px; margin: 0; padding: 0 .8rem; font-size: .84rem; font-weight: 600; border-radius: var(--r-md); background: var(--pc-btn-h); color: var(--pc-ink); gap: .45rem; transition: background .15s; }
+.menu .pcard-acts button.menu-msg:hover { background: color-mix(in srgb, var(--pc-btn-h) 100%, rgba(255,255,255,.06)); filter: brightness(1.08); }
+.menu .pcard-acts button.menu-msg.off { background: var(--pc-btn); color: var(--pc-mute); filter: none; }
+
+.pcard-list { display: grid; grid-template-columns: 1fr 1fr; gap: .3rem; padding: .55rem .6rem .25rem; border-top: 1px solid var(--pc-line); }
+.menu .pcard-list button { height: 32px; padding: 0 .6rem; font-size: .78rem; gap: .45rem; border-radius: var(--r-md); background: var(--pc-btn); color: var(--pc-ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: background .15s; }
+.menu .pcard-list button:hover { background: var(--pc-btn-h); }
+.menu .pcard-list button .ico { opacity: .85; }
+.menu .pcard-list button.bad { color: var(--pc-bad); }
+.menu .pcard-list button:only-child { grid-column: 1 / -1; }
+
+.menu.pcard-menu .menu-roles { margin: 0; padding: .55rem .6rem .6rem; border: 0; border-top: 1px solid var(--pc-line); }
+.menu.pcard-menu .menu-roles-h { font-size: .66rem; letter-spacing: .04em; color: var(--pc-mute); margin-bottom: .4rem; }
+.menu.pcard-menu .menu-roles-row { display: flex; flex-wrap: wrap; gap: .3rem; max-width: none; }
+.menu.pcard-menu .role-tag.pick { height: 26px; box-sizing: border-box; padding: 0 .6rem; font-size: .72rem; gap: .3rem; opacity: .78; border-radius: var(--r-pill); box-shadow: 0 0 0 1px rgba(255,255,255,.14) inset; transition: opacity .15s; }
+.menu.pcard-menu .role-tag.pick:hover { opacity: 1; transform: none; }
+.menu.pcard-menu .role-tag.pick.on { opacity: 1; box-shadow: 0 0 0 1.5px var(--pc-ink); }
+.menu.pcard-menu .role-new-chip { height: 26px; box-sizing: border-box; padding: 0 .6rem 0 .45rem; gap: .3rem; font-size: .72rem; color: var(--pc-ink); background: var(--pc-btn); border: 0; border-radius: var(--r-pill); transition: background .15s; }
+.menu.pcard-menu .role-new-chip:hover { background: var(--pc-btn-h); border: 0; }
+.menu.pcard-menu .role-new-chip:disabled { opacity: .45; cursor: default; }
+
+/* v89: a banner fades into whatever is under it: the card's colour or
+   gradient, carrying on with no seam, or the dark panel when there's none */
+.banner-fill { -webkit-mask-image: linear-gradient(180deg, #000 30%, rgba(0,0,0,.5) 70%, transparent 100%); mask-image: linear-gradient(180deg, #000 30%, rgba(0,0,0,.5) 70%, transparent 100%); }
+.banner-fill::after { display: none; }
+.menu.pcard-menu.tinted .banner-fill::after { display: none; }
+.pe-banner { background: transparent; }
+.menu.pcard-menu.tinted .pcard-banner.plain { background: none !important; }
