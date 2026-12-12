@@ -2424,15 +2424,15 @@ body.dm-on .emb-float { display: none; }
 .ds code { font-size: .8rem; color: var(--text-2); }
 .ds #ds-dial { margin: 1rem 0 .4rem; }
 
-/* v80: the i in radiochan is a microphone */
-.mic-i { position: relative; display: inline-block; color: transparent !important; }
-.mic-i::after { content: ""; position: absolute; left: 50%; bottom: .163em; width: .44em; height: .86em; transform: translateX(-50%); background: url(/assets/mic-i.svg?v=2) center bottom / 100% 100% no-repeat; pointer-events: none; }
-.mic-i { line-height: 1; vertical-align: baseline; }
+/* v86: the wordmark is drawn, not typed: radiochan in inter display with
+   the i's dot as a microphone head */
+img.wordmark { display: block; width: auto; user-select: none; -webkit-user-drag: none; }
+.logo.wordmark { height: 22px; transition: opacity var(--t-fast) var(--ease-out); }
+.logo-link:hover .logo.wordmark { opacity: .86; }
+.hero h1 { line-height: 0; }
+.hero-mark { height: clamp(52px, 10vw, 88px); margin: 0 auto; }
 .logo-link .logo-mark { display: none; width: 28px; height: 28px; border-radius: 8px; flex: none; }
-@media (max-width: 720px) { .app .logo-link .logo-mark { display: block; } }
-.logo-link:hover .mic-i::after { animation: mic-nod .5s var(--ease-spring); }
-@keyframes mic-nod { 0%, 100% { transform: translateX(-50%) rotate(0); } 40% { transform: translateX(-50%) rotate(-6deg); } }
-@media (prefers-reduced-motion: reduce) { .logo-link:hover .mic-i::after { animation: none; } }
+@media (max-width: 720px) { .app .logo-link .logo-mark { display: block; } .hero-mark { height: clamp(44px, 12vw, 64px); } }
 
 /* v83: profile card, blocking, raised hands */
 .menu .title.prof-head { display: flex; align-items: flex-start; gap: .75rem; padding: .6rem .65rem .55rem; max-width: 300px; }
