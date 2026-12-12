@@ -29,6 +29,7 @@
     send: '<path d="M12 19V5"/><path d="M6 11l6-6 6 6"/>',
     up: '<path d="M12 15V4"/><path d="M7.5 8.5L12 4l4.5 4.5"/><path d="M4 20h16"/>',
     down: '<path d="M12 4v11"/><path d="M7.5 10.5L12 15l4.5-4.5"/><path d="M4 20h16"/>',
+    arrowDown: '<path d="M12 5v13"/><path d="M6.5 12.5L12 18l5.5-5.5"/>',
     shield: '<path d="M12 21s7-3.5 7-9.5V5.5L12 3 5 5.5v6C5 17.5 12 21 12 21z"/>',
     alert: '<path d="M12 21s7-3.5 7-9.5V5.5L12 3 5 5.5v6C5 17.5 12 21 12 21z"/><path d="M12 8v4.5"/><path d="M12 15.8v.2"/>',
     x: '<path d="M18 6L6 18"/><path d="M6 6l12 12"/>',
@@ -217,15 +218,28 @@
       el.appendChild(d);
     });
   }
+  // Rough location from the server (country and continent only), used here in
+  // the browser to order "for you". It is never saved.
+  let you = { country: "", continent: "" };
+  let lobbyWs = null, watching = false;
+  // Tell the server when the channel list is on screen, so channels only send
+  // live "who's talking" updates while someone can see them.
+  function setWatching(on) {
+    if (on === watching) return;
+    watching = on;
+    if (lobbyWs && lobbyWs.readyState === 1) lobbyWs.send(JSON.stringify({ t: "watch", on }));
+  }
   function connectLobby(delay = 1000) {
     if (!WS) return;
     let ws;
     try { ws = new WebSocket(WS + "/lobby"); } catch { return; }
+    lobbyWs = ws;
     let ping;
-    ws.onopen = () => { ping = setInterval(() => ws.readyState === 1 && ws.send('{"t":"ping"}'), 25000); delay = 1000; };
+    ws.onopen = () => { ping = setInterval(() => ws.readyState === 1 && ws.send('{"t":"ping"}'), 25000); delay = 1000; if (watching) ws.send('{"t":"watch","on":true}'); };
     ws.onmessage = (ev) => {
       let m;
       try { m = JSON.parse(ev.data); } catch { return; }
+      if (m.t === "you") { you = { country: m.country || "", continent: m.continent || "" }; if (lastLobby) for (const fn of listeners) fn(lastLobby); return; }
       if (m.t !== "lobby") return;
       lastLobby = m;
       if (m.now) skew = m.now - Date.now();
@@ -284,6 +298,7 @@
     fm.textContent = r.fm ? `${r.fm} fm` : "fm";
     top.appendChild(fm);
     if (r.isNew) { const nb = document.createElement("span"); nb.className = "rc-new"; nb.textContent = "new channel"; top.appendChild(nb); }
+    else if (r.why) { const wb = document.createElement("span"); wb.className = "rc-why"; wb.textContent = r.why; top.appendChild(wb); }
     const t = document.createElement("div");
     t.className = "room-title";
     t.textContent = r.title;
@@ -323,13 +338,13 @@
       role.className = "cast-role";
       role.textContent = hp === host ? "host" : "co-host";
       who.append(nameLine(hp), role);
-      h.append(avatar(hp.name, "cast-pfp big", hp.pic), who);
+      h.append(avatar(hp.name, "cast-pfp big" + (hp.talk ? " talking" : ""), hp.pic), who);
       cast.appendChild(h);
     }
     if (others.length) {
       const row = document.createElement("div");
       row.className = "cast-others";
-      others.slice(0, 5).forEach((p) => { const av = avatar(p.name, "cast-pfp", p.pic); av.title = p.name; row.appendChild(av); });
+      others.slice(0, 5).forEach((p) => { const av = avatar(p.name, "cast-pfp" + (p.talk ? " talking" : ""), p.pic); av.title = p.name; row.appendChild(av); });
       cast.appendChild(row);
     }
 
@@ -358,6 +373,39 @@
     marathon: (a, b) => (a.liveSince || Infinity) - (b.liveSince || Infinity),
     gems: (a, b) => a.listeners - b.listeners || b.createdAt - a.createdAt,
   };
+  // ---------- for you ----------
+  // Worked out in this browser from the public list plus your own rough
+  // location (country and continent). Three things count:
+  //  near:      people listening from your country, then your continent
+  //  trending:  who's there, who's arriving, how lively it is (on a soft scale
+  //             so the biggest channel doesn't always win)
+  //  discovery: small and new channels get a lift so they get found
+  // A little per-visit shuffle keeps the list from looking the same for everyone.
+  const seed = Math.random().toString(36).slice(2);
+  function jitter(code) {
+    let h = 2166136261;
+    for (const ch of seed + code) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); }
+    return ((h >>> 0) % 1000) / 1000;
+  }
+  function forYou(rooms) {
+    const now = Date.now() + skew;
+    for (const r of rooms) {
+      const g = r.geo || { c: [], k: [] };
+      const total = Math.max(1, r.listeners || 0);
+      const mine = you.country ? ((g.c || []).find((e) => e[0] === you.country) || [0, 0])[1] : 0;
+      const cont = you.continent ? ((g.k || []).find((e) => e[0] === you.continent) || [0, 0])[1] : 0;
+      const near = (mine ? 3 + 4 * (mine / total) : 0) + (cont ? 1.5 * (cont / total) : 0);
+      const trend = Math.log2(1 + Math.max(0, r.trend || 0)) * 2;
+      const live = (r.people || []).some((p) => p.talk) ? 1.2 : 0;
+      const age = r.createdAt ? now - r.createdAt : Infinity;
+      const small = r.listeners > 0 && r.listeners <= 4 && (r.activity || 0) >= 1 ? 1.6 : 0;
+      const fresh = age < 20 * 60000 ? 1.4 : 0;
+      r.fy = near + trend + live + small + fresh + jitter(r.code) * 1.2;
+      r.why = mine ? "near you" : trend >= 6 && (r.trend || 0) > (r.listeners || 0) ? "rising" : small || fresh ? "worth a listen" : cont && cont / total >= 0.5 ? "your side of the world" : "";
+    }
+    return rooms.sort((a, b) => b.fy - a.fy);
+  }
+
   const NEW_MS = 180000, NEW_MIN_MS = 45000;
   // A channel is "new" for three minutes. With more than two new at once the
   // window shrinks to share the spotlight (never under 45 seconds).
@@ -396,7 +444,7 @@
   }
   // opts: { search: <input>, sortEl: <div>, current: () => code of the channel this tab is in, onCurrent: fn }
   function renderRooms(el, filterEl, opts = {}) {
-    let filter = "";
+    let filter = "foryou";
     let sort = "trending";
     let last = null;
     const seenNew = new Set();
@@ -409,20 +457,24 @@
       const q = opts.search ? opts.search.value : "";
       const rooms = last.rooms.map((r) => ({ ...r }));
       markNew(rooms);
+      const fy = filter === "foryou";
+      if (opts.sortEl) opts.sortEl.hidden = fy && !q.trim();
       const arrange = (xs) => {
-        xs = q.trim() ? searchRooms(xs, q) : xs.sort(ORDER[sort]);
+        xs = q.trim() ? searchRooms(xs, q) : fy ? forYou(xs) : xs.sort(ORDER[sort]);
+        if (!fy) for (const r of xs) r.why = "";
         // New channels always lead, newest first, whatever the order.
         return [...xs.filter((r) => r.isNew).sort((a, b) => b.createdAt - a.createdAt), ...xs.filter((r) => !r.isNew)];
       };
       // A category shows its own channels first and then carries on into
       // everything else, so the list never dead-ends.
-      const main = arrange(rooms.filter((r) => !filter || r.category === filter));
-      const rest = filter ? arrange(rooms.filter((r) => r.category !== filter)) : [];
+      const cat = fy ? "" : filter;
+      const main = arrange(rooms.filter((r) => !cat || r.category === cat));
+      const rest = cat ? arrange(rooms.filter((r) => r.category !== cat)) : [];
       const note = (text) => { const e = document.createElement("div"); e.className = "rooms-note"; e.textContent = text; return e; };
       const items = [];
-      if (filter && !main.length && rest.length) items.push(note(`no ${filter.toLowerCase()} channels right now. here's everything else`));
+      if (cat && !main.length && rest.length) items.push(note(`no ${cat.toLowerCase()} channels right now. here's everything else`));
       items.push(...main);
-      if (filter && main.length && rest.length) items.push(note("more channels"));
+      if (cat && main.length && rest.length) items.push(note("more channels"));
       items.push(...rest);
       el.textContent = "";
       if (!main.length && !rest.length) {
@@ -472,7 +524,12 @@
         host.appendChild(b);
       });
     };
-    if (filterEl) tabs(filterEl, [["", "all"], ...CATEGORIES.map((c) => [c, c])], () => filter, (v) => { filter = v; });
+    if (filterEl) tabs(filterEl, [["foryou", "for you", "near you, trending and new channels worth a listen"], ["", "all"], ...CATEGORIES.map((c) => [c, c])], () => filter, (v) => { filter = v; });
+    // live "who's talking" only while this list is on screen
+    const look = () => setWatching(!document.hidden && el.offsetParent !== null);
+    document.addEventListener("visibilitychange", look);
+    setInterval(look, 4000);
+    look();
     if (opts.sortEl) tabs(opts.sortEl, SORTS, () => sort, (v) => { sort = v; });
     if (opts.search) opts.search.addEventListener("input", () => { shown = PAGE; draw(); });
     onLobby((m) => { last = m; draw(); });
