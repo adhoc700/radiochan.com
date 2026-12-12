@@ -2296,3 +2296,27 @@ a.tab { text-decoration: none; display: inline-flex; align-items: center; }
 
 /* v74: the stage area never scrolls sideways */
 .room { overflow-x: hidden; }
+
+/* v75: bios */
+.bio-head { display: flex; align-items: baseline; justify-content: space-between; margin-top: .2rem; }
+.bio-count { font-size: .72rem; color: var(--muted); font-variant-numeric: tabular-nums; transition: color .2s; }
+.bio-count.near { color: #ff8a8d; }
+textarea.prof-bio { width: 100%; resize: none; min-height: 4.6rem; line-height: 1.45; font-size: .88rem; padding: .6rem .7rem; border-radius: 11px; display: block; margin-bottom: .4rem; }
+.menu .menu-bio { padding: 0 .75rem; border-bottom: 1px solid var(--line); margin: -.25rem 0 .25rem; max-width: 260px; overflow: hidden; }
+.menu .menu-bio.empty { display: none; }
+.menu .menu-bio .bio-text { margin: .1rem 0 .65rem; font-size: .82rem; line-height: 1.5; color: rgba(255,255,255,.82); white-space: pre-line; overflow-wrap: anywhere; text-transform: none; }
+.menu .menu-bio .bio-text img.emoji { height: 1.15em; width: auto; vertical-align: -.2em; }
+.menu .menu-bio.bio-in .bio-text { animation: bio-in .42s cubic-bezier(.2,.9,.25,1) both; }
+@keyframes bio-in { from { opacity: 0; transform: translateY(-4px); filter: blur(3px); } to { opacity: 1; transform: none; filter: none; } }
+.menu .menu-bio.loading { height: 2.6rem; position: relative; }
+.menu .menu-bio.loading::before, .menu .menu-bio.loading::after { content: ""; position: absolute; left: .75rem; height: .55rem; border-radius: 4px;
+  background: linear-gradient(90deg, rgba(255,255,255,.05) 0%, rgba(255,255,255,.13) 50%, rgba(255,255,255,.05) 100%); background-size: 200% 100%; animation: bio-shim 1.1s linear infinite; }
+.menu .menu-bio.loading::before { top: .25rem; right: .75rem; }
+.menu .menu-bio.loading::after { top: 1.15rem; width: 55%; }
+@keyframes bio-shim { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+.menu .menu-bio .bio-add { all: unset; cursor: pointer; display: block; font-size: .78rem; color: var(--muted); padding: .1rem 0 .6rem; }
+.menu .menu-bio .bio-add:hover { color: var(--text); }
+@media (prefers-reduced-motion: reduce) { .menu .menu-bio.bio-in .bio-text { animation: none; } .menu .menu-bio.loading::before, .menu .menu-bio.loading::after { animation: none; } }
+.menu .title:has(+ .menu-bio:not(.empty)) { border-bottom: 0; margin-bottom: 0; padding-bottom: .35rem; }
+.menu .menu-bio { margin-top: 0; }
+.menu .menu-bio.loading { margin-bottom: .25rem; }
