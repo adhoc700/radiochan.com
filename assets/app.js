@@ -40,7 +40,20 @@
   }
   setTimeout(reveal, 9000); // never stay on the loading screen
   // Audio: mono Opus at 64 kbps with in-band FEC, DTX for silence, full 48 kHz band.
-  const AUDIO_KBPS = 64;
+  // The room server can lower the rate (it says so in "welcome" and
+  // "audioRate") as the month's free audio allowance gets used up.
+  let AUDIO_KBPS = 64;
+  function setAudioRate(kbps) {
+    kbps = Math.max(12, Math.min(64, Number(kbps) || 64));
+    if (kbps === AUDIO_KBPS) return;
+    AUDIO_KBPS = kbps;
+    if (pubSender && pubSender.getParameters) {
+      try {
+        const p = pubSender.getParameters();
+        if (p.encodings && p.encodings[0]) { p.encodings[0].maxBitrate = kbps * 1000; pubSender.setParameters(p).catch(() => {}); }
+      } catch {}
+    }
+  }
   // What you send goes out in 40 ms packets: half the packets of the usual
   // 20 ms, so about 14% less data per voice (each packet carries ~60 bytes of
   // addressing) with the same sound, for 20 ms more delay.
@@ -564,7 +577,11 @@
           if (!wantJoin) reveal();
         }
         break;
+      case "audioRate":
+        setAudioRate(m.kbps);
+        break;
       case "welcome":
+        if (m.audioKbps) setAudioRate(m.audioKbps);
         me = m.you;
         if (e2ee && e2ee.keys) e2ee.keys.start(me);
         amHost = m.host;
@@ -3269,13 +3286,18 @@
     talking = on;
     if (on) heardAt = openAt = Date.now();
     clearInterval(talkTimer);
-    if (oneVoice) {
-      send({ t: "vad", on });
-      // keep-alive while a long sentence runs
-      if (on) talkTimer = setInterval(() => { if (talking && oneVoice) send({ t: "vad", on: true }); }, 10000);
+    if (oneVoice) send({ t: "vad", on });
+    // A light "someone is talking here" ping, for the directory's buzzing
+    // order and the free-data meter, every 10 s while you talk.
+    const ping = () => { if (Date.now() - lastTalkPing > 9500) { lastTalkPing = Date.now(); send({ t: "talk" }); } };
+    if (on) {
+      ping();
+      talkTimer = setInterval(() => {
+        if (!talking) return;
+        if (oneVoice) send({ t: "vad", on: true }); // keep-alive while a long sentence runs
+        ping();
+      }, 10000);
     }
-    // a light "someone is talking here" ping, for the directory's buzzing order
-    if (on && Date.now() - lastTalkPing > 10000) { lastTalkPing = Date.now(); send({ t: "talk" }); }
     renderGap();
   }
 
