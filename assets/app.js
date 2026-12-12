@@ -525,7 +525,7 @@
 
   function handle(m) {
     switch (m.t) {
-      case "bioReq": if (m.from) send({ t: "bioRes", to: m.from, bio: myBio() }); break;
+      case "bioReq": if (m.from) send({ t: "bioRes", to: m.from, bio: myBio(), banner: myBanner() }); break;
       case "bio": bioIn(m); break;
       case "pong":
         onPong();
@@ -720,7 +720,7 @@
       case "renamed":
         localStorage.setItem("rc_name", m.name);
         $("name").value = m.name;
-        if ($("profile-dialog").open) $("profile-dialog").close();
+        if ($("profile-dialog").open) $("profile-dialog").close("saved");
         break;
       case "error":
         reveal();
@@ -1164,8 +1164,16 @@
     if (!me) return openTuneIn();
     const menu = $("menu");
     menu.textContent = "";
-    // the card: picture on the left, name with the bio in quotes under it,
-    // and the message button under that
+    menu.classList.add("pcard-menu");
+    // the card: banner on top, picture beside the name with the bio in quotes
+    // under it, your volume for them on the far right, then the actions
+    const card = document.createElement("div");
+    card.className = "pcard";
+    const ban = document.createElement("div");
+    ban.className = "pcard-banner banner-fill";
+    RC.bannerFill(ban, u.id === me ? myBanner() : (bios.get(u.id) || {}).banner || "", u.name);
+    const main = document.createElement("div");
+    main.className = "pcard-main";
     const title = document.createElement("div");
     title.className = "title prof-head";
     const pp = avatar(u.name, "menu-pfp", u.pic);
@@ -1174,8 +1182,14 @@
     col.className = "prof-col";
     col.appendChild(nameLine(u));
     title.append(pp, col);
-    menu.appendChild(title);
-    bioSlot(u, col);
+    main.appendChild(title);
+    card.append(ban, main);
+    menu.appendChild(card);
+    bioSlot(u, col, ban);
+    if (u.id !== me) main.appendChild(volSlider(u));
+    const acts = document.createElement("div");
+    acts.className = "pcard-acts";
+    menu.appendChild(acts);
     if (u.id !== me) {
       const b = document.createElement("button");
       b.type = "button";
@@ -1184,42 +1198,33 @@
       b.append(icon(why ? "lock" : "chat", 15), document.createTextNode(why || "Message"));
       if (why) { b.disabled = true; b.classList.add("off"); }
       else b.addEventListener("click", (e) => { e.stopPropagation(); closeMenu(); dmOpen(u, true); });
-      menu.appendChild(b);
+      acts.appendChild(b);
+    } else {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "menu-msg";
+      b.append(icon("pencil", 15), document.createTextNode("Edit profile"));
+      b.addEventListener("click", (e) => { e.stopPropagation(); closeMenu(); openProfile(); });
+      acts.appendChild(b);
     }
+    const list = document.createElement("div");
+    list.className = "pcard-list";
+    menu.appendChild(list);
     const add = (ic, label, fn, bad) => {
       const b = document.createElement("button");
       b.append(icon(ic, 16), document.createTextNode(label));
       if (bad) b.className = "bad";
       b.addEventListener("click", (e) => { e.stopPropagation(); closeMenu(); fn(e); });
-      menu.appendChild(b);
+      list.appendChild(b);
     };
     const host = (action) => () => send({ t: "host", action, target: u.id });
 
     if (u.id === me) {
-      add("user", "Profile", openProfile);
       roleChips(u, menu);
       if (u.stage) add("down", "Leave stage", () => send({ t: "leaveStage" }));
       else if (amHost || amMod) add("up", "Join stage", () => send({ t: "joinStage" }));
       else add("hand", u.hand ? "Lower hand" : "Raise hand", () => send({ t: "hand", up: !u.hand }));
     } else {
-      const row = document.createElement("div");
-      row.className = "vol-row";
-      const cur = vols.has(u.id) ? vols.get(u.id) : 1;
-      const lbl = document.createElement("span");
-      lbl.className = "vol-val";
-      lbl.textContent = Math.round(cur * 100) + "%";
-      const range = document.createElement("input");
-      range.type = "range"; range.min = "0"; range.max = "200"; range.step = "5";
-      range.value = String(Math.round(cur * 100));
-      range.setAttribute("aria-label", `Volume for ${u.name}`);
-      range.addEventListener("input", () => { lbl.textContent = range.value + "%"; setVolume(u.id, Number(range.value) / 100); });
-      row.append(icon("volume", 16), range, lbl);
-      row.addEventListener("click", (e) => e.stopPropagation());
-      menu.appendChild(row);
-      const hint = document.createElement("div");
-      hint.className = "vol-hint";
-      hint.textContent = "only changes it for you";
-      menu.appendChild(hint);
       // hosts and co-hosts moderate everyone below them; mods moderate listeners and speakers
       const canMod = !u.owner && ((amHost && (!u.host || amOwner)) || (amMod && !u.host && !u.mod));
       if (canMod) {
@@ -1241,6 +1246,7 @@
       add("block", bl ? "Unblock" : "Block", () => setBlock(u, !bl), !bl);
       add("flag", "Report", () => openReport(u), true);
     }
+    if (!list.children.length) list.remove();
     menu.hidden = false;
     document.body.classList.add("menu-open");
     const r = menu.getBoundingClientRect();
@@ -1318,12 +1324,12 @@
     el.appendChild(q);
     el.classList.remove("bio-in"); void el.offsetWidth; el.classList.add("bio-in");
   }
-  function bioSlot(u, menu) {
+  function bioSlot(u, menu, ban) {
     const el = document.createElement("div");
     el.className = "menu-bio";
     menu.appendChild(el);
     if (u.id === me) { fillBio(el, myBio()); if (!myBio()) { el.classList.remove("empty"); el.classList.add("own-empty"); const b = document.createElement("button"); b.type = "button"; b.className = "bio-add"; b.textContent = "add a bio"; b.addEventListener("click", (e) => { e.stopPropagation(); closeMenu(); openProfile(true); }); el.appendChild(b); } return; }
-    bioOpen = { id: u.id, el };
+    bioOpen = { id: u.id, el, ban, name: u.name };
     const c = bios.get(u.id);
     if (c && Date.now() - c.at < 120000) return fillBio(el, c.bio);
     if (c) fillBio(el, c.bio); else el.classList.add("loading");
@@ -1332,8 +1338,61 @@
   }
   function bioIn(m) {
     const bio = cleanBio(m.bio);
-    bios.set(m.id, { bio, at: Date.now() });
-    if (bioOpen && bioOpen.id === m.id && bioOpen.el.isConnected && !$("menu").hidden) fillBio(bioOpen.el, bio);
+    const banner = RC.bannerOk(m.banner) ? m.banner : "";
+    const before = (bios.get(m.id) || {}).banner || "";
+    bios.set(m.id, { bio, banner, at: Date.now() });
+    if (bioOpen && bioOpen.id === m.id && bioOpen.el.isConnected && !$("menu").hidden) {
+      fillBio(bioOpen.el, bio);
+      if (bioOpen.ban && banner !== before) { RC.bannerFill(bioOpen.ban, banner, bioOpen.name); bioOpen.ban.classList.remove("ban-in"); void bioOpen.ban.offsetWidth; bioOpen.ban.classList.add("ban-in"); }
+    }
+  }
+
+  // your volume for one person: a tall thin green bar on the card's right edge
+  function volSlider(u) {
+    const wrap = document.createElement("div");
+    wrap.className = "vvol";
+    wrap.title = "their volume, only for you";
+    const val = document.createElement("span");
+    val.className = "vvol-val";
+    const track = document.createElement("div");
+    track.className = "vvol-track";
+    track.setAttribute("role", "slider");
+    track.setAttribute("aria-label", `Volume for ${u.name}`);
+    track.setAttribute("aria-valuemin", "0");
+    track.setAttribute("aria-valuemax", "200");
+    track.tabIndex = 0;
+    const fill = document.createElement("span"); fill.className = "vvol-fill";
+    const mark = document.createElement("span"); mark.className = "vvol-mark"; // where 100% sits
+    const knob = document.createElement("span"); knob.className = "vvol-knob";
+    track.append(mark, fill, knob);
+    const ic = icon("volume", 13);
+    wrap.append(val, track, ic);
+    let v = Math.round((vols.has(u.id) ? vols.get(u.id) : 1) * 100);
+    const paint = () => {
+      const f = v / 200 * 100;
+      fill.style.height = f + "%";
+      knob.style.bottom = f + "%";
+      val.textContent = v + "%";
+      track.setAttribute("aria-valuenow", String(v));
+      track.setAttribute("aria-valuetext", v + "%");
+      wrap.classList.toggle("muted", v === 0);
+      wrap.classList.toggle("boost", v > 100);
+    };
+    const set = (n) => { n = Math.max(0, Math.min(200, Math.round(n))); if (Math.abs(n - 100) < 4) n = 100; if (n === v) return; v = n; paint(); setVolume(u.id, v / 100); };
+    const at = (e) => { const r = track.getBoundingClientRect(); set((r.bottom - e.clientY) / r.height * 200); };
+    track.addEventListener("pointerdown", (e) => { e.stopPropagation(); e.preventDefault(); track.setPointerCapture(e.pointerId); wrap.classList.add("drag"); at(e); });
+    track.addEventListener("pointermove", (e) => { if (track.hasPointerCapture(e.pointerId)) at(e); });
+    for (const ev of ["pointerup", "pointercancel"]) track.addEventListener(ev, () => wrap.classList.remove("drag"));
+    track.addEventListener("keydown", (e) => {
+      const d = { ArrowUp: 5, ArrowRight: 5, ArrowDown: -5, ArrowLeft: -5, PageUp: 25, PageDown: -25 }[e.key];
+      if (d) { e.preventDefault(); e.stopPropagation(); set(v + d); }
+      else if (e.key === "Home") set(0); else if (e.key === "End") set(200);
+    });
+    track.addEventListener("dblclick", () => set(100));
+    wrap.addEventListener("wheel", (e) => { e.preventDefault(); set(v + (e.deltaY < 0 ? 5 : -5)); }, { passive: false });
+    wrap.addEventListener("click", (e) => e.stopPropagation());
+    paint();
+    return wrap;
   }
 
   function closeMenu() { $("menu").hidden = true; document.body.classList.remove("menu-open"); }
@@ -3413,86 +3472,204 @@
   window.addEventListener("blur", endPtt);
 
   // ---------- profile: the display name lives in this browser ----------
-  let profPic = "", profPanel = null, profZ = 100, profX = 50, profY = 50;
-  // the chosen photo plus how far it is zoomed and where it is centred
-  const profValue = () => (profPic && profZ > 100 ? `${profPic}-z${profZ}x${profX}y${profY}` : profPic);
-  function paintProfPic() {
+  // One small card you edit in place: tap the picture or the banner to pick
+  // a new one and frame it, tap the name or the bio to type. Nothing is
+  // uploaded: pictures come from the library and their framing is written
+  // into the picture's name, so every page draws it the same way.
+  const myBanner = () => { const b = localStorage.getItem("rc_banner") || ""; return RC.bannerOk(b) ? b : ""; };
+  let prof = null; // the open draft { pic, banner, name, bio }
+  let profKept = null; // a draft left open by tapping outside, picked up next time
+  let pickFor = "pic", picPanelEl = null, bannerPanelEl = null;
+  let crop = null; // { kind, id, z, x, y, r, nw, nh }
+  const profSaved = () => ({ pic: localStorage.getItem("rc_pic") || "", banner: myBanner(), name: localStorage.getItem("rc_name") || "", bio: myBio() });
+  const profDirty = () => { if (!prof) return false; const s = profSaved(); return prof.pic !== s.pic || prof.banner !== s.banner || prof.name.trim() !== s.name || cleanBio(prof.bio) !== s.bio; };
+  function peView(v) {
+    for (const k of ["main", "pick", "crop"]) $("pe-" + k).hidden = k !== v;
+    $("profile-dialog").dataset.view = v;
+  }
+  function paintProf() {
+    const nm = $("profile-name").value || prof.name || "?";
     const box = $("profile-pic");
     box.textContent = "";
-    box.appendChild(avatar($("profile-name").value || localStorage.getItem("rc_name") || "?", "prof-pfp", profValue()));
-    $("profile-nopic").hidden = !profPic;
-    $("profile-zoom-row").hidden = !profPic;
-    $("profile-zoom").value = profZ;
-    box.classList.toggle("can-move", !!profPic && profZ > 100);
+    box.appendChild(avatar(nm, "prof-pfp", prof.pic));
+    RC.bannerFill($("pe-banner-fill"), prof.banner, nm);
+    const f = $("pe-flag"); f.textContent = "";
+    const mu = myUser(); const fl = mu && mu.flag ? RC.flagEl(mu.flag) : null; if (fl) f.appendChild(fl);
   }
-  $("profile-nopic").addEventListener("click", () => { profPic = ""; paintProfPic(); });
-  $("profile-zoom").addEventListener("input", (e) => { profZ = Math.round(Number(e.target.value) / 5) * 5; paintProfPic(); });
-  // drag the preview to choose which part of the photo stays in the circle
-  let profDrag = null;
-  $("profile-pic").addEventListener("pointerdown", (e) => {
-    if (!profPic || profZ <= 100) return;
-    profDrag = { x: e.clientX, y: e.clientY, px: profX, py: profY };
-    e.currentTarget.setPointerCapture(e.pointerId);
-    e.preventDefault();
-  });
-  $("profile-pic").addEventListener("pointermove", (e) => {
-    if (!profDrag) return;
-    const size = e.currentTarget.offsetWidth, k = 100 / (size * (profZ / 100 - 1));
-    profX = Math.round(Math.max(0, Math.min(100, profDrag.px - (e.clientX - profDrag.x) * k)));
-    profY = Math.round(Math.max(0, Math.min(100, profDrag.py - (e.clientY - profDrag.y) * k)));
-    const im = e.currentTarget.querySelector(".pfp-pic");
-    if (im) im.style.transformOrigin = `${profX}% ${profY}%`;
-  });
-  for (const ev of ["pointerup", "pointercancel"]) $("profile-pic").addEventListener(ev, () => { profDrag = null; });
-  $("profile-pic").addEventListener("wheel", (e) => {
-    if (!profPic) return;
-    e.preventDefault();
-    profZ = Math.max(100, Math.min(300, profZ + (e.deltaY < 0 ? 10 : -10)));
-    paintProfPic();
-  }, { passive: false });
-  // names are letters and numbers only, so anything else never lands in the box
-  for (const id of ["name", "profile-name"]) $(id).addEventListener("input", (e) => { const v = e.target.value.replace(/[^A-Za-z0-9]/g, ""); if (v !== e.target.value) e.target.value = v; });
-  $("profile-name").addEventListener("input", paintProfPic);
   function bioCount() {
     const n = [...$("profile-bio").value].length;
     $("profile-bio-count").textContent = `${n}/${BIO_MAX}`;
     $("profile-bio-count").classList.toggle("near", n >= BIO_MAX - 20);
   }
+  function bioGrow() { const t = $("profile-bio"); t.style.height = "auto"; t.style.height = Math.min(120, t.scrollHeight) + "px"; }
+  // names are letters and numbers only, so anything else never lands in the box
+  for (const id of ["name", "profile-name"]) $(id).addEventListener("input", (e) => { const v = e.target.value.replace(/[^A-Za-z0-9]/g, ""); if (v !== e.target.value) e.target.value = v; });
+  $("profile-name").addEventListener("input", () => { prof.name = $("profile-name").value; paintProf(); });
+  // enter finishes the name instead of pressing the first button in the form
+  $("profile-name").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); e.target.blur(); } });
   $("profile-bio").addEventListener("input", () => {
     const t = $("profile-bio");
     const lines = t.value.split("\n");
     if (lines.length > 4) t.value = lines.slice(0, 4).join("\n");
-    bioCount();
+    prof.bio = t.value;
+    bioCount(); bioGrow();
   });
-  function openProfile(focusBio) {
-    const pp = RC.picParts(localStorage.getItem("rc_pic") || "");
-    profPic = pp.id; profZ = Math.round(pp.z * 100); profX = pp.x; profY = pp.y;
-    if (!profPanel) { profPanel = picPanel((n) => { profPic = n; profZ = 100; profX = 50; profY = 50; paintProfPic(); }); $("profile-pics").appendChild(profPanel); }
-    profPanel.reset();
-    $("profile-error").hidden = true;
-    $("profile-name").value = localStorage.getItem("rc_name") || "";
-    $("profile-bio").value = myBio();
-    bioCount();
-    paintProfPic();
-    $("profile-dialog").showModal();
-    if (focusBio === true) $("profile-bio").focus();
+
+  // the chooser: library pictures for your picture, colours or wide photos for the banner
+  function openPick(kind) {
+    pickFor = kind;
+    const isB = kind === "banner";
+    $("pe-pick-title").textContent = isB ? "choose a banner" : "choose a picture";
+    $("pe-none").hidden = isB ? !prof.banner : !prof.pic;
+    $("pe-none").textContent = isB ? "default" : "remove";
+    $("pe-reframe").hidden = !(isB ? prof.banner && prof.banner[0] !== "g" : prof.pic);
+    $("pe-swatches").hidden = !isB;
+    if (isB) paintSwatches();
+    if (!isB && !picPanelEl) { picPanelEl = picPanel((n) => startCrop("pic", n)); $("profile-pics").appendChild(picPanelEl); }
+    if (isB && !bannerPanelEl) { bannerPanelEl = picPanel((n) => startCrop("banner", n), { onlineOnly: true }); $("profile-pics").appendChild(bannerPanelEl); }
+    if (picPanelEl) picPanelEl.hidden = isB;
+    if (bannerPanelEl) bannerPanelEl.hidden = !isB;
+    peView("pick");
+    (isB ? bannerPanelEl : picPanelEl).reset();
   }
+  function paintSwatches() {
+    const w = $("pe-swatches"); w.textContent = "";
+    RC.BANNERS.forEach((g, i) => {
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "pe-sw" + (prof.banner === "g" + i ? " on" : "");
+      b.style.background = `radial-gradient(120% 140% at 20% 0%, ${g[1]}, ${g[2]} 70%)`;
+      b.title = g[0]; b.setAttribute("aria-label", g[0] + " banner");
+      b.addEventListener("click", () => { prof.banner = "g" + i; paintProf(); peView("main"); });
+      w.appendChild(b);
+    });
+  }
+  $("pe-pic").addEventListener("click", () => openPick("pic"));
+  $("pe-banner").addEventListener("click", () => openPick("banner"));
+  $("pe-none").addEventListener("click", () => { if (pickFor === "banner") prof.banner = ""; else prof.pic = ""; paintProf(); peView("main"); });
+  $("pe-reframe").addEventListener("click", () => { const cur = pickFor === "banner" ? prof.banner : prof.pic; const pp = RC.picParts(cur); startCrop(pickFor, pp.id, pp); });
+  for (const b of document.querySelectorAll("#profile-dialog .pe-back")) b.addEventListener("click", () => peView(crop && !$("pe-crop").hidden ? "pick" : "main"));
+
+  // the framer: drag to move, slider, wheel or two fingers to zoom, quarter turns for pictures
+  function startCrop(kind, id, from) {
+    const pp = from || { z: 1, x: 50, y: 50, r: 0 };
+    crop = { kind, id, z: Math.round(pp.z * 100), x: pp.x, y: pp.y, r: kind === "pic" ? pp.r : 0, nw: 0, nh: 0 };
+    crop.start = { z: crop.z, x: crop.x, y: crop.y, r: crop.r };
+    const fr = $("pe-frame");
+    fr.classList.toggle("wide", kind === "banner");
+    $("pe-rot").hidden = kind === "banner";
+    const st = $("pe-stage"); st.textContent = "";
+    const im = document.createElement("img");
+    im.alt = ""; im.draggable = false; im.className = "pe-img";
+    im.addEventListener("load", () => { crop.nw = im.naturalWidth; crop.nh = im.naturalHeight; fr.classList.remove("loading"); });
+    im.addEventListener("error", () => { fr.classList.remove("loading"); toast("that picture didn't load, try another"); peView("pick"); });
+    fr.classList.add("loading");
+    im.src = RC.picUrl(id, true);
+    st.appendChild(im);
+    paintCrop();
+    peView("crop");
+  }
+  function paintCrop() {
+    const im = $("pe-stage").querySelector("img");
+    if (im) RC.framePic(im, { z: crop.z / 100, x: crop.x, y: crop.y, r: crop.r });
+    $("pe-zoom").value = crop.z;
+    $("pe-zoom").style.setProperty("--fill", ((crop.z - 100) / 2) + "%");
+    $("pe-reset").disabled = crop.z === crop.start.z && crop.x === crop.start.x && crop.y === crop.start.y && crop.r === crop.start.r;
+  }
+  const clampP = (v) => Math.max(0, Math.min(100, v));
+  function cropPan(dx, dy) {
+    const fr = $("pe-stage"), W = fr.clientWidth, H = fr.clientHeight, z = crop.z / 100;
+    // turned pictures move the way your finger does
+    for (let i = 0; i < crop.r; i++) { const t = dx; dx = dy; dy = -t; }
+    let ex = 0, ey = 0;
+    if (crop.nw && crop.nh) { const s = Math.max(W / crop.nw, H / crop.nh); ex = crop.nw * s - W; ey = crop.nh * s - H; }
+    const kx = W * (z - 1) + z * ex, ky = H * (z - 1) + z * ey;
+    if (kx > 0.5) crop.x = clampP(crop.x - dx * 100 / kx);
+    if (ky > 0.5) crop.y = clampP(crop.y - dy * 100 / ky);
+    paintCrop();
+  }
+  function cropZoom(z) { crop.z = Math.max(100, Math.min(300, Math.round(z))); paintCrop(); }
+  const ptrs = new Map();
+  let pinch0 = 0, pinchZ = 100;
+  const fr = $("pe-frame");
+  fr.addEventListener("pointerdown", (e) => {
+    if (!crop) return;
+    fr.setPointerCapture(e.pointerId);
+    ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; pinch0 = Math.hypot(a.x - b.x, a.y - b.y); pinchZ = crop.z; }
+    fr.classList.add("dragging");
+    e.preventDefault();
+  });
+  fr.addEventListener("pointermove", (e) => {
+    const p = ptrs.get(e.pointerId);
+    if (!p) return;
+    if (ptrs.size === 1) cropPan(e.clientX - p.x, e.clientY - p.y);
+    p.x = e.clientX; p.y = e.clientY;
+    if (ptrs.size === 2 && pinch0) { const [a, b] = [...ptrs.values()]; cropZoom(pinchZ * Math.hypot(a.x - b.x, a.y - b.y) / pinch0); }
+  });
+  for (const ev of ["pointerup", "pointercancel"]) fr.addEventListener(ev, (e) => { ptrs.delete(e.pointerId); pinch0 = 0; if (!ptrs.size) fr.classList.remove("dragging"); });
+  fr.addEventListener("wheel", (e) => { if (!crop) return; e.preventDefault(); cropZoom(crop.z * Math.exp(-e.deltaY * 0.0015)); }, { passive: false });
+  fr.tabIndex = 0;
+  fr.addEventListener("keydown", (e) => {
+    const step = e.shiftKey ? 20 : 6, m = { ArrowLeft: [step, 0], ArrowRight: [-step, 0], ArrowUp: [0, step], ArrowDown: [0, -step] }[e.key];
+    if (m) { e.preventDefault(); cropPan(m[0], m[1]); }
+    else if (e.key === "+" || e.key === "=") cropZoom(crop.z + 10);
+    else if (e.key === "-") cropZoom(crop.z - 10);
+  });
+  $("pe-zoom").addEventListener("input", (e) => cropZoom(+e.target.value));
+  $("pe-rot").addEventListener("click", () => { crop.r = (crop.r + 1) % 4; paintCrop(); });
+  $("pe-reset").addEventListener("click", () => { Object.assign(crop, crop.start); paintCrop(); });
+  $("pe-crop-cancel").addEventListener("click", () => peView("pick"));
+  $("pe-crop-ok").addEventListener("click", () => {
+    const n = RC.picName(crop.id, crop.z, crop.x, crop.y, crop.r);
+    if (crop.kind === "banner") prof.banner = n; else prof.pic = n;
+    crop = null;
+    paintProf();
+    peView("main");
+  });
+
+  function openProfile(focusBio) {
+    prof = profKept || profSaved();
+    profKept = null;
+    $("profile-error").hidden = true;
+    $("profile-name").value = prof.name;
+    $("profile-bio").value = prof.bio;
+    bioCount();
+    paintProf();
+    peView("main");
+    $("profile-dialog").showModal();
+    bioGrow();
+    if (focusBio === true) $("profile-bio").focus();
+    else document.activeElement && document.activeElement.blur && document.activeElement.blur();
+  }
+  // tapping outside or escape keeps what you changed for next time;
+  // cancel is the way to throw it away
+  $("profile-dialog").addEventListener("close", () => {
+    const v = $("profile-dialog").returnValue;
+    if (v !== "cancel" && v !== "saved" && profDirty()) { profKept = prof; toast("your changes are kept until you save or cancel"); }
+    $("profile-dialog").returnValue = "";
+    crop = null;
+  });
+  $("profile-dialog").addEventListener("cancel", (e) => {
+    // escape steps back out of the chooser or framer first
+    if ($("profile-dialog").dataset.view !== "main") { e.preventDefault(); peView($("profile-dialog").dataset.view === "crop" ? "pick" : "main"); }
+  });
   $("profile-form").addEventListener("submit", (e) => {
-    if (e.submitter && e.submitter.value === "cancel") return;
+    if (e.submitter && e.submitter.value === "cancel") { profKept = null; return; }
     e.preventDefault();
     const name = $("profile-name").value.trim();
-    const pv = profValue();
     const bio = cleanBio($("profile-bio").value);
-    if (bio !== myBio()) {
+    const banner = RC.bannerOk(prof.banner) ? prof.banner : "";
+    if (bio !== myBio() || banner !== myBanner()) {
       if (bio) localStorage.setItem("rc_bio", bio); else localStorage.removeItem("rc_bio");
-      send({ t: "bioRes", to: "*", bio });
+      if (banner) localStorage.setItem("rc_banner", banner); else localStorage.removeItem("rc_banner");
+      send({ t: "bioRes", to: "*", bio, banner });
     }
-    if (pv !== (localStorage.getItem("rc_pic") || "")) {
-      if (pv) localStorage.setItem("rc_pic", pv); else localStorage.removeItem("rc_pic");
-      send({ t: "setPic", pic: pv });
+    if (prof.pic !== (localStorage.getItem("rc_pic") || "")) {
+      if (prof.pic) localStorage.setItem("rc_pic", prof.pic); else localStorage.removeItem("rc_pic");
+      send({ t: "setPic", pic: prof.pic });
     }
-    if (name && name === localStorage.getItem("rc_name")) return $("profile-dialog").close();
-    if (name) send({ t: "rename", name });
+    if (name && name !== localStorage.getItem("rc_name")) return send({ t: "rename", name }); // closes once the server agrees
+    $("profile-dialog").close("saved");
   });
 
   // ---------- browse channels with the channel still playing ----------
@@ -5043,7 +5220,7 @@
   $("sound-close").addEventListener("click", () => openSound(false));
   $("sound-panel").addEventListener("click", (e) => e.stopPropagation());
   document.addEventListener("click", () => { if (soundOpen) openSound(false); });
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape") { openSound(false); setChat(false); } });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !document.querySelector("dialog[open]")) { openSound(false); openChannel(false); openBoard(false); setChat(false); } });
 
   // mic check: five seconds, then hear the plain mic against the radiochan voice
   let checkAudio = null;
