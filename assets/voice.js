@@ -6,7 +6,7 @@
 (() => {
   "use strict";
   const BASE = "/assets/voice/";
-  const VER = "?v=5";
+  const VER = "?v=6";
   const DEFAULTS = { ns: true, level: true, polish: true, echo: true, anon: false, clarity: false, night: false, headphones: false, whisper: false, ptt: false, micId: "", outId: "" };
   const settings = Object.assign({}, DEFAULTS);
   try { Object.assign(settings, JSON.parse(localStorage.getItem("rc_voice") || "{}")); } catch {}
@@ -16,16 +16,27 @@
   const anonOn = () => !!settings.anon && policy.anon;
 
   // Anonymous voice: a fresh random disguise every visit (never stored, so
-  // two visits can't be linked by it). Pitch and vocal-tract size move in the
-  // same direction by separate random amounts, which keeps it natural.
+  // two visits can't be linked by it). Each one is a whole new voice: a pitch
+  // level partly of its own, a squeezed pitch range, a vocal tract stretched
+  // by different amounts low and high, a tilt and two resonances of its own.
+  // Pitch and vocal-tract size still move the same way, which keeps it human.
   let disguise = null;
   function roll() {
     const r = (a, b) => a + Math.random() * (b - a);
     const deeper = disguise ? !disguise.deeper : Math.random() < 0.5;
-    const semis = r(2.6, 4.4);
-    disguise = deeper
-      ? { deeper, pitch: Math.pow(2, -semis / 12), formant: r(0.84, 0.91) }
-      : { deeper, pitch: Math.pow(2, semis / 12), formant: r(1.1, 1.17) };
+    const lo = deeper ? r(0.83, 0.9) : r(1.1, 1.19);
+    const bump = () => [r(450, 3600), (Math.random() < 0.5 ? -1 : 1) * r(1.5, 3.5), r(250, 650)];
+    disguise = {
+      deeper,
+      dir: deeper ? -1 : 1,
+      semis: r(3, 5.5),
+      abs: deeper ? r(92, 130) : r(170, 235),
+      comp: r(0.5, 0.72),
+      lo,
+      hi: Math.min(1.25, Math.max(0.78, lo * r(0.94, 1.06))),
+      tilt: r(-1.5, 1.5),
+      bumps: [bump(), bump()],
+    };
     for (const cap of live) if (cap.rewire) cap.rewire();
   }
 
@@ -110,7 +121,7 @@
           hp.connect(dry); dry.connect(dryGain); dryGain.connect(polish);
         } else hp.connect(polish);
         if (anonOn() && !disguise) roll();
-        polish.port.postMessage({ opts: { level: !!settings.level, polish: !!settings.polish, whisper: !!settings.whisper }, anon: anonOn() ? { pitch: disguise.pitch, formant: disguise.formant } : null });
+        polish.port.postMessage({ opts: { level: !!settings.level, polish: !!settings.polish, whisper: !!settings.whisper }, anon: anonOn() ? disguise : null });
       };
       src.connect(hp);
       wire();

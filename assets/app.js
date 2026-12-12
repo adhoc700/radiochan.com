@@ -3482,7 +3482,7 @@
       const off = switchRow("anonymous voice", "the host turned voice changers off in this channel", false, () => toast("voice changers are off in this channel"));
       off.classList.add("locked");
       body.appendChild(off);
-    } else body.appendChild(switchRow("anonymous voice", "changes your pitch and the shape of your voice on your device, with a new random voice each visit. a disguise, not a guarantee: your accent and wording still sound like you", !!S.anon, (v) => { RCVoice.set("anon", v); renderSound(); }));
+    } else body.appendChild(switchRow("anonymous voice", "rebuilds your voice on your device as someone else: a new pitch level and range and a reshaped voice, different every visit. it can't be undone by shifting it back, but it's a disguise, not a guarantee: your accent and wording still sound like you", !!S.anon, (v) => { RCVoice.set("anon", v); renderSound(); }));
     if (S.anon && RCVoice.policy.anon) {
       const nb = document.createElement("button");
       nb.type = "button";
