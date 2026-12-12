@@ -272,6 +272,7 @@
   }
   function setListenPaused(p) {
     listenPaused = p;
+    if (p && selfMuted && micCap) { hideMutedHint(); releaseMic(); }
     if (keepAlive) { if (p) keepAlive.pause(); else keepAlive.play().catch(() => {}); }
     rerouteAll();
     syncSubscriptions();
@@ -3454,11 +3455,14 @@
       // later, because closing it mid-sound makes the speakers hiccup
       if (pubSender) pubSender.replaceTrack(silentTrack()).catch(() => {});
       meters.delete(me);
+      if (talking) setTalking(false);
       const hold = holdMic || 1800;
       holdMic = 0;
-      setTimeout(() => { if (selfMuted) releaseMic(); }, hold);
+      setTimeout(() => { if (selfMuted) mutedListen(); }, hold);
       return;
     }
+    hideMutedHint();
+    clearTimeout(mutedTimer); clearTimeout(mutedSpeech);
     if (!pubSender) return;
     try {
       // muted a moment ago: the mic is still open, so this is an instant swap
@@ -3934,7 +3938,7 @@
   // is what gets sent.
   async function getMic() {
     const cap = await RCVoice.capture();
-    cap.onVad = (on) => setTalking(on);
+    cap.onVad = (on) => { if (selfMuted) mutedVoice(on); else setTalking(on); };
     cap.onMeter = (m) => { if (soundOpen) paintMeter(m); };
     return cap;
   }
@@ -3998,6 +4002,64 @@
     if (micCap) micCap.stop();
     micCap = null;
     if (talking) setTalking(false);
+    clearTimeout(mutedTimer); clearTimeout(mutedSpeech);
+    mutedTimer = mutedSpeech = 0;
+  }
+
+  // "you're muted": after you mute, the mic can stay open on this device for
+  // up to five minutes, sending nothing, so that if you start talking you get
+  // a quiet hint instead of talking to no one. Only real speech counts (the
+  // voice detector, not noise), and the hint comes at most every 20 seconds.
+  // Off in the sound settings, and never while listening is paused.
+  const MUTED_KEEP_MS = 5 * 60000, MUTED_SPEECH_MS = 700, MUTED_GAP_MS = 20000;
+  let mutedTimer = 0, mutedSpeech = 0, mutedHintAt = 0;
+  const mutedHintOn = () => localStorage.getItem("rc_muted_hint") !== "0";
+  function mutedListen() {
+    if (!micCap || !mutedHintOn() || listenPaused || !canTalk()) return releaseMic();
+    clearTimeout(mutedTimer);
+    mutedTimer = setTimeout(() => { if (selfMuted) releaseMic(); }, MUTED_KEEP_MS);
+  }
+  function mutedVoice(on) {
+    clearTimeout(mutedSpeech);
+    mutedSpeech = 0;
+    if (on) mutedSpeech = setTimeout(() => {
+      mutedSpeech = 0;
+      if (!selfMuted || !micCap || listenPaused || !canTalk() || Date.now() - mutedHintAt < MUTED_GAP_MS) return;
+      mutedHintAt = Date.now();
+      showMutedHint();
+    }, MUTED_SPEECH_MS);
+  }
+  let mutedTip = null;
+  function showMutedHint() {
+    const btn = $("mute-btn");
+    if (!btn || btn.hidden) return;
+    const ico = btn.querySelector(".ico") || btn;
+    const r = ico.getBoundingClientRect();
+    if (!r.width) return;
+    if (!mutedTip) {
+      mutedTip = document.createElement("div");
+      mutedTip.className = "muted-tip";
+      mutedTip.setAttribute("role", "status");
+      mutedTip.addEventListener("click", () => { hideMutedHint(); if (selfMuted) btn.click(); });
+      document.body.appendChild(mutedTip);
+    }
+    const fine = matchMedia("(pointer: fine)").matches;
+    mutedTip.textContent = fine && RCVoice.settings.ptt ? "you're muted. hold space to talk" : fine ? "you're muted. press m to talk" : "you're muted. tap to talk";
+    mutedTip.style.left = r.left + r.width / 2 + "px";
+    mutedTip.style.top = r.top - 10 + "px";
+    mutedTip.classList.remove("show");
+    void mutedTip.offsetWidth;
+    mutedTip.classList.add("show");
+    btn.classList.remove("nudge");
+    void btn.offsetWidth;
+    btn.classList.add("nudge");
+    clearTimeout(mutedTip.t);
+    mutedTip.t = setTimeout(hideMutedHint, 3500);
+  }
+  function hideMutedHint() {
+    if (mutedTip) mutedTip.classList.remove("show");
+    const btn = $("mute-btn");
+    if (btn) btn.classList.remove("nudge");
   }
 
   // A silent stand-in for the mic. While you're muted (and when you first
@@ -4683,6 +4745,11 @@
         renderSound();
       }));
     }
+    body.appendChild(switchRow("tell me when i talk while muted", "after you mute, your mic stays open on this device for up to five minutes to notice you talking. nothing is sent, but your browser's mic light stays on", localStorage.getItem("rc_muted_hint") !== "0", (v) => {
+      localStorage.setItem("rc_muted_hint", v ? "1" : "0");
+      if (!v && selfMuted && micCap) releaseMic();
+      renderSound();
+    }));
     sec("voice changer");
     if (!RCVoice.policy.anon) {
       const off = switchRow("anonymous voice", "the host turned voice changers off in this channel", false, () => toast("voice changers are off in this channel"));
