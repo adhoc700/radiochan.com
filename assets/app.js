@@ -157,12 +157,16 @@
     const chatKey = await crypto.subtle.deriveKey(info("chat"), master, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
     const worker = new Worker("/assets/e2ee-worker.js?v=2");
     worker.postMessage({ t: "key", raw: audio });
-    e2ee = { worker, chatKey, keys: null };
+    // reactions travel as 12-character tags made with this key, so the
+    // server counts them without knowing which emoji they are
+    const reactKey = await crypto.subtle.importKey("raw", await crypto.subtle.deriveBits(info("react"), master, 256), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+    e2ee = { worker, chatKey, keys: null, reactKey };
+    buildReactTags();
     // keys that change as people come and go, sealed with post-quantum X-Wing
     // (e2ee-v2.js). Until they're ready, or if they fail, the link key is used.
     const mine = e2ee;
-    import("/assets/e2ee-v2.js?v=1")
-      .then((mod) => mod.createKeys({ code: CODE, master: unb64u(KEY_B64), worker, send: (o) => send({ t: "e2e", ...o }), onChange: showE2e }))
+    import("/assets/e2ee-v2.js?v=2")
+      .then((mod) => mod.createKeys({ code: CODE, master: unb64u(KEY_B64), worker, send: (o) => send({ t: "e2e", ...o }), onChange: showE2e, onChatKeys: reopenLocked }))
       .then((k) => {
         if (e2ee !== mine) return;
         mine.keys = k;
@@ -184,6 +188,9 @@
     $("enc-voice").lastChild.textContent = info.v2
       ? " voice end-to-end encrypted with post-quantum keys that change as people come and go"
       : " voice aes-256-gcm end-to-end encrypted";
+    $("enc-chat").lastChild.textContent = info.v2
+      ? " chat, reactions and polls end-to-end encrypted with post-quantum keys"
+      : " chat aes-256-gcm end-to-end encrypted";
     let line = $("enc-code");
     if (!line) {
       line = document.createElement("div");
@@ -210,7 +217,37 @@
       e2ee.worker.postMessage({ t: "stream", op, readable, writable }, [readable, writable]);
     }
   }
+  // ---------- reactions as tags (private channels) ----------
+  const reactTag = new Map(), reactFrom = new Map(); // emoji -> tag, tag -> emoji
+  const isReactTag = (s) => /^[A-Za-z0-9_-]{12}$/.test(s);
+  async function tagOf(em) {
+    if (!reactTag.has(em)) {
+      const d = new Uint8Array(await crypto.subtle.sign("HMAC", e2ee.reactKey, new TextEncoder().encode(em)));
+      const t = b64u(d.subarray(0, 9));
+      reactTag.set(em, t); reactFrom.set(t, em);
+    }
+    return reactTag.get(em);
+  }
+  // every emoji the picker offers, worked out a few hundred at a time
+  async function buildReactTags() {
+    const list = (window.RC_EMOJI && RC_EMOJI.list) || [];
+    for (let i = 0; i < list.length; i += 300) {
+      await Promise.all(list.slice(i, i + 300).map((x) => tagOf(x[0])));
+      await new Promise((r) => setTimeout(r, 0));
+    }
+    queueChatRender();
+  }
+  // what to show for a reaction key: the emoji, or null while it's unknown
+  const reactShown = (k) => (isReactTag(k) ? reactFrom.get(k) || null : k);
+  async function sendReact(id, em) {
+    if (isPrivate && e2ee && !isReactTag(em)) em = await tagOf(em);
+    send({ t: "react", id, emoji: em });
+  }
+
+  // Chat goes out under your own chat key when everyone here can take it
+  // (e2ee-v2.js), otherwise under the link key as before.
   async function sealText(text) {
+    if (e2ee.keys) { const v2 = await e2ee.keys.sealChat(text); if (v2) return v2; }
     const iv = crypto.getRandomValues(new Uint8Array(12));
     const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, e2ee.chatKey, new TextEncoder().encode(text)));
     const out = new Uint8Array(12 + ct.length);
@@ -218,13 +255,53 @@
     return b64u(out);
   }
   // Decrypt a chat entry in place, then fill in what the server couldn't see.
+  // { text } or { missing: tag } for one sealed message
+  async function openEnc(enc, from) {
+    const v2 = e2ee.keys ? await e2ee.keys.openChat(enc, from) : null;
+    if (v2) return v2;
+    try {
+      const d = unb64u(enc);
+      return { text: new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: d.slice(0, 12) }, e2ee.chatKey, d.slice(12))) };
+    } catch {
+      // sealed with a chat key while ours were still loading
+      if (!e2ee.keys && /^Us[M-P]/.test(enc)) return { missing: "" };
+      return { text: "(couldn't decrypt this message)" };
+    }
+  }
+  // chat keys arrived: try the messages that were waiting on one
+  function reopenLocked() {
+    for (const c of chat) if (c.locked) { c.opened = false; openChat(c, false); }
+    if (pin && pin.locked) setPin(pin);
+    if (poll && poll.locked) setPoll(poll);
+  }
+  // the result of a sealed poll: the server only knew the counts
+  async function openPollRes(c) {
+    if (c.opened) return;
+    c.opened = true;
+    const s = c.poll;
+    const [q, a, b] = await Promise.all([s.qe, s.ae, s.be].map((x) => openEnc(String(x || ""), s.from)));
+    if ([q, a, b].some((r) => r.missing != null)) { c.opened = false; c.locked = true; return; }
+    const n = Array.isArray(s.n) ? s.n : [0, 0];
+    c.locked = false;
+    c.text = `poll closed: ${q.text} ${a.text} ${n[0] | 0}, ${b.text} ${n[1] | 0}`;
+    queueChatRender();
+  }
   async function openChat(c, fresh) {
+    if (c.sys && c.poll) return openPollRes(c);
     if (!c.enc || c.opened) return;
     c.opened = true;
-    try {
-      const d = unb64u(c.enc);
-      c.text = new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: d.slice(0, 12) }, e2ee.chatKey, d.slice(12)));
-    } catch { c.text = "(couldn't decrypt this message)"; }
+    const enc = c.enc;
+    const r = await openEnc(enc, c.from);
+    if (c.enc !== enc) return; // edited while this was opening
+    if (r.missing != null) {
+      c.locked = true; c.text = "";
+      // a message just sent whose key didn't reach us: ask its sender again
+      if (fresh && r.missing && e2ee.keys) setTimeout(() => { if (c.locked && c.enc === enc) e2ee.keys.needChat(r.missing); }, 2500);
+      queueChatRender();
+      return;
+    }
+    c.locked = false;
+    c.text = r.text;
     const mine = myUser();
     if (mine && c.from !== me && c.text.toLowerCase().includes("@" + mine.name.toLowerCase())) {
       c.mentions = [...(c.mentions || []), me];
@@ -247,7 +324,7 @@
     if (!KEY_B64) why = "this channel is private. open it with the full invite link from someone inside";
     else if (!canE2ee()) why = "this browser can't do end-to-end encryption, so it can't join a private channel";
     if (why) { showJoinError(why); $("join-btn").disabled = true; return false; }
-    setupE2ee().then(() => { for (const c of chat) openChat(c, false); });
+    setupE2ee().then(() => { for (const c of chat) openChat(c, false); if (poll && poll.sealed) setPoll(poll); if (pin && pin.enc && !pin.text) setPin(pin); });
     return true;
   }
 
@@ -610,7 +687,7 @@
       case "reacts": {
         const c = chat.find((x) => x.id === m.id);
         if (c) { c.reactions = m.reactions; queueChatRender(); }
-        if (m.added) floatEmoji(m.emoji, m.by);
+        if (m.added && reactShown(m.emoji)) floatEmoji(reactShown(m.emoji), m.by);
         break;
       }
       case "edit": {
@@ -620,7 +697,7 @@
           if ("yt" in m) { if (m.yt) c.yt = m.yt; else delete c.yt; }
           if ("xp" in m) { if (m.xp) c.xp = m.xp; else delete c.xp; }
           for (const o of chat) if (o.replyTo === c.id && m.text) o.replySnippet = m.text.slice(0, 80);
-          if (m.enc) { c.enc = m.enc; c.opened = false; c.text = ""; if (e2ee) openChat(c, false); }
+          if (m.enc) { c.enc = m.enc; c.opened = false; c.locked = false; c.text = ""; if (e2ee) openChat(c, false); }
           queueChatRender();
         }
         break;
@@ -730,7 +807,7 @@
         chatMsg(m.msg);
         typing.delete(m.msg.from); paintTyping();
         if (m.msg.from === me) typingSent = 0; // the next message's first key tells everyone at once
-        if (m.msg.enc && e2ee) openChat(m.msg, true);
+        if ((m.msg.enc || m.msg.poll) && e2ee) openChat(m.msg, true);
         if ((m.msg.mentions || []).includes(me) && !isBlockedMsg(m.msg)) playPing();
         break;
       case "rtc": {
@@ -1821,7 +1898,7 @@
       b.addEventListener("click", (e) => { e.stopPropagation(); row.classList.remove("show-acts"); fn(e); b.blur(); });
       acts.appendChild(b);
     };
-    act("smile", "React", (e) => { if (!me) return openTuneIn(); openPicker(e.currentTarget, (em) => send({ t: "react", id: c.id, emoji: em })); });
+    act("smile", "React", (e) => { if (!me) return openTuneIn(); openPicker(e.currentTarget, (em) => sendReact(c.id, em)); });
     act("reply", "Reply", () => startReply(c));
     if (!isMine(c)) act("flag", "Report", () => { if (!me) return openTuneIn(); if (confirmInline("report this message to the hosts?", "report")) send({ t: "reportMsg", id: c.id }); });
     if (amHost || amMod) act("pin", pin && pin.id === c.id ? "Unpin" : "Pin", () => send({ t: "pin", id: pin && pin.id === c.id ? null : c.id }));
@@ -1843,7 +1920,7 @@
     const t = document.createElement("div");
     t.className = "text";
     const stick = !c.deleted && stickerOf(c.text);
-    if (c.enc && c.text === "") t.textContent = e2ee ? "…" : "encrypted message";
+    if (c.enc && c.text === "") t.textContent = c.locked ? "sealed. its key hasn't reached you" : e2ee ? "…" : "encrypted message";
     else if (stick) { t.classList.add("sticker-line"); t.appendChild(stickerImg(stick)); }
     else {
       const shown = withEmoji(c.text);
@@ -1866,13 +1943,15 @@
       const bar = document.createElement("div");
       bar.className = "reacts";
       for (const [em, who2] of rx) {
+        const shown = reactShown(em);
+        if (!shown) continue;
         const b = document.createElement("button");
         b.type = "button";
         b.className = "react" + (who2.includes(devKey) ? " mine" : "");
-        const e1 = document.createElement("span"); e1.className = "emo"; e1.appendChild(RC.emojiImg(em));
+        const e1 = document.createElement("span"); e1.className = "emo"; e1.appendChild(RC.emojiImg(shown));
         const n1 = document.createElement("span"); n1.textContent = who2.length;
         b.append(e1, n1);
-        b.addEventListener("click", (e) => { e.stopPropagation(); if (!me) return openTuneIn(); send({ t: "react", id: c.id, emoji: em }); });
+        b.addEventListener("click", (e) => { e.stopPropagation(); if (!me) return openTuneIn(); sendReact(c.id, em); });
         bar.appendChild(b);
       }
       body.appendChild(bar);
@@ -2361,7 +2440,7 @@
     txt.appendChild(who);
     const span = document.createElement("div");
     span.className = "pin-body";
-    if (pin.enc && !pin.text) span.textContent = e2ee ? "…" : "encrypted message";
+    if (pin.enc && !pin.text) span.textContent = pin.locked ? "sealed. its key hasn't reached you" : e2ee ? "…" : "encrypted message";
     else if (stickerOf(pin.text)) { const im = stickerImg(stickerOf(pin.text)); im.classList.add("small"); span.appendChild(im); }
     else renderRich(span, withEmoji(pin.text || ""));
     txt.appendChild(span);
@@ -2371,10 +2450,10 @@
     pin = p;
     pinOpen = false;
     if (pin && pin.enc && e2ee) {
-      try {
-        const d = unb64u(pin.enc);
-        pin.text = new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: d.slice(0, 12) }, e2ee.chatKey, d.slice(12)));
-      } catch { pin.text = "(couldn't decrypt this message)"; }
+      const r = await openEnc(pin.enc, pin.from);
+      if (p !== pin) return;
+      pin.locked = r.missing != null;
+      pin.text = pin.locked ? "" : r.text;
     }
     queueChatRender();
   }
@@ -2667,7 +2746,12 @@
   const CMDS = [
     { name: "poll", staff: true, desc: "ask everyone a question with two answers",
       args: [{ key: "q", ph: "question", max: 120, req: true, grow: true }, { key: "a", ph: "yes", max: 40 }, { key: "b", ph: "no", max: 40 }],
-      run: (v) => send({ t: "poll", q: v.q, a: v.a || "yes", b: v.b || "no" }) },
+      run: (v) => {
+        const q = v.q, a = v.a || "yes", b = v.b || "no";
+        // a private channel's poll is sealed like its chat
+        if (isPrivate && e2ee) Promise.all([sealText(q), sealText(a), sealText(b)]).then(([qe, ae, be]) => send({ t: "poll", qe, ae, be }));
+        else send({ t: "poll", q, a, b });
+      } },
     { name: "endpoll", staff: true, desc: "close the poll and post the result", run: () => send({ t: "poll", end: true }) },
     { name: "timer", staff: true, desc: "start a countdown everyone can see",
       args: [{ key: "min", ph: "minutes", max: 6, req: true, num: true }],
@@ -3355,7 +3439,18 @@
 
   // ---------- poll: one card above the pinned message ----------
   let poll = null;
-  function setPoll(p) { poll = p || null; renderPoll(); }
+  async function setPoll(p) {
+    poll = p || null;
+    if (poll && poll.sealed && e2ee) {
+      const s = poll.sealed;
+      const r = await Promise.all([s.qe, s.ae, s.be].map((x) => openEnc(String(x || ""), s.from)));
+      if (p !== poll) return;
+      poll.locked = r.some((x) => x.missing != null);
+      if (poll.locked) { poll.q = "sealed. its key hasn't reached you"; poll.opts = ["…", "…"]; }
+      else { poll.q = r[0].text; poll.opts = [r[1].text, r[2].text]; }
+    }
+    renderPoll();
+  }
   function renderPoll() {
     const card = $("poll-card");
     card.hidden = !poll;
