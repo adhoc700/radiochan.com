@@ -6,6 +6,13 @@
 
   const $ = (id) => document.getElementById(id);
   const { icon, avatar, nameLine, flagEl, countryName, FLAGS } = RC;
+  // not a channel address: show the lost-signal page and run nothing else
+  if (window.RC_LOST) {
+    document.title = "nothing on this frequency · radiochan";
+    $("lost-art").appendChild(RC.staticRadio());
+    $("lost-view").hidden = false;
+    return;
+  }
   const ICE = [{ urls: "stun:stun.cloudflare.com:3478" }];
   const STAGE_MAX = 6;
   // Audio: mono Opus at 64 kbps with in-band FEC, DTX for silence, full 48 kHz band.
@@ -371,6 +378,8 @@
         // nothing to tune in to: no name field, just the way back
         $("join-view").classList.add("closed");
         $("closed-go").hidden = false;
+        if (!$("closed-art").firstChild) $("closed-art").appendChild(RC.staticRadio());
+        $("closed-art").hidden = false;
         if (browsing) showBrowse(false);
         return;
       }
@@ -424,9 +433,10 @@
     if (!t) return;
     nowTitle = t; nowFm = fm || nowFm; tidyAddress();
     paintMediaSession();
-    $("join-name").textContent = t;
+    // emoji in a title, typed on any phone or keyboard, show as the site's own
+    $("join-name").textContent = ""; RC.emojify($("join-name"), t);
     $("join-name").classList.add("quoted");
-    $("room-title").textContent = t;
+    $("room-title").textContent = ""; RC.emojify($("room-title"), t);
     $("room-title").title = t;
     const f = fm ? `${fm} FM` : "";
     $("join-fm").textContent = f;
@@ -656,8 +666,21 @@
   function myUser() { return users.find((u) => u.id === me); }
 
   // ---------- rendering ----------
+  // Everyone hears when someone steps on stage, and a smaller note when
+  // someone tunes in (left out once a channel passes 50 people).
+  let seenIds = null, seenStage = null, arriveAt = 0, stageAt = 0;
+  function joinSounds(list) {
+    const ids = new Set(list.map((u) => u.id)), stage = new Set(list.filter((u) => u.stage).map((u) => u.id));
+    const before = seenIds, beforeStage = seenStage;
+    seenIds = ids; seenStage = stage;
+    if (!before || !me || listenPaused || document.hidden && !audioCtx) return;
+    const now = Date.now();
+    if ([...stage].some((id) => id !== me && !beforeStage.has(id)) && now - stageAt > 1200) { stageAt = now; uiSound("join"); return; }
+    if (list.length <= 50 && [...ids].some((id) => id !== me && !before.has(id)) && now - arriveAt > 1500) { arriveAt = now; uiSound("arrive"); }
+  }
   function setState(m) {
     users = m.users || [];
+    joinSounds(users);
     const pk = users.map((u) => u.id + (u.pic || "")).join();
     if (pk !== picsKey) { picsKey = pk; queueChatRender(); }
     hostOnline = !!m.hostOnline;
@@ -2046,6 +2069,8 @@
       case "handUp": tone(220, 0, 0.9, 0.75); tone(277.18, 0.2, 1.2, 0.7); break;
       case "handDown": tone(277.18, 0, 0.8, 0.65); tone(220, 0.2, 1.1, 0.75); break;
       case "tick": tone(220, 0, 0.5, 0.55, 0.06); break;
+      // someone tuned in: one small, high note that rises a step
+      case "arrive": tone(392, 0, 0.55, 0.32, 0.05); tone(440, 0.09, 0.8, 0.24, 0.05); break;
       case "ping": tone(392, 0, 1.2, 1.5, 0.05); tone(523.25, 0.2, 1.8, 1.3, 0.06); tone(784, 0.2, 1.4, 0.3, 0.06); break;
       // tuning in: a slow, warm chord that opens gently
       case "tunein": tone(130.81, 0, 2.4, 0.75, 0.4); tone(196, 0.22, 2.3, 0.65, 0.4); tone(261.63, 0.44, 2.3, 0.6, 0.35); tone(329.63, 0.7, 2.6, 0.45, 0.35); break;
@@ -2689,9 +2714,16 @@
     if (descEdit && amHost) {
       const ta = document.createElement("textarea");
       ta.maxLength = DESC_MAX; ta.rows = 3; ta.value = text; ta.placeholder = "what is this channel about?";
+      // the same live formatting as the chat box: **bold** shows bold as you type
+      const dw = document.createElement("div"); dw.className = "desc-wrap";
+      const dm = document.createElement("div"); dm.className = "desc-mirror"; dm.setAttribute("aria-hidden", "true");
+      dw.append(dm, ta);
       const n = document.createElement("span"); n.className = "desc-n";
-      const paint = () => { n.textContent = `${ta.value.length} / ${DESC_MAX}`; };
-      ta.addEventListener("input", paint); paint();
+      const paint = () => {
+        n.textContent = `${ta.value.length} / ${DESC_MAX}`;
+        dm.textContent = ""; mirrorRich(dm, ta.value); dm.appendChild(document.createTextNode("\u200b")); dm.scrollTop = ta.scrollTop;
+      };
+      ta.addEventListener("input", paint); ta.addEventListener("scroll", () => { dm.scrollTop = ta.scrollTop; }); paint();
       const row = document.createElement("div"); row.className = "desc-row";
       const save = document.createElement("button"); save.type = "button"; save.className = "btn slim primary"; save.textContent = "save";
       const cancel = document.createElement("button"); cancel.type = "button"; cancel.className = "btn slim ghost"; cancel.textContent = "cancel";
@@ -2700,7 +2732,7 @@
       cancel.addEventListener("click", finish);
       ta.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); save.click(); } else if (e.key === "Escape") finish(); });
       row.append(n, cancel, save);
-      card.append(ta, row);
+      card.append(dw, row);
       setTimeout(() => ta.focus(), 0);
       return;
     }
@@ -3068,7 +3100,7 @@
   function paintMini() {
     if (!browsing) return;
     $("mini-fm").textContent = curFm ? `${curFm} fm` : "";
-    $("mini-name").textContent = nowTitle ? `\u201c${nowTitle}\u201d` : "";
+    $("mini-name").textContent = ""; if (nowTitle) RC.emojify($("mini-name"), `\u201c${nowTitle}\u201d`);
     const stage = users.filter((u) => u.stage).sort((a, b) => (b.host - a.host) || (a.since - b.since));
     const cast = $("mini-cast");
     const want = stage.map((u) => u.id + ":" + u.name + ":" + (u.pic || "")).join("|");
