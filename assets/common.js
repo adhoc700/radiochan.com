@@ -503,6 +503,8 @@
     let shown = PAGE, pager = null;
     const draw = () => {
       if (!last) return;
+      // where every card stands now, read before the list is rebuilt
+      const before = snapCards();
       const head = document.getElementById("channels-count");
       if (head) { const n = last.rooms.length; head.textContent = `${n} ${n === 1 ? "channel" : "channels"}`; }
       const q = opts.search ? opts.search.value : "";
@@ -536,7 +538,6 @@
         return;
       }
       const cur = opts.current ? opts.current() : "";
-      const before = snapCards();
       let fresh = 0;
       // Long lists are built a page at a time as you scroll.
       items.slice(0, shown).forEach((r) => {
