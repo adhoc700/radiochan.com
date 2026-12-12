@@ -1,7 +1,7 @@
-// radiochan soundboard: every built-in sound is made here, in the browser,
-// from oscillators and noise. No recordings, so nothing to license and
-// nothing to download, and every listener's browser renders it at full
-// quality (it never goes through the voice codec).
+// radiochan soundboard. Most built-in sounds are made here, in the browser,
+// from oscillators and noise; a few are short recordings from the site's own
+// folder. Either way every listener's browser plays it at full quality (it
+// never goes through the voice codec).
 (() => {
   "use strict";
   const SR = 48000;
@@ -287,16 +287,27 @@
   // Only the sounds that hold up as synthesized ones are offered. The rest
   // (airhorn, applause, drumroll, rimshot, crickets, scratch, whoosh) are
   // kept out until real recordings replace them.
-  const KEEP = ["tada", "sad trombone", "ding", "boing", "buzzer", "boom", "dun dun dun"];
-  for (let i = SOUNDS.length - 1; i >= 0; i--) if (!KEEP.includes(SOUNDS[i][0])) SOUNDS.splice(i, 1);
-  SOUNDS.sort((a, b) => KEEP.indexOf(a[0]) - KEEP.indexOf(b[0]));
-  const NAMES = SOUNDS.map((s) => s[0]);
+  // Real recordings, trimmed and levelled, stand in for the ones that didn't.
+  // Credits are in assets/sounds/CREDITS.md and on the terms page.
+  const RECORDED = { applause: "applause", laughter: "laughter", rimshot: "rimshot", nope: "nope" };
+  const KEEP = ["applause", "laughter", "rimshot", "nope", "tada", "sad trombone", "ding", "boing", "buzzer", "dun dun dun", "boom"];
+  for (let i = SOUNDS.length - 1; i >= 0; i--) if (!KEEP.includes(SOUNDS[i][0]) || RECORDED[SOUNDS[i][0]]) SOUNDS.splice(i, 1);
+  const NAMES = KEEP.filter((n) => RECORDED[n] || SOUNDS.some((s) => s[0] === n));
   const DEFAULT_KEYS = Object.fromEntries(NAMES.slice(0, 10).map((n, i) => [n, String((i + 1) % 10)]));
 
   // renders once, then plays from memory; every sound is levelled to the same peak
   const cache = new Map();
   function render(name) {
     if (cache.has(name)) return cache.get(name);
+    const OAC0 = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+    if (RECORDED[name]) {
+      const p = fetch(`/assets/sounds/${RECORDED[name]}.mp3?v=1`)
+        .then((r) => { if (!r.ok) throw new Error("missing"); return r.arrayBuffer(); })
+        .then((ab) => new Promise((res, rej) => new OAC0(2, 1, SR).decodeAudioData(ab, res, rej)));
+      cache.set(name, p);
+      p.catch(() => cache.delete(name));
+      return p;
+    }
     const def = SOUNDS.find((s) => s[0] === name);
     if (!def) return Promise.reject(new Error("no such sound"));
     const [, dur, stereo, build] = def;
