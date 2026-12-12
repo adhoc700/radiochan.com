@@ -530,7 +530,8 @@
       items.push(...main);
       if (cat && main.length && rest.length) items.push(note("more channels"));
       items.push(...rest);
-      el.textContent = "";
+      // channels still signing off stay where they are while the list is rebuilt
+      for (const c of [...el.children]) if (!c.classList.contains("rc-off") && !c.classList.contains("rc-out")) c.remove();
       if (!main.length && !rest.length) {
         const e = document.createElement("div");
         e.className = "rooms-empty";
@@ -576,7 +577,7 @@
       if (motionOff()) return m;
       const base = el.getBoundingClientRect();
       for (const c of el.querySelectorAll(":scope > .room-card")) {
-        if (c.classList.contains("rc-out")) continue;
+        if (c.classList.contains("rc-out") || c.classList.contains("rc-off")) continue;
         const b = c.getBoundingClientRect();
         m.set(c.dataset.code, { el: c, x: b.left - base.left, y: b.top - base.top, w: b.width, h: b.height });
       }
