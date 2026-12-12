@@ -230,6 +230,7 @@
   function joinNow(fromTap) {
     audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
     audioCtx.resume().catch(() => {});
+    applySink();
     if (fromTap) startBackground(); // must start inside a tap
     wantJoin = true;
     $("join-error").hidden = true;
@@ -582,7 +583,11 @@
     liveSince = m.liveSince || 0;
     render();
     if (me && (subReady || users.some((u) => u.stage && u.track && u.id !== me))) syncSubscriptions();
+    // seats moved: voices glide to their new places
+    const sk = users.filter((u) => u.stage).map((u) => u.id + (u.host ? "h" : "") + u.since).join();
+    if (sk !== seatsKey) { seatsKey = sk; if (pulled.size) rerouteAll(); }
   }
+  let seatsKey = "";
 
   let picsKey = "";
   function person(u) {
@@ -2051,7 +2056,7 @@
     if (selfMuted) {
       // nothing is sent from this instant; the device itself is let go a moment
       // later, because closing it mid-sound makes the speakers hiccup
-      if (pubSender) pubSender.replaceTrack(null).catch(() => {});
+      if (pubSender) pubSender.replaceTrack(silentTrack()).catch(() => {});
       meters.delete(me);
       setTimeout(() => { if (selfMuted) releaseMic(); }, 1800);
       return;
@@ -2318,8 +2323,30 @@
     if (talking) setTalking(false);
   }
 
+  // A silent stand-in for the mic. While you're muted (and when you first
+  // take a seat) this is what your connection carries: a trickle of empty
+  // packets, so the voice server never drops your seat's audio for being idle
+  // (it does after 30 quiet seconds), and unmuting is an instant swap with no
+  // reconnect. The real mic stays fully closed meanwhile.
+  let hush = null;
+  function silentTrack() {
+    if (hush && hush.readyState === "live") return hush;
+    hush = null;
+    try {
+      audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+      const src = audioCtx.createConstantSource();
+      src.offset.value = 0;
+      const dest = audioCtx.createMediaStreamDestination();
+      dest.channelCount = 1;
+      src.connect(dest);
+      src.start();
+      hush = dest.stream.getAudioTracks()[0];
+    } catch (e) { console.warn("no silent track", e); }
+    return hush;
+  }
+
   function releaseMic() {
-    if (pubSender) pubSender.replaceTrack(null).catch(() => {});
+    if (pubSender) pubSender.replaceTrack(silentTrack()).catch(() => {});
     closeCap();
     meters.delete(me);
   }
@@ -2353,33 +2380,36 @@
     });
   }
 
-  async function startPublishing() {
-    if (publishing) return;
+  // `reuse` is a mic that is already open (when a dropped connection is being
+  // rebuilt), so the rebuild never closes and reopens your mic.
+  async function startPublishing(reuse) {
+    if (publishing) { if (reuse && reuse !== micCap) reuse.stop(); return; }
     const mine = myUser();
-    if (mine && mine.hostMuted) return;
+    if (mine && mine.hostMuted) { if (reuse) reuse.stop(); return; }
     publishing = true;
     try {
-      let track = "audio";
+      let track = silentTrack() || "audio";
       if (!selfMuted) {
-        micCap = await getMic();
+        micCap = reuse || await getMic();
         if (!publishing) { closeCap(); return; }
         track = micCap.stream.getAudioTracks()[0];
         try { track.contentHint = "speech"; } catch {}
         watchLevel(me, micCap.stream);
-      }
+      } else if (reuse) reuse.stop();
       if (isPrivate) await setupE2ee();
-      pubPC = new RTCPeerConnection(pcConfig());
-      const tr = pubPC.addTransceiver(track, {
+      const pc = new RTCPeerConnection(pcConfig());
+      pubPC = pc;
+      const tr = pc.addTransceiver(track, {
         direction: "sendonly",
         sendEncodings: [{ maxBitrate: AUDIO_KBPS * 1000, priority: "high", networkPriority: "high" }],
       });
       pubSender = tr.sender;
       protect(tr.sender, "enc");
-      if (selfMuted) releaseMic();
-      await pubPC.setLocalDescription(await pubPC.createOffer());
-      const res = await rtc("push", { sdp: { type: "offer", sdp: pubPC.localDescription.sdp }, mid: tr.mid });
-      if (!pubPC) return;
-      await pubPC.setRemoteDescription({ type: "answer", sdp: tuneOpus(res.sdp.sdp) });
+      watchConnection(pc, healPub);
+      await pc.setLocalDescription(await pc.createOffer());
+      const res = await rtc("push", { sdp: { type: "offer", sdp: pc.localDescription.sdp }, mid: tr.mid });
+      if (pubPC !== pc) return;
+      await pc.setRemoteDescription({ type: "answer", sdp: tuneOpus(res.sdp.sdp) });
     } catch (err) {
       console.warn("publish failed", err);
       const denied = err && (err.name === "NotAllowedError" || err.name === "NotFoundError");
@@ -2397,6 +2427,61 @@
     pubSender = null;
     meters.delete(me);
   }
+
+  // ---------- self-healing connections ----------
+  // A voice connection that stalls (wifi to mobile data, a router hiccup, a
+  // laptop waking up) is rebuilt after 2.5 seconds instead of waiting the
+  // browser's 30 seconds to call it failed. Your mic stays open through it.
+  function watchConnection(pc, heal) {
+    let timer = 0;
+    const check = () => {
+      clearTimeout(timer);
+      const s = pc.connectionState || pc.iceConnectionState;
+      if (s === "failed") heal(pc);
+      else if (s === "disconnected") timer = setTimeout(() => {
+        const n = pc.connectionState || pc.iceConnectionState;
+        if (n === "disconnected" || n === "failed") heal(pc);
+      }, 2500);
+    };
+    pc.addEventListener("connectionstatechange", check);
+    pc.addEventListener("iceconnectionstatechange", check);
+  }
+  // no more than four rebuilds a minute, so a dead network can't spin
+  const heals = [];
+  function mayHeal() {
+    const now = Date.now();
+    while (heals.length && now - heals[0] > 60000) heals.shift();
+    if (heals.length >= 4) return false;
+    heals.push(now);
+    return true;
+  }
+  let healingPub = false;
+  async function healPub(pc) {
+    if (pc !== pubPC || healingPub || !publishing || !ws || ws.readyState !== 1) return;
+    if (!mayHeal()) return;
+    healingPub = true;
+    const keep = micCap;
+    micCap = null; // carried over, not closed
+    stopPublishing();
+    try {
+      const mine = myUser();
+      if (mine && mine.stage && !mine.hostMuted) await startPublishing(keep);
+      else if (keep) keep.stop();
+      rerouteAll();
+    } finally { healingPub = false; }
+  }
+  function healSub(pc) {
+    if (pc !== subPC || !ws || ws.readyState !== 1) return;
+    if (!mayHeal()) return;
+    resetSub();
+    syncSubscriptions();
+  }
+  // the network itself changed: let any stalled connection heal at once
+  window.addEventListener("online", () => {
+    for (const [pc, heal] of [[pubPC, healPub], [subPC, healSub]]) {
+      if (pc && /disconnected|failed/.test(pc.connectionState || pc.iceConnectionState)) heal(pc);
+    }
+  });
 
   // ---------- listening ----------
   // The SFU session is created right before the first pull, because an SFU
@@ -2423,17 +2508,18 @@
       const name = midToTrack.get(ev.transceiver.mid);
       const p = name && pulled.get(name);
       if (!p) return;
-      try { ev.receiver.playoutDelayHint = 0.05; } catch {}
+      // a 50 ms floor under the jitter buffer: steady speech on uneven
+      // networks for a few milliseconds of extra delay
+      try { if ("jitterBufferTarget" in ev.receiver) ev.receiver.jitterBufferTarget = 50; else ev.receiver.playoutDelayHint = 0.05; } catch {}
       const stream = new MediaStream([ev.track]);
       p.stream = stream;
       p.audio.srcObject = stream;
+      sinkTo(p.audio);
       p.audio.play().catch(() => { $("sound-btn").hidden = false; });
       applyVolume(p);
       watchLevel(p.speaker, stream);
     };
-    subPC.onconnectionstatechange = () => {
-      if (subPC && subPC.connectionState === "failed") { resetSub(); syncSubscriptions(); }
-    };
+    watchConnection(subPC, healSub);
     subReady = rtc("subSession", {});
     return subReady;
   }
@@ -2499,10 +2585,52 @@
   const DUCK = 0.2; // about -14 dB
   let bus = null;
 
+  // While you're on stage without headphones, voices stay on the plain path
+  // so the browser's echo cancellation can hear them.
+  function safeForFx() {
+    const mine = myUser();
+    return !(mine && mine.stage) || RCVoice.settings.headphones;
+  }
   function fxOn() {
     const s = RCVoice.settings;
-    const mine = myUser();
-    return (s.clarity || s.night) && (!(mine && mine.stage) || s.headphones);
+    return (s.clarity || s.night) && safeForFx();
+  }
+
+  // ---------- seat-placed voices ----------
+  // Each speaker is heard from where their seat is, left to right across the
+  // stage. Two voices talking at once stay apart instead of piling into one
+  // point, which is what lets ears follow both (the cocktail party effect).
+  // The far ear is only ever turned down, never anything turned up, so the
+  // middle seat is exactly as loud as before. With headphones on, the far ear
+  // also hears the voice a fraction of a millisecond later, the cue a real
+  // head uses most, so voices sit outside the head instead of inside it.
+  function spatialOn() {
+    return !!RCVoice.settings.spatial && safeForFx() && !!(audioCtx && audioCtx.createChannelMerger);
+  }
+  function seatPos(uid) {
+    const seats = users.filter((u) => u.stage).sort((a, b) => (b.host - a.host) || (a.since - b.since));
+    const n = seats.length, i = seats.findIndex((u) => u.id === uid);
+    if (n < 2 || i < 0) return 0;
+    const w = Math.min(0.6, 0.3 + 0.1 * (n - 2)); // more seats, wider stage
+    return -w + (2 * w * i) / (n - 1);
+  }
+  function placer() {
+    const ctx = audioCtx;
+    const l = ctx.createGain(), r = ctx.createGain();
+    const dl = ctx.createDelay(0.01), dr = ctx.createDelay(0.01);
+    const merge = ctx.createChannelMerger(2);
+    l.connect(dl); dl.connect(merge, 0, 0);
+    r.connect(dr); dr.connect(merge, 0, 1);
+    return { l, r, dl, dr, merge, nodes: [l, r, dl, dr, merge] };
+  }
+  function place(pl, x, binaural) {
+    const t = audioCtx.currentTime;
+    const far = 1 - 0.75 * Math.abs(x); // 0.6 -> -5 dB on the far side
+    pl.l.gain.setTargetAtTime(x > 0 ? far : 1, t, 0.08);
+    pl.r.gain.setTargetAtTime(x < 0 ? far : 1, t, 0.08);
+    const itd = binaural ? 0.0006 * Math.abs(x) : 0; // up to 0.36 ms
+    pl.dl.delayTime.setTargetAtTime(x > 0 ? itd : 0, t, 0.08);
+    pl.dr.delayTime.setTargetAtTime(x < 0 ? itd : 0, t, 0.08);
   }
 
   function ducked(uid) {
@@ -2537,6 +2665,7 @@
 
   function unroute(p) {
     clearInterval(p.ramp);
+    if (p.pl) { for (const n of p.pl.nodes) { try { n.disconnect(); } catch {} } p.pl = null; }
     if (p.gain) { try { p.gain.disconnect(); } catch {} p.gain = null; }
     if (p.src) { try { p.src.disconnect(); } catch {} p.src = null; }
     p.out = null;
@@ -2545,8 +2674,9 @@
   function applyVolume(p) {
     const v = listenPaused ? 0 : (vols.has(p.speaker) ? vols.get(p.speaker) : 1) * (ducked(p.speaker) ? DUCK : 1);
     const fx = fxOn();
+    const spatial = spatialOn();
     clearInterval(p.ramp);
-    if (!fx && v <= 1) {
+    if (!fx && !spatial && v <= 1) {
       if (p.gain) unroute(p);
       p.audio.muted = false;
       // glide over ~150 ms so a turn-down never clicks
@@ -2566,12 +2696,27 @@
     if (!p.gain) {
       p.src = audioCtx.createMediaStreamSource(p.stream);
       p.gain = audioCtx.createGain();
+      // fold to one channel, so placing it is exact
+      p.gain.channelCount = 1; p.gain.channelCountMode = "explicit"; p.gain.channelInterpretation = "speakers";
       p.gain.gain.value = v;
       p.src.connect(p.gain);
       p.out = null;
     }
     const out = fx ? bus.input : audioCtx.destination;
-    if (p.out !== out) { try { p.gain.disconnect(); } catch {} p.gain.connect(out); p.out = out; }
+    const wantPl = spatial;
+    if (!!p.pl !== wantPl) {
+      try { p.gain.disconnect(); } catch {}
+      if (p.pl) { for (const n of p.pl.nodes) { try { n.disconnect(); } catch {} } p.pl = null; }
+      if (wantPl) { p.pl = placer(); p.gain.connect(p.pl.l); p.gain.connect(p.pl.r); }
+      p.out = null;
+    }
+    if (p.out !== out) {
+      const tail = p.pl ? p.pl.merge : p.gain;
+      try { tail.disconnect(); } catch {}
+      tail.connect(out);
+      p.out = out;
+    }
+    if (p.pl) place(p.pl, seatPos(p.speaker), !!RCVoice.settings.headphones);
     p.gain.gain.setTargetAtTime(v, audioCtx.currentTime, 0.05);
     p.audio.muted = true;
   }
@@ -2591,6 +2736,107 @@
     meters.clear();
   }
 
+  // ---------- where sound comes out ----------
+  function sinkTo(el) {
+    const id = RCVoice.settings.outId || "";
+    if (el && el.setSinkId && el.sinkId !== id) el.setSinkId(id).catch(() => {});
+  }
+  function applySink() {
+    for (const p of pulled.values()) sinkTo(p.audio);
+    try { if (checkAudio) sinkTo(checkAudio); } catch {} // not set up yet on first load
+    const id = RCVoice.settings.outId || "";
+    if (audioCtx && audioCtx.setSinkId && audioCtx.sinkId !== id) audioCtx.setSinkId(id).catch(() => {});
+  }
+  const canPickOut = typeof HTMLMediaElement !== "undefined" && "setSinkId" in HTMLMediaElement.prototype;
+
+  // Plugging in a headset mid-talk: if you haven't picked a mic, yours moves
+  // to the new default device by itself, the way a phone call does.
+  let defaultMic = "";
+  async function defaultMicKey() {
+    try {
+      const all = await navigator.mediaDevices.enumerateDevices();
+      const d = all.find((x) => x.kind === "audioinput" && x.deviceId === "default");
+      return d ? d.groupId + d.label : "";
+    } catch { return ""; }
+  }
+  if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) {
+    defaultMicKey().then((k) => (defaultMic = k));
+    navigator.mediaDevices.addEventListener("devicechange", async () => {
+      const k = await defaultMicKey();
+      const moved = k && defaultMic && k !== defaultMic;
+      defaultMic = k;
+      if (moved && !RCVoice.settings.micId && micCap) { reopenMic(); toast("switched to your new mic"); }
+      if (soundOpen) renderSound();
+    });
+  }
+
+  // ---------- connection quality ----------
+  // Read from the browser's own counters for your voice connections: round
+  // trip to the voice server, packets lost on the way in and on the way out,
+  // and the jitter the network adds.
+  const statPrev = new WeakMap();
+  let net = null;
+  let upBad = 0, upWarnedAt = 0;
+  async function readNet() {
+    const o = { rtt: 0, loss: null, jitter: null, up: null };
+    for (const [kind, pc] of [["sub", subPC], ["pub", pubPC]]) {
+      if (!pc) continue;
+      let rep;
+      try { rep = await pc.getStats(); } catch { continue; }
+      let lost = 0, recv = 0, jit = 0, nj = 0;
+      rep.forEach((r) => {
+        if (r.type === "candidate-pair" && r.state === "succeeded" && (r.nominated || r.selected) && r.currentRoundTripTime) o.rtt = Math.max(o.rtt, r.currentRoundTripTime * 1000);
+        if (kind === "sub" && r.type === "inbound-rtp" && (r.kind || r.mediaType) === "audio") {
+          lost += Math.max(0, r.packetsLost || 0); recv += r.packetsReceived || 0;
+          if (r.jitter != null) { jit = Math.max(jit, r.jitter); nj++; }
+        }
+        if (kind === "pub" && r.type === "remote-inbound-rtp" && (r.kind || r.mediaType) === "audio") {
+          if (r.fractionLost != null) o.up = r.fractionLost;
+          if (r.roundTripTime) o.rtt = Math.max(o.rtt, r.roundTripTime * 1000);
+        }
+      });
+      if (kind === "sub") {
+        const pv = statPrev.get(pc) || { lost: 0, recv: 0 };
+        const dl = lost - pv.lost, dr = recv - pv.recv;
+        statPrev.set(pc, { lost, recv });
+        if (dl + dr >= 20) o.loss = dl / (dl + dr);
+        if (nj) o.jitter = jit * 1000;
+      }
+    }
+    return o;
+  }
+  function gradeNet(o) {
+    const loss = Math.max(o.loss || 0, o.up || 0);
+    if (loss > 0.06 || o.rtt > 400 || (o.jitter || 0) > 60) return "poor";
+    if (loss > 0.02 || o.rtt > 180 || (o.jitter || 0) > 30) return "fair";
+    return "good";
+  }
+  function paintNet() {
+    const el = $("net-line");
+    if (!el) return;
+    if (!net || (!subPC && !pubPC)) { el.textContent = "connection: waiting for voices"; el.dataset.grade = ""; return; }
+    const loss = Math.max(net.loss || 0, net.up || 0);
+    const bits = [`connection ${net.grade}`];
+    if (net.rtt) bits.push(`${Math.round(net.rtt)} ms to the voice server`);
+    bits.push(loss < 0.001 ? "no audio lost" : `${(loss * 100).toFixed(loss < 0.1 ? 1 : 0)}% audio lost`);
+    el.textContent = bits.join(" · ");
+    el.dataset.grade = net.grade;
+  }
+  setInterval(async () => {
+    const speaking = publishing && !selfMuted;
+    if (!me || (!soundOpen && !speaking)) return;
+    const o = await readNet();
+    o.grade = gradeNet(o);
+    net = o;
+    if (soundOpen) paintNet();
+    // your voice is breaking up on its way out: say so once, with the fix
+    if (speaking && o.up != null && o.up > 0.08) upBad++; else upBad = 0;
+    if (upBad >= 3 && Date.now() - upWarnedAt > 180000) {
+      upWarnedAt = Date.now();
+      toast("your connection is dropping some of your voice. a wired connection or moving closer to the wifi will help");
+    }
+  }, 2000);
+
   // ---------- sound panel ----------
   // Always one tap away at the top: switches for your own voice, for how you
   // hear others, a mic check, and (hosts) one voice at a time.
@@ -2604,7 +2850,8 @@
   const HEAR = [
     ["clarity", "clarity boost", "lifts consonants so words are easier to follow"],
     ["night", "night mode", "evens out loud and quiet moments"],
-    ["headphones", "i'm wearing headphones", "keeps the two above on while you're on stage"],
+    ["spatial", "seat-placed voices", "hear each speaker from where their seat is, so two people talking at once stay easy to tell apart"],
+    ["headphones", "i'm wearing headphones", "keeps these on while you're on stage, and places voices outside your head"],
   ];
 
   function switchRow(label, desc, on, fn) {
@@ -2632,6 +2879,44 @@
     body.textContent = "";
     const sec = (title) => { const h = document.createElement("div"); h.className = "sound-sec"; h.textContent = title; body.appendChild(h); };
     const S = RCVoice.settings;
+
+    const nl = document.createElement("div");
+    nl.className = "net-line";
+    nl.id = "net-line";
+    body.appendChild(nl);
+    paintNet();
+
+    sec("devices");
+    const pick = (label, kind, key) => {
+      const sel = document.createElement("select");
+      sel.className = "dev-select";
+      const def = document.createElement("option");
+      def.value = ""; def.textContent = "system default";
+      sel.appendChild(def);
+      sel.value = "";
+      field(label, sel);
+      navigator.mediaDevices.enumerateDevices().then((all) => {
+        let n = 0;
+        for (const d of all) {
+          if (d.kind !== kind || d.deviceId === "default" || d.deviceId === "communications" || !d.deviceId) continue;
+          const o = document.createElement("option");
+          o.value = d.deviceId;
+          o.textContent = (d.label || `${kind === "audioinput" ? "microphone" : "speaker"} ${++n}`).toLowerCase();
+          sel.appendChild(o);
+        }
+        sel.value = S[key] && [...sel.options].some((o) => o.value === S[key]) ? S[key] : "";
+      }).catch(() => {});
+      sel.addEventListener("click", (e) => e.stopPropagation());
+      sel.addEventListener("change", () => {
+        RCVoice.set(key, sel.value);
+        if (key === "micId") reopenMic(); else applySink();
+      });
+    };
+    const field = (label, el) => { const l = document.createElement("label"); l.className = "set-field"; const sp = document.createElement("span"); sp.textContent = label; l.append(sp, el); body.appendChild(l); };
+    if (navigator.mediaDevices && navigator.mediaDevices.enumerateDevices) {
+      pick("microphone", "audioinput", "micId");
+      if (canPickOut) pick("speakers or headphones", "audiooutput", "outId");
+    }
 
     sec("your voice");
     const meter = document.createElement("div");
@@ -2672,7 +2957,7 @@
       }));
     }
     const mine = myUser();
-    if ((S.clarity || S.night) && mine && mine.stage && !S.headphones) {
+    if ((S.clarity || S.night || S.spatial) && mine && mine.stage && !S.headphones) {
       const n = document.createElement("div");
       n.className = "sound-note";
       n.textContent = "paused while you're on stage so your mic doesn't pick up an echo. tick headphones to keep them on";
@@ -2759,6 +3044,7 @@
     if (checkAudio) { checkAudio.pause(); checkAudio = null; }
     for (const b of $("mic-check").querySelectorAll(".btn")) b.classList.remove("on");
     checkAudio = new Audio(url);
+    sinkTo(checkAudio);
     btn.classList.add("on");
     checkAudio.onended = () => btn.classList.remove("on");
     checkAudio.play().catch(() => {});
