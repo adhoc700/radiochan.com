@@ -53,7 +53,7 @@
   // addressing) with the same sound, for 20 ms more delay.
   const SEND_PTIME = 40;
 
-  const CODE = ((location.pathname.match(/^\/(?:room|channel)\/([a-z0-9]{3,12})/) || [])[1] || "main").toLowerCase();
+  const CODE = ((location.pathname.match(/^\/(?:room|channel)\/([a-z0-9]{3,12}(?![a-z0-9.])|\d{2,3}\.\d)/) || [])[1] || "main").toLowerCase();
   // Private channels: the key is the #k=... part of the invite link.
   const KEY_B64 = (location.hash.match(/[#&]k=([A-Za-z0-9_-]{43})/) || [])[1] || "";
   // the link people share: it goes through the room server, which adds the preview card and forwards here
