@@ -1,7 +1,8 @@
 // radiochan voice polish. Runs on the speaker's own device, after noise
 // removal: denoise depth matched to the room, speech-gated auto level, auto
 // tone, pop guard, de-esser, compressor, a look-ahead silence gate and a
-// look-ahead limiter. Whisper mode retunes it for soft, close voices.
+// look-ahead limiter, plus a regrown top end for mics that cut it off.
+// Whisper mode retunes it for soft, close voices.
 // Everything is per-sample maths, no network, no models.
 (function (root) {
   "use strict";
@@ -121,6 +122,7 @@
       // denoise depth (needs the untouched mic on a second input)
       this.rawMs = 0; this.rawFloorDb = -70; this.rawK = 0; this.rawMix = 0; this.rawTarget = 0;
       this.trace = 0.063; this.hasRaw = false;
+      this.bwe = null; // made on first use (the class is defined further down)
       // silence gate
       this.ga = Math.round((fs * GATE_AHEAD_MS) / 1000);
       this.gdl = new Float32Array(this.ga); this.gi = 0;
@@ -141,6 +143,7 @@
       const isSpeech = whisper ? d > Math.max(this.floorDb + 8, -68) : d > Math.max(this.floorDb + 10, -52);
       if (isSpeech) { this.hang = 12; this.vadHang = 35; this.gHold = Math.round((this.fs * GATE_HOLD_MS * (whisper ? 1.8 : 1)) / 1000); } else { if (this.hang > 0) this.hang--; if (this.vadHang > 0) this.vadHang--; }
       this.speech = isSpeech;
+      if (this.bwe) this.bwe.judge(isSpeech);
       const v = this.vadHang > 0;
       if (v !== this.vad) { this.vad = v; if (this.report) this.report({ vad: v }); }
 
@@ -221,6 +224,8 @@
     process(buf, raw) {
       const n = buf.length, polish = this.opts.polish, nb = BANDS.length;
       this.hasRaw = !!raw;
+      if (this.opts.bwe !== false && !this.bwe) this.bwe = new Bwe(this.fs);
+      const bwe = this.opts.bwe !== false ? this.bwe : null;
       const gate = this.opts.gate !== false;
       const hold = Math.round((this.fs * GATE_HOLD_MS * (this.opts.whisper ? 1.8 : 1)) / 1000);
       // whisper mode: a gentler, lower compressor, so soft detail keeps its shape
@@ -239,6 +244,8 @@
           const m = this.rawMix;
           x = (1 - m) * x + (m > this.trace ? m : this.trace) * r;
         }
+        // a missing top end, regrown (judged on the untouched mic when there is one)
+        if (bwe) { bwe.listen(raw ? raw[s] || 0 : x); x = bwe.run(x); }
         // measure
         this.fms += x * x;
         const k = this.k2.run(this.k1.run(x));
@@ -321,6 +328,105 @@
   }
 
   root.RadiochanPolish = Polish;
+
+  // ---------- bandwidth extension ----------
+  // Bluetooth headsets and some built-in mics send only the voice below about
+  // 8 kHz (or 4 kHz on older headsets): the s, t and air above it are simply
+  // missing, which is what makes them sound dull and "on the phone". This
+  // notices the missing top (a cliff far steeper than any voice) and grows a
+  // new one from the octave just below: that octave is shifted up, keeping
+  // its exact rhythm, so every s and t gets its sparkle back, then shaped to
+  // fall off the way a real voice does. It costs no data: the codec spends
+  // the same bits, just across the whole band.
+  const HA = [0.6923878, 0.9360654322959, 0.988229522686, 0.9987488452737].map((a) => a * a);
+  const HB = [0.4021921162426, 0.856171088242, 0.9722909545651, 0.9952884791278].map((a) => a * a);
+  class Allpass {
+    constructor(c) { this.c = c; this.s = new Float64Array(c.length * 4); }
+    run(x) {
+      const c = this.c, s = this.s;
+      for (let i = 0, j = 0; i < c.length; i++, j += 4) {
+        const y = c[i] * (x + s[j + 3]) - s[j + 1];
+        s[j + 1] = s[j]; s[j] = x; s[j + 3] = s[j + 2]; s[j + 2] = y; x = y;
+      }
+      return x;
+    }
+  }
+  // the cliff, the two bands it's judged between ([from, to] Hz), and the
+  // extension's gains
+  const BWE_MODES = {
+    wb: { fc: 7600, lo: [5400, 7300], hi: [8500, 11000], g: [0.5, 0.22] },
+    nb: { fc: 3500, lo: [2300, 3300], hi: [4300, 6000], g: [0.45, 0.2] },
+  };
+  // steep band: 8th or 16th-order high-pass then 4th-order low-pass (a voice's own
+  // slope must not leak into the band above a cliff)
+  class Band {
+    constructor(fs, lo, hi, n) {
+      this.f = [];
+      for (let i = 0; i < n; i++) for (const q of [0.51, 0.6, 0.9, 2.56]) this.f.push(new Biquad().set("high", fs, lo, q));
+      for (const q of [0.54, 1.31]) this.f.push(new Biquad().set("low", fs, hi, q));
+    }
+    run(x) { const f = this.f; for (let i = 0; i < f.length; i++) x = f[i].run(x); return x; }
+  }
+  class Bwe {
+    constructor(fs) {
+      this.fs = fs;
+      this.det = {};
+      for (const k of Object.keys(BWE_MODES)) {
+        const m = BWE_MODES[k];
+        this.det[k] = { lo: new Band(fs, m.lo[0], m.lo[1], 1), hi: new Band(fs, m.hi[0], m.hi[1], 2), eLo: 0, eHi: 0, aLo: 0, aHi: 0 };
+      }
+      this.mode = null; this.frames = 0; this.mix = 0;
+      this.ia = new Allpass(HA); this.ib = new Allpass(HB); this.d1 = 0;
+      this.ph = 0;
+      this.setup("wb");
+    }
+    setup(k) {
+      const m = BWE_MODES[k], fs = this.fs;
+      this.cfg = m;
+      this.src1 = new Biquad().set("high", fs, m.fc / 2, 0.54); this.src2 = new Biquad().set("high", fs, m.fc / 2, 1.31);
+      this.out1 = new Biquad().set("high", fs, m.fc, 0.54); this.out2 = new Biquad().set("high", fs, m.fc, 1.31);
+      this.dph = (2 * Math.PI * (m.fc / 2)) / fs;
+    }
+    // input level, per sample, for the cliff test (only fed while someone talks)
+    listen(x) {
+      for (const k in this.det) { const d = this.det[k]; const a = d.lo.run(x), b = d.hi.run(x); d.eLo += a * a; d.eHi += b * b; }
+    }
+    // once per 10 ms frame of speech
+    judge(speech) {
+      for (const k in this.det) {
+        const d = this.det[k];
+        if (speech) { const r = 0.01; d.aLo += r * (d.eLo - d.aLo); d.aHi += r * (d.eHi - d.aHi); }
+        d.eLo = 0; d.eHi = 0;
+      }
+      if (!speech) return;
+      if (++this.frames < 250) return; // 2.5 s of talking first
+      const ratio = (k) => { const d = this.det[k]; return 10 * Math.log10((d.aHi + 1e-15) / (d.aLo + 1e-15)); };
+      let want = null;
+      if (ratio("nb") < -26 && this.det.nb.aLo > 1e-9) want = "nb";
+      else if (ratio("wb") < -26 && this.det.wb.aLo > 1e-9) want = "wb";
+      if (this.mode && !want) {
+        // stay on unless the top is clearly back (a different mic)
+        if (ratio(this.mode) < -20) want = this.mode;
+      }
+      if (want !== this.mode) {
+        if (want && want !== this.mode) this.setup(want);
+        this.mode = want;
+      }
+    }
+    run(x) {
+      const tgt = this.mode ? 1 : 0;
+      this.mix += (tgt - this.mix) * 2e-5; // about a second to fade in or out
+      if (this.mix < 1e-4 && !this.mode) return x;
+      const src = this.src2.run(this.src1.run(x));
+      const i = this.d1; this.d1 = this.ia.run(src); const q = this.ib.run(src);
+      this.ph += this.dph; if (this.ph > 2 * Math.PI) this.ph -= 2 * Math.PI;
+      const c1 = Math.cos(this.ph), s1 = Math.sin(this.ph), c2 = c1 * c1 - s1 * s1, s2 = 2 * s1 * c1;
+      const g = this.cfg.g;
+      const up = g[0] * (i * c1 + q * s1) + g[1] * (i * c2 + q * s2);
+      return x + this.mix * this.out2.run(this.out1.run(up));
+    }
+  }
+  root.RadiochanBwe = Bwe;
 
   // ---------- anonymous voice ----------
   // A phase vocoder that rebuilds the voice as a different person rather than
