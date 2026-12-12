@@ -17,7 +17,7 @@
   <script src="/assets/route.js?v=5"></script>
   <link rel="preconnect" href="https://api.radiochan.com" crossorigin>
   <link rel="preconnect" href="https://api.openverse.org" crossorigin>
-  <link rel="stylesheet" href="/assets/style.css?v=83">
+  <link rel="stylesheet" href="/assets/style.css?v=84">
 </head>
 <body>
   <div id="boot" class="boot" aria-live="polite"><div class="boot-dial"><i></i><i></i><i></i><span class="boot-core"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="2"/><path d="M16.24 7.76a6 6 0 0 1 0 8.49"/><path d="M7.76 16.24a6 6 0 0 1 0-8.49"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/><path d="M4.93 19.07a10 10 0 0 1 0-14.14"/></svg></span></div><div class="boot-text">tuning in</div></div>
@@ -135,22 +135,51 @@
     <button type="button" id="mini-leave" class="icon-btn mini-btn leave-red" aria-label="Leave channel" title="leave channel"><i data-icon="leave" data-size="17"></i></button>
   </div>
 
-  <dialog id="profile-dialog" class="dialog">
+  <dialog id="profile-dialog" class="dialog prof-dialog">
     <form id="profile-form" method="dialog" autocomplete="off">
-      <h2>profile</h2>
-      <label for="profile-name">Display name</label>
-      <input id="profile-name" maxlength="20" required>
-      <label>Picture</label>
-      <div class="prof-pic-row"><div id="profile-pic"></div><span class="muted">pick one below, it shows next to your name everywhere</span><button type="button" id="profile-nopic" class="btn ghost slim" hidden>use my initial</button></div>
-      <div id="profile-zoom-row" class="prof-zoom-row" hidden><span>zoom</span><input type="range" id="profile-zoom" min="100" max="300" step="5" value="100" aria-label="Zoom"><span class="muted">drag the picture to move it</span></div>
-      <div id="profile-pics"></div>
-      <div class="bio-head"><label for="profile-bio">Bio</label><span id="profile-bio-count" class="bio-count">0/160</span></div>
-      <textarea id="profile-bio" class="prof-bio" rows="3" maxlength="160" placeholder="a line or two about you, shown when someone opens your profile"></textarea>
-      <p class="muted" style="font-size:.85rem">kept in this browser and used in every channel. your flag comes from your connection and can't be changed</p>
-      <p id="profile-error" class="error" hidden></p>
-      <div class="row">
-        <button value="cancel" formnovalidate class="btn ghost">Cancel</button>
-        <button value="save" class="btn primary"><i data-icon="check"></i> Save</button>
+      <div id="pe-main" class="pe-view">
+        <div class="pe-card">
+          <button type="button" id="pe-banner" class="pe-banner" aria-label="Change banner"><span id="pe-banner-fill" class="banner-fill"></span><span class="pe-hint"><i data-icon="pencil" data-size="14"></i></span></button>
+          <button type="button" id="pe-pic" class="pe-pic" aria-label="Change picture"><span id="profile-pic"></span><span class="pe-cam"><i data-icon="pencil" data-size="16"></i></span></button>
+          <div class="pe-body">
+            <label class="pe-field pe-name-wrap" title="click to edit your name">
+              <input id="profile-name" class="pe-name" maxlength="20" required spellcheck="false" aria-label="Display name">
+              <span id="pe-flag" class="pe-flag"></span>
+              <i data-icon="pencil" data-size="13" class="pe-pen"></i>
+            </label>
+            <label class="pe-field pe-bio-wrap" title="click to edit your bio">
+              <textarea id="profile-bio" class="pe-bio" rows="1" maxlength="160" placeholder="add a bio" aria-label="Bio"></textarea>
+              <span id="profile-bio-count" class="bio-count">0/160</span>
+            </label>
+          </div>
+        </div>
+        <p class="pe-note muted">kept in this browser and used in every channel. your flag comes from your connection</p>
+        <p id="profile-error" class="error" hidden></p>
+        <div class="row">
+          <button value="cancel" formnovalidate class="btn ghost">Cancel</button>
+          <button value="save" class="btn primary"><i data-icon="check"></i> Save</button>
+        </div>
+      </div>
+      <div id="pe-pick" class="pe-view" hidden>
+        <div class="pe-top"><button type="button" class="icon-btn pe-back" aria-label="Back"><i data-icon="back" data-size="16"></i></button><h2 id="pe-pick-title">choose a picture</h2><button type="button" id="pe-reframe" class="btn ghost slim">reframe</button><button type="button" id="pe-none" class="btn ghost slim">remove</button></div>
+        <div id="pe-swatches" class="pe-swatches" hidden></div>
+        <div id="profile-pics"></div>
+      </div>
+      <div id="pe-crop" class="pe-view" hidden>
+        <div class="pe-top"><button type="button" class="icon-btn pe-back" aria-label="Back"><i data-icon="back" data-size="16"></i></button><h2>frame it</h2><span></span></div>
+        <div id="pe-frame" class="pe-frame"><div id="pe-stage" class="pe-stage"></div></div>
+        <div class="pe-tools">
+          <i data-icon="image" data-size="13" class="pe-zs"></i>
+          <input type="range" id="pe-zoom" min="100" max="300" step="1" value="100" aria-label="Zoom">
+          <i data-icon="image" data-size="19" class="pe-zl"></i>
+          <button type="button" id="pe-rot" class="icon-btn" aria-label="Rotate" title="rotate"><i data-icon="rotate" data-size="16"></i></button>
+          <button type="button" id="pe-reset" class="icon-btn" aria-label="Reset" title="reset"><i data-icon="undo" data-size="16"></i></button>
+        </div>
+        <p class="pe-note muted">drag to move, scroll or pinch to zoom</p>
+        <div class="row">
+          <button type="button" id="pe-crop-cancel" class="btn ghost">Cancel</button>
+          <button type="button" id="pe-crop-ok" class="btn primary"><i data-icon="check"></i> Apply</button>
+        </div>
       </div>
     </form>
   </dialog>
@@ -244,12 +273,12 @@
   <div id="audio-sink" hidden></div>
 
   <script src="/assets/config.js?v=16"></script>
-  <script src="/assets/common.js?v=54"></script>
+  <script src="/assets/common.js?v=55"></script>
   <script src="/assets/emoji.js?v=2"></script>
   <script src="/assets/pics.js?v=2"></script>
   <script src="/assets/voice.js?v=32"></script>
   <script src="/assets/soundboard.js?v=4"></script>
   <script src="/assets/dm.js?v=2"></script>
-  <script src="/assets/app.js?v=85"></script>
+  <script src="/assets/app.js?v=86"></script>
 </body>
 </html>
