@@ -140,7 +140,7 @@
   let talking = false;
   let talkTimer = 0;
   let unread = 0;
-  let selfMuted = false;
+  let selfMuted = true; // the mic starts off whenever you take a seat
   let publishing = false;
 
   let subPC = null;
@@ -1344,9 +1344,11 @@
     ml.className = "dock-label";
     ml.textContent = hm ? "muted by host" : selfMuted ? "unmute" : "mute";
     mb.append(icon(selfMuted || hm ? "micOff" : "mic", 22), ml);
+    // muted: the quiet grey disc, like copy link. live: white
     mb.classList.toggle("live", !selfMuted && !hm);
+    mb.classList.toggle("muted", selfMuted || !!hm);
     mb.disabled = !!hm;
-    mb.classList.toggle("on", selfMuted || !!hm);
+    mb.title = hm ? "muted by host" : selfMuted ? "unmute (m)" : "mute (m)";
     $("one-voice-tag").hidden = !oneVoice;
     renderGap();
     if (browsing && !me) exitBrowse();
