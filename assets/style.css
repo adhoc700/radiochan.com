@@ -1541,3 +1541,110 @@ body.browsing .toast { bottom: calc(118px + env(safe-area-inset-bottom, 0px)); }
 .dev-select { width: 100%; text-overflow: ellipsis; }
 .sound-tip { font-size: .72rem; color: var(--muted); padding: .2rem .6rem .1rem; }
 .pfp .badge.weak { left: -3px; right: auto; bottom: -3px; top: auto; width: 24px; height: 24px; background: rgba(12,10,11,.9); color: #fff; border: 2px solid var(--blood-hi); }
+
+/* ---------- v55: picture marks, roles, colour picker ---------- */
+/* marks on a picture float on it: no dark rings around them, just a soft
+   shadow and a hairline edge, so they read on any picture or theme */
+.pfp .badge, .pfp .badge.muted, .pfp .badge.hand, .pfp .badge.weak {
+  border: 0;
+  box-shadow: 0 0 0 1px rgba(255,255,255,.14) inset, 0 2px 8px rgba(0,0,0,.45), 0 0 1px rgba(0,0,0,.6);
+}
+.pfp .badge.fresh { animation: mark-in .26s cubic-bezier(.2,.9,.3,1.25); }
+@keyframes mark-in { from { transform: scale(.4); opacity: 0; } }
+.pfp .badge.muted { right: 2px; top: 2px; width: 28px; height: 28px; background: linear-gradient(160deg, #d62c34, #8f1015); color: #fff; }
+.pfp .badge.muted svg { width: 15px; height: 15px; }
+.pfp .badge.hand { right: 2px; top: 2px; width: 30px; height: 30px; background: linear-gradient(160deg, #fff, #e6e1e3); color: #0b0a0b; }
+.pfp .badge.hand svg { width: 16px; height: 16px; }
+.pfp .badge.weak { left: 2px; top: 2px; bottom: auto; right: auto; width: 24px; height: 24px; background: rgba(18,15,17,.55); -webkit-backdrop-filter: blur(8px) saturate(1.4); backdrop-filter: blur(8px) saturate(1.4); color: #ffb3b5; }
+.audience-wrap .pfp .badge.muted, .audience-wrap .pfp .badge.hand { width: 24px; height: 24px; right: 0; top: 0; }
+.audience-wrap .pfp .badge.hand svg, .audience-wrap .pfp .badge.muted svg { width: 13px; height: 13px; }
+@media (max-width: 720px) {
+  .pfp .badge.muted, .pfp .badge.hand { width: 24px; height: 24px; right: 0; top: 0; }
+  .pfp .badge.hand svg, .pfp .badge.muted svg { width: 13px; height: 13px; }
+}
+.pfp.hand-up { box-shadow: inset 0 0 0 1px rgba(255,255,255,.1), 0 0 0 2px rgba(255,255,255,.85), 0 0 22px rgba(255,255,255,.18); }
+/* names sit on the stage itself, lifted by a shadow instead of a dark pill */
+.person .nameline { background: none; text-shadow: 0 1px 2px rgba(0,0,0,.85), 0 0 12px rgba(0,0,0,.55); }
+
+/* a role sits on the bottom edge of the picture, in its own colour */
+.role-tag {
+  --role: rgba(28,24,27,.72); --role-ink: #fff;
+  display: inline-flex; align-items: center; justify-content: center;
+  max-width: 112%; padding: .2rem .55rem .22rem; border-radius: 8px;
+  background: var(--role); color: var(--role-ink);
+  font-size: .64rem; font-weight: 650; letter-spacing: .03em; line-height: 1.1;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  box-shadow: 0 0 0 1px rgba(255,255,255,.16) inset, 0 3px 10px rgba(0,0,0,.4);
+  text-transform: lowercase;
+}
+.role-tag.custom { background: linear-gradient(180deg, color-mix(in srgb, var(--role) 88%, #fff), var(--role) 55%, color-mix(in srgb, var(--role) 82%, #000)); }
+.role-tag.r-host { --role: #fff; --role-ink: #0b0a0b; }
+.role-tag.r-cohost { --role: var(--blood-hi); }
+.role-tag.r-mod { background: rgba(24,20,23,.6); -webkit-backdrop-filter: blur(8px) saturate(1.4); backdrop-filter: blur(8px) saturate(1.4); }
+.pfp > .role-tag { position: absolute; left: 50%; bottom: -7px; transform: translateX(-50%); z-index: 3; }
+.pfp > .role-tag.fresh { animation: tag-in .3s cubic-bezier(.2,.9,.3,1.2); }
+@media (prefers-reduced-motion: reduce) { .pfp .badge.fresh, .pfp > .role-tag.fresh { animation: none; } }
+@keyframes tag-in { from { transform: translateX(-50%) translateY(4px) scale(.8); opacity: 0; } }
+.pfp.owner > .role-tag { font-size: .7rem; bottom: -8px; }
+.audience-wrap .pfp > .role-tag { font-size: .58rem; padding: .16rem .45rem .18rem; bottom: -6px; }
+.person .nameline { margin-top: .3rem; }
+.pfp .badge.role-badge { display: none; }
+
+/* role picker inside someone's menu */
+.menu-roles { padding: .45rem .6rem .5rem; border-bottom: 1px solid var(--line); margin-bottom: .25rem; }
+.menu-roles-h { font-size: .66rem; letter-spacing: .06em; color: var(--muted); margin-bottom: .4rem; }
+.menu-roles-row { display: flex; flex-wrap: wrap; gap: .35rem; max-width: 240px; }
+.role-tag.pick { cursor: pointer; font-size: .7rem; padding: .3rem .6rem; transition: transform .12s, box-shadow .12s, opacity .12s; opacity: .72; }
+.role-tag.pick:hover { transform: translateY(-1px); opacity: 1; }
+.role-tag.pick.on { opacity: 1; box-shadow: 0 0 0 2px var(--panel), 0 0 0 3.5px #fff; }
+.role-new-chip { display: inline-flex; align-items: center; gap: .25rem; font: inherit; font-size: .7rem; color: var(--muted); background: none; border: 1px dashed rgba(255,255,255,.22); border-radius: 8px; padding: .25rem .55rem; cursor: pointer; }
+.menu .role-new-chip { width: auto; }
+.role-new-chip:hover { color: #fff; border-color: rgba(255,255,255,.5); }
+
+/* roles in the host panel */
+.set-sec { font-size: .72rem; letter-spacing: .02em; font-weight: 500; color: var(--muted); padding: 1rem .6rem .35rem; }
+.set-hint { font-size: .74rem; color: var(--muted); padding: 0 .6rem .4rem; line-height: 1.4; }
+.role-list { display: flex; flex-direction: column; gap: .15rem; padding: 0 .3rem; }
+.role-row { display: flex; align-items: center; gap: .5rem; padding: .3rem .3rem; border-radius: 10px; }
+.role-row:hover { background: rgba(255,255,255,.04); }
+.role-row .role-tag { font-size: .74rem; padding: .28rem .6rem; max-width: 60%; }
+.role-count { margin-left: auto; font-size: .7rem; color: var(--muted); }
+.role-row .icon-btn { width: 28px; height: 28px; opacity: .6; }
+.role-row .icon-btn:hover { opacity: 1; }
+.role-add { margin: .45rem .6rem .2rem; }
+.role-editor { margin: .5rem .6rem .3rem; padding: .8rem; border-radius: 14px; background: rgba(255,255,255,.035); box-shadow: inset 0 0 0 1px rgba(255,255,255,.07); display: flex; flex-direction: column; gap: .75rem; }
+.role-ed-top { display: flex; align-items: center; gap: .8rem; }
+.role-preview .pfp { width: 56px; height: 56px; font-size: 1.2rem; }
+.role-preview .pfp > .role-tag { bottom: -8px; font-size: .62rem; }
+.role-name { flex: 1; min-width: 0; font: inherit; font-size: .95rem; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: .55rem .7rem; text-transform: lowercase; }
+.role-name:focus { outline: none; border-color: rgba(255,255,255,.35); }
+.role-name.shake { animation: shake .3s; border-color: var(--blood-hi); }
+.role-ed-acts { display: flex; justify-content: flex-end; gap: .4rem; }
+
+/* colour picker */
+.cpick { display: flex; flex-direction: column; gap: .6rem; user-select: none; -webkit-user-select: none; }
+.cp-sv { position: relative; height: 132px; border-radius: 10px; cursor: crosshair; touch-action: none;
+  background: linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, var(--hue, red)); box-shadow: inset 0 0 0 1px rgba(255,255,255,.08); }
+.cp-hue { position: relative; height: 14px; border-radius: 999px; cursor: pointer; touch-action: none;
+  background: linear-gradient(to right, #f00 0%, #ff0 16.66%, #0f0 33.33%, #0ff 50%, #00f 66.66%, #f0f 83.33%, #f00 100%); }
+.cp-dot { position: absolute; width: 18px; height: 18px; border-radius: 50%; transform: translate(-50%, -50%); top: 50%; pointer-events: none;
+  box-shadow: 0 0 0 2.5px #fff, 0 2px 8px rgba(0,0,0,.55); }
+.cp-sv:focus-visible, .cp-hue:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.cp-swatches { display: grid; grid-template-columns: repeat(7, 1fr); gap: .4rem; }
+.cp-sw { aspect-ratio: 1; border: 0; border-radius: 50%; cursor: pointer; box-shadow: inset 0 0 0 1px rgba(255,255,255,.18); transition: transform .12s; padding: 0; }
+.cp-sw:hover { transform: scale(1.12); }
+.cp-sw.on { box-shadow: 0 0 0 2px var(--panel), 0 0 0 3.5px #fff; }
+.cp-hex { display: flex; align-items: center; gap: .5rem; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: .35rem .5rem; }
+.cp-chip { width: 22px; height: 22px; border-radius: 6px; flex: none; box-shadow: inset 0 0 0 1px rgba(255,255,255,.18); }
+.cp-hex input { flex: 1; min-width: 0; background: none; border: 0; color: var(--text); font: inherit; font-size: .85rem; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; text-transform: lowercase; outline: none; }
+
+/* v56: @ suggestions, discord style */
+.sug-head { padding: .35rem .55rem .25rem; font-size: .66rem; letter-spacing: .06em; color: var(--muted); }
+.suggest[data-kind="mention"] button { flex-wrap: nowrap; gap: .55rem; padding: .34rem .55rem; }
+.pfp.sug-pfp { width: 26px; height: 26px; font-size: .72rem; flex: none; box-shadow: none; border: 0; }
+.sug-ico { display: grid; place-items: center; border-radius: 50%; background: linear-gradient(160deg, #3a1418, #1a0a0c); color: #fff; }
+.sug-name { font-weight: 600; color: #fff; font-size: .86rem; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.suggest .role-tag.sug-role { position: static; transform: none; font-size: .6rem; padding: .1rem .4rem; animation: none; flex: none; }
+.sug-where, .suggest[data-kind="mention"] .sug-desc { margin-left: auto; padding-left: .6rem; color: var(--muted); font-size: .7rem; white-space: nowrap; flex: none; flex-basis: auto; text-align: right; }
+.suggest[data-kind="mention"] button.active .sug-where { color: #d9d2d4; }
+@media (max-width: 720px) { .suggest[data-kind="mention"] .sug-desc { display: none; } }
