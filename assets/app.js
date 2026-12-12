@@ -3335,10 +3335,45 @@
     return row;
   }
 
+  // Panels share one look: a row of tabs at the top, then each section as a
+  // card with its rows separated by hairlines.
+  function segTabs(body, tabs, cur, pick) {
+    const bar = document.createElement("div");
+    bar.className = "seg-tabs";
+    bar.setAttribute("role", "tablist");
+    tabs.forEach(([id, label]) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "seg-tab" + (id === cur ? " on" : "");
+      b.setAttribute("role", "tab");
+      b.setAttribute("aria-selected", id === cur ? "true" : "false");
+      b.textContent = label;
+      b.addEventListener("click", (e) => { e.stopPropagation(); if (id !== cur) { freshCards = true; pick(id); } });
+      bar.appendChild(b);
+    });
+    const i = Math.max(0, tabs.findIndex((t) => t[0] === cur));
+    bar.style.setProperty("--n", tabs.length);
+    bar.style.setProperty("--i", i);
+    body.appendChild(bar);
+  }
+  let freshCards = false;
+  function cardify(body) {
+    const anim = freshCards; freshCards = false;
+    let card = null;
+    for (const el of [...body.children]) {
+      if (el.matches(".sound-sec, .set-sec")) { card = document.createElement("div"); card.className = "set-card" + (anim ? " anim" : ""); el.after(card); continue; }
+      if (el.matches(".seg-tabs, .net-line, .end-channel, .no-card") || !card) { if (el.matches(".seg-tabs, .end-channel, .no-card")) card = null; continue; }
+      card.appendChild(el);
+    }
+    for (const c of body.querySelectorAll(".set-card")) if (!c.children.length) c.remove();
+  }
+  let soundTab = "voice", chanTab = "channel";
+
   function renderSound() {
     if (!soundOpen) return;
     const body = $("sound-body");
     const keep = $("mic-check");
+    const scroll = body.scrollTop;
     body.textContent = "";
     const sec = (title) => { const h = document.createElement("div"); h.className = "sound-sec"; h.textContent = title; body.appendChild(h); };
     const S = RCVoice.settings;
@@ -3348,8 +3383,10 @@
     nl.id = "net-line";
     body.appendChild(nl);
     paintNet();
+    const tab = soundTab;
+    segTabs(body, [["voice", "your voice"], ["hear", "listening"], ["devices", "devices"]], tab, (t) => { soundTab = t; body.scrollTop = 0; renderSound(); });
 
-    sec("devices");
+    if (tab === "devices") sec("devices");
     const pick = (label, kind, key) => {
       const sel = document.createElement("select");
       sel.className = "dev-select";
@@ -3376,11 +3413,20 @@
       });
     };
     const field = (label, el) => { const l = document.createElement("label"); l.className = "set-field"; const sp = document.createElement("span"); sp.textContent = label; l.append(sp, el); body.appendChild(l); };
-    if (navigator.mediaDevices && navigator.mediaDevices.enumerateDevices) {
+    if (tab === "devices" && navigator.mediaDevices && navigator.mediaDevices.enumerateDevices) {
       pick("microphone", "audioinput", "micId");
       if (canPickOut) pick("speakers or headphones", "audiooutput", "outId");
     }
+    if (tab === "devices" && matchMedia("(pointer: fine)").matches) {
+      sec("keyboard");
+      const k = document.createElement("div");
+      k.className = "sound-tip";
+      k.textContent = "m mutes or unmutes, h raises your hand, / starts a command, number keys play the soundboard";
+      body.appendChild(k);
+      body.appendChild(switchRow("push to talk", "while you're muted on stage, hold space to talk", !!S.ptt, (v) => { RCVoice.set("ptt", v); renderSound(); }));
+    }
 
+    if (tab === "voice") {
     sec("your voice");
     const meter = document.createElement("div");
     meter.className = "voice-meter";
@@ -3388,13 +3434,6 @@
     meter.innerHTML = '<span class="vm-bar"><i></i></span><span class="vm-text"></span>';
     meter.hidden = !micCap;
     body.appendChild(meter);
-    if (matchMedia("(pointer: fine)").matches) {
-      const k = document.createElement("div");
-      k.className = "sound-tip";
-      k.textContent = "keys: m mutes or unmutes, h raises your hand, / starts a command";
-      body.appendChild(k);
-      body.appendChild(switchRow("push to talk", "while you're muted on stage, hold space to talk", !!S.ptt, (v) => { RCVoice.set("ptt", v); renderSound(); }));
-    }
     for (const [k, label, desc] of MINE) {
       body.appendChild(switchRow(label, desc, !!S[k], (v) => {
         RCVoice.set(k, v);
@@ -3402,6 +3441,7 @@
         renderSound();
       }));
     }
+    sec("voice changer");
     if (!RCVoice.policy.anon) {
       const off = switchRow("anonymous voice", "the host turned voice changers off in this channel", false, () => toast("voice changers are off in this channel"));
       off.classList.add("locked");
@@ -3415,8 +3455,12 @@
       nb.addEventListener("click", (e) => { e.stopPropagation(); RCVoice.roll(); toast("new voice set. try the mic check"); });
       body.appendChild(nb);
     }
+    sec("mic check");
+    }
     body.appendChild(keep);
+    keep.hidden = tab !== "voice";
 
+    if (tab === "hear") {
     sec("how you hear others");
     for (const [k, label, desc] of HEAR) {
       body.appendChild(switchRow(label, desc, !!S[k], (v) => {
@@ -3433,7 +3477,9 @@
       n.textContent = "paused while you're on stage so your mic doesn't pick up an echo. tick headphones to keep them on";
       body.appendChild(n);
     }
-
+    }
+    cardify(body);
+    body.scrollTop = scroll;
   }
 
   // ---------- channel settings (host and co-hosts) ----------
@@ -3443,9 +3489,16 @@
     const body = $("channel-body");
     const typing = document.activeElement && (document.activeElement.id === "set-title" || document.activeElement.closest(".theme-picker") || (roleEdit && document.activeElement.closest(".role-editor")));
     if (typing && !force) return;
+    const scroll = body.scrollTop;
     body.textContent = "";
     const set = (patch) => send({ t: "host", action: "settings", ...patch });
     const field = (label, el) => { const l = document.createElement("label"); l.className = "set-field"; const sp = document.createElement("span"); sp.textContent = label; l.append(sp, el); body.appendChild(l); };
+    const sec = (t) => { const h = document.createElement("div"); h.className = "set-sec"; h.textContent = t; body.appendChild(h); };
+    if (roleEdit) chanTab = "roles";
+    const tab = chanTab;
+    segTabs(body, [["channel", "channel"], ["roles", "roles"], ["stage", "stage and sound"]], tab, (t) => { chanTab = t; themePick = false; roleEdit = null; body.scrollTop = 0; renderChannel(true); });
+    if (tab === "channel") {
+    sec("about");
     const title = document.createElement("input");
     title.id = "set-title"; title.maxLength = 60; title.value = settings.title;
     const save = () => { const v = title.value.trim(); if (v && v !== settings.title) set({ title: v }); };
@@ -3457,6 +3510,7 @@
     cat.value = settings.category;
     cat.addEventListener("change", () => set({ category: cat.value }));
     field("category", cat);
+    sec("look");
     const theme = document.createElement("select");
     for (const [v, t] of [["", "none"], ["curtain", "curtain"], ["rome", "fallen rome"], ["nyc", "new york city"], ["custom", "custom theme"]]) { const o = document.createElement("option"); o.value = v; o.textContent = t; theme.appendChild(o); }
     const custom = RC.isOv(settings.theme);
@@ -3471,13 +3525,17 @@
       box.appendChild(panel); body.appendChild(box);
       panel.reset();
     }
-    rolesSection(body, set);
+    }
+    if (tab === "roles") rolesSection(body, set);
+    if (tab === "stage") {
+    sec("voices");
     body.appendChild(switchRow("one voice at a time", "when people talk over each other, the first voice stays clear and the rest are turned down until there's a gap. hosts are never turned down", settings.oneVoice, (v) => set({ oneVoice: v })));
     body.appendChild(switchRow("voice changers", "let speakers use anonymous voice. off means everyone speaks in their own voice", settings.allowChangers, (v) => set({ allowChangers: v })));
     const sb = document.createElement("select");
     for (const [v, t] of [["stage", "everyone on stage"], ["hosts", "hosts and mods only"], ["off", "off"]]) { const o = document.createElement("option"); o.value = v; o.textContent = t; sb.appendChild(o); }
     sb.value = settings.soundboard || "stage";
     sb.addEventListener("change", () => set({ soundboard: sb.value }));
+    sec("soundboard");
     field("who can play the soundboard", sb);
     if (amOwner) {
       const end = document.createElement("button");
@@ -3487,6 +3545,9 @@
       end.addEventListener("click", (e) => { e.stopPropagation(); if (confirmInline("end the channel for everyone?", "end channel")) send({ t: "host", action: "end" }); });
       body.appendChild(end);
     }
+    }
+    cardify(body);
+    body.scrollTop = scroll;
   }
   // ---------- roles: made by hosts, a name and a colour each ----------
   const ROLE_SWATCHES = ["#c81d25", "#e5484d", "#f76b15", "#ffb224", "#f5d90a", "#46a758", "#12a594", "#05a2c2", "#3e63dd", "#6e56cf", "#ab4aba", "#e93d82", "#ffffff", "#8b8d98"];
