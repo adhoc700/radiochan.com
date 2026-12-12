@@ -2433,3 +2433,40 @@ body.dm-on .emb-float { display: none; }
 .logo-link:hover .mic-i::after { animation: mic-nod .5s var(--ease-spring); }
 @keyframes mic-nod { 0%, 100% { transform: translateX(-50%) rotate(0); } 40% { transform: translateX(-50%) rotate(-6deg); } }
 @media (prefers-reduced-motion: reduce) { .logo-link:hover .mic-i::after { animation: none; } }
+
+/* v83: profile card, blocking, raised hands */
+.menu .title.prof-head { display: flex; align-items: flex-start; gap: .75rem; padding: .6rem .65rem .55rem; max-width: 300px; }
+.pfp.menu-pfp { width: 46px; height: 46px; font-size: 1.05rem; flex: none; box-shadow: inset 0 0 0 1px rgba(255,255,255,.1); }
+.menu .prof-col { flex: 1; min-width: 0; padding-top: .2rem; }
+.menu .prof-col .nameline { justify-content: flex-start; }
+.menu .prof-col .menu-bio { padding: 0; border: 0; margin: .3rem 0 0; max-width: 220px; }
+.menu .prof-col .menu-bio .bio-text { margin: 0; color: rgba(255,255,255,.78); font-size: .8rem; }
+.menu .prof-col .menu-bio .bio-text::before { content: "\201C"; }
+.menu .prof-col .menu-bio .bio-text::after { content: "\201D"; }
+.menu .prof-col .menu-bio .bio-add { padding: 0; }
+.menu .prof-col .menu-bio.loading { height: 1.8rem; margin: .3rem 0 0; }
+.menu .prof-col .menu-bio.loading::before { left: 0; right: 0; top: .15rem; }
+.menu .prof-col .menu-bio.loading::after { left: 0; top: 1rem; }
+.menu .prof-head:has(+ .menu-msg) { border-bottom: 0; margin-bottom: 0; padding-bottom: .4rem; }
+.menu button.menu-msg { position: relative; justify-content: center; gap: .45rem; width: calc(100% - .7rem); margin: .1rem .35rem .7rem; padding: .5rem .7rem; border-radius: var(--r-pill);
+  background: rgba(255,255,255,.08); box-shadow: inset 0 0 0 1px rgba(255,255,255,.12); color: var(--text); font-weight: 560; font-size: .84rem; transition: background var(--t-fast) var(--ease-out), transform var(--t-fast) var(--ease-out); }
+.menu button.menu-msg:hover { background: rgba(255,255,255,.14); }
+.menu button.menu-msg:active { transform: scale(.98); }
+.menu button.menu-msg.off { color: var(--muted); background: rgba(255,255,255,.04); cursor: default; }
+.menu button.menu-msg::after { content: ""; position: absolute; left: -.35rem; right: -.35rem; bottom: -.4rem; height: 1px; background: var(--line); }
+
+.msg.blocked-line { padding: .15rem 0; }
+.msg.blocked-line button { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: .4rem; font-size: .76rem; color: var(--muted); padding: .2rem .55rem .2rem .45rem; border-radius: var(--r-pill); transition: background var(--t-fast), color var(--t-fast); }
+.msg.blocked-line button:hover { background: rgba(255,255,255,.06); color: var(--text); }
+.msg.blocked-line .blocked-act { margin-left: .2rem; color: var(--text); text-decoration: underline; text-underline-offset: 2px; text-decoration-color: rgba(255,255,255,.3); }
+.msg.blocked-shown { opacity: .6; }
+.dm-tab .dm-lock { flex: none; opacity: .55; }
+.dm-tab.on .dm-lock { opacity: .8; }
+.dm-blocked { font-size: .74rem; color: #ff8a8d; margin: .15rem 0 .3rem; }
+
+.pfp.hand-up { box-shadow: inset 0 0 0 1px rgba(255,255,255,.1); }
+.hands-wrap .sec-title::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: #fff; margin-right: .45rem; vertical-align: .15em; animation: hand-dot 1.8s ease-in-out infinite; }
+@keyframes hand-dot { 50% { opacity: .35; } }
+.hand-wait { font-size: .7rem; color: var(--muted); font-variant-numeric: tabular-nums; margin-top: -.15rem; white-space: nowrap; text-transform: none; }
+.hands-wrap + #listen-wrap { margin-top: 1rem; }
+@media (prefers-reduced-motion: reduce) { .hands-wrap .sec-title::before { animation: none; } }

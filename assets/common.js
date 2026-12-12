@@ -38,6 +38,7 @@
     volume: '<path d="M4 9.5h3l4.5-3.5v12L7 14.5H4z"/><path d="M15.5 9a4 4 0 0 1 0 6"/><path d="M18 6.5a7.5 7.5 0 0 1 0 11"/>',
     radio: '<circle cx="12" cy="12" r="2"/><path d="M16.24 7.76a6 6 0 0 1 0 8.49"/><path d="M7.76 16.24a6 6 0 0 1 0-8.49"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/><path d="M4.93 19.07a10 10 0 0 1 0-14.14"/>',
     kick: '<circle cx="10" cy="8" r="3.5"/><path d="M3.5 20a6.5 6.5 0 0 1 13 0"/><path d="M17.5 8.5l4 4"/><path d="M21.5 8.5l-4 4"/>',
+    block: '<circle cx="12" cy="12" r="8.5"/><path d="M6 18L18 6"/>',
     lock: '<rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8.5 10.5V7.5a3.5 3.5 0 0 1 7 0v3"/>',
     hangup: '<path d="M3.2 14.6c4.9-4.9 12.7-4.9 17.6 0l-1.7 2.4a1.2 1.2 0 0 1-1.6.3l-2.5-1.5a1.2 1.2 0 0 1-.6-1.1l.1-1.5a9.6 9.6 0 0 0-5 0l.1 1.5a1.2 1.2 0 0 1-.6 1.1l-2.5 1.5a1.2 1.2 0 0 1-1.6-.3z"/>',
     chatOff: '<path d="M5 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-7l-4.5 3.5V17H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z"/><path d="M9.5 8.5l5 5"/><path d="M14.5 8.5l-5 5"/>',
@@ -121,7 +122,9 @@
     "1f92a 1f92b 1f92c 1f92d 1f92e 1f92f 1f970 1f971 1f973 1f974 1f975 1f976 1f979 1f97a 1f9d0 1f9e1 " +
     "1fae0 1fae1 1fae2 1fae3 1fae4 1fae5 1faf6 2615 26a1 2728 2764-fe0f-200d-1f525 2764 2b50"
   ).split(" "));
-  const stillPref = () => localStorage.getItem("rc_emoji_still") === "1" || matchMedia("(prefers-reduced-motion: reduce)").matches;
+  // emojis move for everyone, unless the device asks for less motion
+  try { localStorage.removeItem("rc_emoji_still"); } catch {}
+  const stillPref = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
   let still = stillPref();
   function setEmojiStill(on) {
     localStorage.setItem("rc_emoji_still", on ? "1" : "0");
