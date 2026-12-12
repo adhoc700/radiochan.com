@@ -14,7 +14,8 @@
   const CODE = ((location.pathname.match(/^\/(?:room|channel)\/([a-z0-9]{3,12})/) || [])[1] || "main").toLowerCase();
   // Private channels: the key is the #k=... part of the invite link.
   const KEY_B64 = (location.hash.match(/[#&]k=([A-Za-z0-9_-]{43})/) || [])[1] || "";
-  const LINK = `${location.origin}/channel/${CODE}/${KEY_B64 ? "#k=" + KEY_B64 : ""}`;
+  // the link people share: it goes through the room server, which adds the preview card and forwards here
+  const LINK = `${window.RC.HTTP}/join/${CODE}${KEY_B64 ? "#k=" + KEY_B64 : ""}`;
   $("join-code").textContent = `radiochan.com/channel/${CODE}`;
   $("room-code").textContent = CODE;
 
