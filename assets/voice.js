@@ -1,12 +1,13 @@
 // radiochan voice. Everything here runs on the speaker's own device:
 // mic -> browser echo cancel -> 80 Hz rumble filter -> RNNoise noise removal
-// -> polish (auto level, auto tone, de-esser, compressor, limiter) -> out.
+// -> polish (auto level, auto tone, pop guard, de-esser, compressor,
+// limiter) -> out. Whisper mode retunes the chain for soft, close voices.
 // No servers, no accounts, nothing metered.
 (() => {
   "use strict";
   const BASE = "/assets/voice/";
-  const VER = "?v=4";
-  const DEFAULTS = { ns: true, level: true, polish: true, echo: true, anon: false, clarity: false, night: false, headphones: false, micId: "", outId: "" };
+  const VER = "?v=5";
+  const DEFAULTS = { ns: true, level: true, polish: true, echo: true, anon: false, clarity: false, night: false, headphones: false, whisper: false, micId: "", outId: "" };
   const settings = Object.assign({}, DEFAULTS);
   try { Object.assign(settings, JSON.parse(localStorage.getItem("rc_voice") || "{}")); } catch {}
   const listeners = new Set();
@@ -98,6 +99,8 @@
       const wire = () => {
         try { hp.disconnect(); dryGain.disconnect(); } catch {}
         if (ns) { try { ns.disconnect(); } catch {} }
+        // whispers get lifted a long way, so the room trace goes down to match
+        dryGain.gain.value = settings.whisper ? 0.02 : 0.063;
         if (settings.ns && hasNs) {
           if (!ns) ns = new AudioWorkletNode(ctx, "@sapphi-red/web-noise-suppressor/rnnoise", { processorOptions: { maxChannels: 1, wasmBinary: wasm }, channelCount: 1, channelCountMode: "explicit", outputChannelCount: [1] });
           hp.connect(ns); ns.connect(polish);
@@ -107,7 +110,7 @@
           hp.connect(dry); dry.connect(dryGain); dryGain.connect(polish);
         } else hp.connect(polish);
         if (anonOn() && !disguise) roll();
-        polish.port.postMessage({ opts: { level: !!settings.level, polish: !!settings.polish }, anon: anonOn() ? { pitch: disguise.pitch, formant: disguise.formant } : null });
+        polish.port.postMessage({ opts: { level: !!settings.level, polish: !!settings.polish, whisper: !!settings.whisper }, anon: anonOn() ? { pitch: disguise.pitch, formant: disguise.formant } : null });
       };
       src.connect(hp);
       wire();

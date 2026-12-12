@@ -1,6 +1,7 @@
 // radiochan voice polish. Runs on the speaker's own device, after noise
-// removal: speech-gated auto level, auto tone, de-esser, compressor and a
-// look-ahead limiter. Everything is per-sample maths, no network, no models.
+// removal: speech-gated auto level, auto tone, pop guard, de-esser,
+// compressor and a look-ahead limiter. Whisper mode retunes it for soft,
+// close voices. Everything is per-sample maths, no network, no models.
 (function (root) {
   "use strict";
 
@@ -24,6 +25,8 @@
         b0 = 1 + al * A; b1 = -2 * c; b2 = 1 - al * A; a0 = 1 + al / A; a1 = -2 * c; a2 = 1 - al / A;
       } else if (type === "band") {
         b0 = al; b1 = 0; b2 = -al; a0 = 1 + al; a1 = -2 * c; a2 = 1 - al;
+      } else if (type === "low") {
+        b0 = (1 - c) / 2; b1 = 1 - c; b2 = (1 - c) / 2; a0 = 1 + al; a1 = -2 * c; a2 = 1 - al;
       } else if (type === "high") {
         b0 = (1 + c) / 2; b1 = -(1 + c); b2 = (1 + c) / 2; a0 = 1 + al; a1 = -2 * c; a2 = 1 - al;
       } else if (type === "hishelf") {
@@ -63,7 +66,7 @@
   class Polish {
     constructor(fs) {
       this.fs = fs;
-      this.opts = { level: true, polish: true };
+      this.opts = { level: true, polish: true, whisper: false };
       this.frameLen = Math.round((fs * FRAME_MS) / 1000);
       this.fi = 0; this.fms = 0; this.fk = 0;
       // loudness weighting (BS.1770 K curve)
@@ -78,6 +81,16 @@
       this.anAcc = BANDS.map(() => 0); this.anMs = BANDS.map(() => 0);
       this.eq = BANDS.map((b) => new Biquad().set(b.type, fs, b.f, b.q, 0));
       this.eqDb = BANDS.map(() => 0); this.eqSet = BANDS.map(() => 0); this.eqTick = 0;
+      // pop guard: a breath of air hitting the mic on p and b is a burst
+      // below 150 Hz far stronger than this voice's usual low end. Only while
+      // that burst lasts is the low end taken out, so the voice keeps its chest.
+      this.popLo = new Biquad().set("low", fs, 150, 0.707);
+      this.popMid = new Biquad().set("band", fs, 1000, 0.8);
+      this.popHp1 = new Biquad().set("high", fs, 160, 0.54);
+      this.popHp2 = new Biquad().set("high", fs, 160, 1.31);
+      this.popLoP = 0; this.popMidP = 0; this.popLoAvg = 0; this.popN = 0; this.popK = 0; this.popOn = true;
+      this.cPopP = Math.exp(-1 / (0.003 * fs)); this.cPopAvg = 1 - Math.exp(-1 / (1.5 * fs));
+      this.cPopA = Math.exp(-1 / (0.001 * fs)); this.cPopR = Math.exp(-1 / (0.09 * fs));
       // de-esser
       this.sib = new Biquad().set("band", fs, 7200, 1.1);
       this.sibEnv = 0; this.fullEnv = 0; this.sibG = 1;
@@ -98,7 +111,9 @@
       // noise floor: drops at once, creeps up slowly
       if (d < this.floorDb) this.floorDb = d; else this.floorDb += 0.03;
       if (this.floorDb < -85) this.floorDb = -85;
-      const isSpeech = d > Math.max(this.floorDb + 10, -52);
+      // whispers sit far below talking level, so whisper mode listens lower
+      const whisper = this.opts.whisper;
+      const isSpeech = whisper ? d > Math.max(this.floorDb + 8, -68) : d > Math.max(this.floorDb + 10, -52);
       if (isSpeech) { this.hang = 12; this.vadHang = 35; } else { if (this.hang > 0) this.hang--; if (this.vadHang > 0) this.vadHang--; }
       this.speech = isSpeech;
       const v = this.vadHang > 0;
@@ -123,7 +138,7 @@
         const a = Math.max(1 / this.speechFrames, FRAME_MS / tc);
         this.msK += a * (m - this.msK);
         const loud = -0.691 + 10 * Math.log10(this.msK + 1e-12);
-        const want = this.opts.level ? clamp(TARGET - loud, -14, 30) : 0;
+        const want = this.opts.level ? clamp(TARGET - loud, -14, whisper ? 40 : 30) : 0;
         const settle = first ? 4 : 1;
         const up = (this.quietRun > 30 || this.gainDb < want - 6 ? 0.2 : 0.05) * settle, down = 0.14 * settle; // dB per 10 ms
         this.gainDb += clamp(want - this.gainDb, -down, up);
@@ -162,6 +177,9 @@
 
     process(buf) {
       const n = buf.length, polish = this.opts.polish, nb = BANDS.length;
+      // whisper mode: a gentler, lower compressor, so soft detail keeps its shape
+      const fs8 = this.fs >> 3; // pops are only judged after an eighth of a second of speech
+      const cThr = this.opts.whisper ? 30 : 24, cSlope = this.opts.whisper ? 0.5 : 2 / 3, cMake = this.opts.whisper ? 13 : 10;
       for (let s = 0; s < n; s++) {
         let x = buf[s];
         if (x !== x) x = 0;
@@ -178,6 +196,17 @@
 
         if (polish) {
           for (let i = 0; i < nb; i++) x = this.eq[i].run(x);
+          // pop guard
+          const lo = this.popLo.run(x), mid = this.popMid.run(x), hp = this.popHp2.run(this.popHp1.run(x));
+          this.popLoP = lo * lo + (this.popLoP - lo * lo) * this.cPopP;
+          this.popMidP = mid * mid + (this.popMidP - mid * mid) * this.cPopP;
+          if (this.speech) { this.popN++; this.popLoAvg += (this.popLoP - this.popLoAvg) * Math.max(1 / this.popN, this.cPopAvg); }
+          let pk = 0;
+          if (this.popOn && this.popN > fs8 && this.popLoP > 2.5e-3 && this.popLoP > this.popMidP * 2) {
+            pk = clamp((this.popLoP / (this.popLoAvg + 2e-4) - 8) / 12, 0, 1);
+          }
+          this.popK = pk > this.popK ? pk + (this.popK - pk) * this.cPopA : pk + (this.popK - pk) * this.cPopR;
+          if (this.popK > 1e-3) x += this.popK * (hp - x);
           // de-esser: tame the 5-9 kHz band only while it dominates the voice
           const sb = this.sib.run(x);
           const as = sb < 0 ? -sb : sb, af = x < 0 ? -x : x;
@@ -189,14 +218,15 @@
           }
           this.sibG = want < this.sibG ? want + (this.sibG - want) * this.cSibA : want + (this.sibG - want) * this.cSibR;
           x -= (1 - this.sibG) * sb;
-          // compressor: 3:1 above -24 dBFS with a soft knee, then make-up
+          // compressor: 3:1 above -24 dBFS (whisper: 2:1 above -30) with a
+          // soft knee, then make-up
           const lv = dB(x < 0 ? -x : x);
           this.cEnvDb = lv > this.cEnvDb ? lv + (this.cEnvDb - lv) * this.cA : lv + (this.cEnvDb - lv) * this.cR;
-          const over = this.cEnvDb + 24;
+          const over = this.cEnvDb + cThr;
           let red = 0;
-          if (over > 4) red = (over * 2) / 3;
-          else if (over > -4) red = (((over + 4) * (over + 4)) / 16) * (2 / 3);
-          x *= lin(10 - red);
+          if (over > 4) red = over * cSlope;
+          else if (over > -4) red = (((over + 4) * (over + 4)) / 16) * cSlope;
+          x *= lin(cMake - red);
         }
 
         // look-ahead limiter
