@@ -2,8 +2,27 @@
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url>
     <loc>https://www.radiochan.com/</loc>
+    <lastmod>2026-12-12</lastmod>
     <changefreq>always</changefreq>
     <priority>1.0</priority>
+  </url>
+  <url>
+    <loc>https://www.radiochan.com/channels/for-you/</loc>
+    <lastmod>2026-12-12</lastmod>
+    <changefreq>hourly</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://www.radiochan.com/channels/just-chatting/</loc>
+    <lastmod>2026-12-12</lastmod>
+    <changefreq>hourly</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://www.radiochan.com/channels/debate/</loc>
+    <lastmod>2026-12-12</lastmod>
+    <changefreq>hourly</changefreq>
+    <priority>0.8</priority>
   </url>
   <url>
     <loc>https://www.radiochan.com/terms/</loc>

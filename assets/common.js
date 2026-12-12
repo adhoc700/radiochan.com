@@ -314,6 +314,10 @@
   }, 1000);
 
   const CATEGORIES = ["Just Chatting", "Debate"];
+  // each category has its own page, so search engines can list them
+  const CAT_SLUGS = { foryou: "for-you", "Just Chatting": "just-chatting", Debate: "debate" };
+  const catHref = (v) => "/channels/" + (CAT_SLUGS[v] || "for-you") + "/";
+  const catFromPath = (path) => { const m = /^\/channels\/([a-z-]+)\/?$/.exec(path || ""); if (!m) return ""; return Object.keys(CAT_SLUGS).find((k) => CAT_SLUGS[k] === m[1]) || ""; }
   function catChip(c) {
     const b = document.createElement("span");
     b.className = "cat";
@@ -496,7 +500,7 @@
   }
   // opts: { search: <input>, sortEl: <div>, current: () => code of the channel this tab is in, onCurrent: fn }
   function renderRooms(el, filterEl, opts = {}) {
-    let filter = "foryou";
+    let filter = opts.filter || "foryou";
     let sort = "trending";
     let last = null;
     const seenNew = new Set();
@@ -647,14 +651,15 @@
       const c = e.target.closest && e.target.closest(".room-card");
       if (c && !c.contains(e.relatedTarget)) { c.style.removeProperty("--rx"); c.style.removeProperty("--ry"); }
     });
-    const tabs = (host, items, get, set) => {
+    const tabs = (host, items, get, set, href) => {
       items.forEach(([val, label, tip]) => {
-        const b = document.createElement("button");
-        b.type = "button";
+        const b = document.createElement(href ? "a" : "button");
+        if (href) b.href = href(val); else b.type = "button";
         b.className = "tab" + (val === get() ? " active" : "");
         b.textContent = label;
         if (tip) b.title = tip;
-        b.addEventListener("click", () => {
+        b.addEventListener("click", (e) => {
+          if (href) { e.preventDefault(); try { history.replaceState(null, "", href(val)); } catch {} }
           set(val);
           shown = PAGE;
           for (const x of host.children) x.classList.toggle("active", x === b);
@@ -663,7 +668,7 @@
         host.appendChild(b);
       });
     };
-    if (filterEl) tabs(filterEl, [["foryou", "for you", "near you, trending, new and everything else"], ...CATEGORIES.map((c) => [c, c])], () => filter, (v) => { filter = v; });
+    if (filterEl) tabs(filterEl, [["foryou", "for you", "near you, trending, new and everything else"], ...CATEGORIES.map((c) => [c, c])], () => filter, (v) => { filter = v; }, opts.linkTabs ? catHref : null);
     // live "who's talking" only while this list is on screen
     const look = () => setWatching(!document.hidden && el.offsetParent !== null);
     document.addEventListener("visibilitychange", look);
@@ -847,7 +852,7 @@
   // tunes in, and remembered in this browser.
   const tosAccepted = () => localStorage.getItem("rc_tos") === "1";
 
-  window.RC = { staticRadio, tosAccepted, WS, HTTP, uptime, fmBadge, catChip, CATEGORIES, icon, hydrateIcons, picUrl, picOk, picParts, isOv, themeUrl, THEME_IDS, flagEl, countryName, FLAGS, avatar, nameLine, onLobby, renderRooms, createRoom, roll, emojiImg, emojify, EMOJI_RE, emojiWake, setEmojiStill, emojiStill };
+  window.RC = { catHref, catFromPath, staticRadio, tosAccepted, WS, HTTP, uptime, fmBadge, catChip, CATEGORIES, icon, hydrateIcons, picUrl, picOk, picParts, isOv, themeUrl, THEME_IDS, flagEl, countryName, FLAGS, avatar, nameLine, onLobby, renderRooms, createRoom, roll, emojiImg, emojify, EMOJI_RE, emojiWake, setEmojiStill, emojiStill };
   let keyCtx = null;
   // every other button gets a soft tap; the round stage buttons have their own sounds
   const OWN_SOUND = "#hand-btn, #stage-btn, #leave-stage-btn, #mute-btn, #code-btn, #chat-toggle, #mini-mute";

@@ -2291,3 +2291,7 @@ body.arriving .chat { animation: arr-fade .7s .25s both; }
 
 /* the "is typing" line sits above the reply bar when there is one */
 .typing { top: calc(-1.45rem - var(--reply-h, 0px)); }
+
+/* category tabs are links, so each category has its own page */
+a.tab { text-decoration: none; display: inline-flex; align-items: center; }
+.foot-cats { display: inline-flex; gap: .9rem; }
