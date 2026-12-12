@@ -1336,6 +1336,7 @@
     $("code-btn").hidden = !me;
     $("stage-btn").hidden = !me || onStage || !(amHost || amMod) || stage.length >= STAGE_MAX;
     $("mute-btn").hidden = !onStage;
+    if (!onStage) closeMicMenu();
     $("leave-stage-btn").hidden = !onStage;
     const hm = mine && mine.hostMuted;
     const mb = $("mute-btn");
@@ -1343,8 +1344,12 @@
     const ml = document.createElement("span");
     ml.className = "dock-label";
     ml.textContent = hm ? "muted by host" : selfMuted ? "unmute" : "mute";
-    mb.append(icon(selfMuted || hm ? "micOff" : "mic", 22), ml);
-    // muted: the quiet grey disc, like copy link. live: white
+    const more = document.createElement("span");
+    more.className = "mic-more";
+    more.title = "mic and speakers";
+    more.appendChild(icon("chevron", 12).firstChild); // a bare svg: anything called .ico here becomes a disc
+    mb.append(icon(selfMuted || hm ? "micOff" : "mic", 22), ml, more);
+    // muted: the quiet grey disc, like share. live: white
     mb.classList.toggle("live", !selfMuted && !hm);
     mb.classList.toggle("muted", selfMuted || !!hm);
     mb.disabled = !!hm;
@@ -1678,6 +1683,11 @@
   $("code-btn").addEventListener("click", async () => {
     uiSound("copy");
     const link = shareLink();
+    // phones get their own share sheet; everywhere else the link is copied
+    if (navigator.share && matchMedia("(pointer: coarse)").matches) {
+      try { await navigator.share({ title: document.title, url: link }); return; }
+      catch (e) { if (e && e.name === "AbortError") return; }
+    }
     try { await navigator.clipboard.writeText(link); toast("channel link copied"); }
     catch { toast(link); }
   });
@@ -2826,7 +2836,7 @@
     { name: "unmute", desc: "unmute your mic", run: () => micCmd(false) },
     { name: "hand", desc: "raise or lower your hand", run: () => { if ($("hand-btn").hidden) return localNote(myUser() && myUser().stage ? "you're already on stage" : "hosts and mods don't need to raise a hand"); $("hand-btn").click(); } },
     { name: "stage", desc: "go up on stage", run: () => { if ($("stage-btn").hidden) return localNote(myUser() && myUser().stage ? "you're already on stage" : "the stage isn't open to everyone here. raise your hand with /hand"); $("stage-btn").click(); } },
-    { name: "offstage", desc: "step down from the stage", run: () => { if ($("leave-stage-btn").hidden) return localNote("you're not on stage"); $("leave-stage-btn").click(); } },
+    { name: "offstage", desc: "go down from the stage", run: () => { if ($("leave-stage-btn").hidden) return localNote("you're not on stage"); $("leave-stage-btn").click(); } },
     { name: "whisper", desc: "whisper mode on or off: soft, close voices at full level", run: () => {
       const on = !RCVoice.settings.whisper;
       RCVoice.set("whisper", on);
@@ -3710,6 +3720,126 @@
       render();
     }
   });
+
+  // ---------- the mic menu: the little arrow on the mute button ----------
+  // Pick the mic and the speakers, see your level, or open sound settings.
+  // The rest of the button still just mutes and unmutes.
+  let micMenu = null, micMenuRaf = 0, micMenuMeter = null;
+  function closeMicMenu() {
+    if (!micMenu) return;
+    cancelAnimationFrame(micMenuRaf); micMenuRaf = 0;
+    if (micMenuMeter) { try { micMenuMeter.src.disconnect(); } catch {} micMenuMeter = null; }
+    const m = micMenu; micMenu = null;
+    m.classList.remove("show");
+    setTimeout(() => m.remove(), 160);
+    $("mute-btn").classList.remove("menu-up");
+  }
+  async function openMicMenu() {
+    if (micMenu) return closeMicMenu();
+    const S = RCVoice.settings;
+    const m = document.createElement("div");
+    m.className = "mic-menu";
+    m.setAttribute("role", "menu");
+    m.addEventListener("click", (e) => e.stopPropagation());
+    micMenu = m;
+    $("mute-btn").classList.add("menu-up");
+    const head = (t) => { const h = document.createElement("div"); h.className = "mm-head"; h.textContent = t; m.appendChild(h); };
+    const list = (kind, key, all) => {
+      const box = document.createElement("div");
+      box.className = "mm-list";
+      const opts = [["", "system default"]];
+      let n = 0;
+      for (const d of all) {
+        if (d.kind !== kind || !d.deviceId || d.deviceId === "default" || d.deviceId === "communications") continue;
+        opts.push([d.deviceId, (d.label || `${kind === "audioinput" ? "microphone" : "speaker"} ${++n}`).toLowerCase().replace(/\s*\([0-9a-f]{4}:[0-9a-f]{4}\)\s*$/, "")]);
+      }
+      const cur = S[key] && opts.some((o) => o[0] === S[key]) ? S[key] : "";
+      for (const [id, label] of opts) {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "mm-opt" + (id === cur ? " on" : "");
+        b.setAttribute("role", "menuitemradio");
+        b.setAttribute("aria-checked", id === cur ? "true" : "false");
+        const t = document.createElement("span"); t.className = "mm-name"; t.textContent = label; t.title = label;
+        b.append(t, icon("check", 14));
+        b.addEventListener("click", () => {
+          if (S[key] === id) return;
+          RCVoice.set(key, id);
+          if (key === "micId") { reopenMic(); toast(id ? "mic switched" : "using your system mic"); } else applySink();
+          for (const x of box.children) { const on = x === b; x.classList.toggle("on", on); x.setAttribute("aria-checked", on ? "true" : "false"); }
+          if (soundOpen) renderSound();
+        });
+        box.appendChild(b);
+      }
+      m.appendChild(box);
+    };
+    let all = [];
+    try { all = await navigator.mediaDevices.enumerateDevices(); } catch {}
+    if (micMenu !== m) return;
+    head("microphone");
+    list("audioinput", "micId", all);
+    const lv = document.createElement("div");
+    lv.className = "mm-level";
+    lv.innerHTML = '<span class="mm-bar"><i></i></span>';
+    const lt = document.createElement("span"); lt.className = "mm-level-t";
+    lv.appendChild(lt);
+    m.appendChild(lv);
+    if (typeof canPickOut !== "undefined" && canPickOut) { head("speakers or headphones"); list("audiooutput", "outId", all); }
+    const sep = document.createElement("div"); sep.className = "mm-sep"; m.appendChild(sep);
+    const go = document.createElement("button");
+    go.type = "button"; go.className = "mm-opt mm-more";
+    const gt = document.createElement("span"); gt.className = "mm-name"; gt.textContent = "sound settings";
+    go.append(icon("sliders", 15), gt);
+    go.addEventListener("click", () => { closeMicMenu(); soundTab = "devices"; closeMenu(); setChat(false); openChannel(false); openBoard(false); openSound(true); });
+    m.appendChild(go);
+    document.body.appendChild(m);
+    // above the button, centred on it, kept on screen
+    const r = ($("mute-btn").querySelector(".ico") || $("mute-btn")).getBoundingClientRect();
+    const w = m.offsetWidth, h = m.offsetHeight;
+    m.style.left = Math.max(8, Math.min(innerWidth - w - 8, r.left + r.width / 2 - w / 2)) + "px";
+    m.style.top = Math.max(8, r.top - h - 12) + "px";
+    requestAnimationFrame(() => m.classList.add("show"));
+    // a live level for the mic you're using; while muted the mic is off
+    const fill = lv.querySelector("i");
+    const paint = () => {
+      if (micMenu !== m) return;
+      const st = micCap && micCap.stream;
+      if (st && (!micMenuMeter || micMenuMeter.stream !== st) && audioCtx) {
+        if (micMenuMeter) { try { micMenuMeter.src.disconnect(); } catch {} }
+        try {
+          const src = audioCtx.createMediaStreamSource(st);
+          const an = audioCtx.createAnalyser();
+          an.fftSize = 512; an.smoothingTimeConstant = 0.5;
+          src.connect(an);
+          micMenuMeter = { stream: st, src, an, buf: new Uint8Array(512), lvl: 0 };
+        } catch { micMenuMeter = null; }
+      }
+      let v = 0;
+      if (micMenuMeter && st) {
+        micMenuMeter.an.getByteTimeDomainData(micMenuMeter.buf);
+        let sum = 0;
+        for (const x of micMenuMeter.buf) sum += (x - 128) * (x - 128);
+        const rms = Math.sqrt(sum / micMenuMeter.buf.length) / 128;
+        const db = 20 * Math.log10(rms + 1e-6);
+        v = Math.max(0, Math.min(1, (db + 60) / 54));
+      }
+      micMenuMeter && (micMenuMeter.lvl = Math.max(v, micMenuMeter.lvl * 0.86));
+      fill.style.transform = `scaleX(${micMenuMeter ? micMenuMeter.lvl : 0})`;
+      lt.textContent = st ? (selfMuted ? "muted. no one hears this" : "live") : selfMuted ? "mic is off while you're muted" : "no mic open";
+      lv.classList.toggle("idle", !st);
+      micMenuRaf = requestAnimationFrame(paint);
+    };
+    paint();
+  }
+  $("mute-btn").addEventListener("click", (e) => {
+    if (!e.target.closest(".mic-more")) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    openMicMenu();
+  }, true);
+  $("mute-btn").addEventListener("contextmenu", (e) => { e.preventDefault(); openMicMenu(); });
+  document.addEventListener("click", closeMicMenu);
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && micMenu) { e.stopPropagation(); closeMicMenu(); } }, true);
+  addEventListener("resize", closeMicMenu);
 
   // ---------- keys ----------
   // m mutes and unmutes. With push to talk switched on, holding space while
