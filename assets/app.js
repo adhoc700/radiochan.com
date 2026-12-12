@@ -583,11 +583,7 @@
     liveSince = m.liveSince || 0;
     render();
     if (me && (subReady || users.some((u) => u.stage && u.track && u.id !== me))) syncSubscriptions();
-    // seats moved: voices glide to their new places
-    const sk = users.filter((u) => u.stage).map((u) => u.id + (u.host ? "h" : "") + u.since).join();
-    if (sk !== seatsKey) { seatsKey = sk; if (pulled.size) rerouteAll(); }
   }
-  let seatsKey = "";
 
   let picsKey = "";
   function person(u) {
@@ -2631,43 +2627,6 @@
     return (s.clarity || s.night) && safeForFx();
   }
 
-  // ---------- seat-placed voices ----------
-  // Each speaker is heard from where their seat is, left to right across the
-  // stage. Two voices talking at once stay apart instead of piling into one
-  // point, which is what lets ears follow both (the cocktail party effect).
-  // The far ear is only ever turned down, never anything turned up, so the
-  // middle seat is exactly as loud as before. With headphones on, the far ear
-  // also hears the voice a fraction of a millisecond later, the cue a real
-  // head uses most, so voices sit outside the head instead of inside it.
-  function spatialOn() {
-    return !!RCVoice.settings.spatial && safeForFx() && !!(audioCtx && audioCtx.createChannelMerger);
-  }
-  function seatPos(uid) {
-    const seats = users.filter((u) => u.stage).sort((a, b) => (b.host - a.host) || (a.since - b.since));
-    const n = seats.length, i = seats.findIndex((u) => u.id === uid);
-    if (n < 2 || i < 0) return 0;
-    const w = Math.min(0.6, 0.3 + 0.1 * (n - 2)); // more seats, wider stage
-    return -w + (2 * w * i) / (n - 1);
-  }
-  function placer() {
-    const ctx = audioCtx;
-    const l = ctx.createGain(), r = ctx.createGain();
-    const dl = ctx.createDelay(0.01), dr = ctx.createDelay(0.01);
-    const merge = ctx.createChannelMerger(2);
-    l.connect(dl); dl.connect(merge, 0, 0);
-    r.connect(dr); dr.connect(merge, 0, 1);
-    return { l, r, dl, dr, merge, nodes: [l, r, dl, dr, merge] };
-  }
-  function place(pl, x, binaural) {
-    const t = audioCtx.currentTime;
-    const far = 1 - 0.75 * Math.abs(x); // 0.6 -> -5 dB on the far side
-    pl.l.gain.setTargetAtTime(x > 0 ? far : 1, t, 0.08);
-    pl.r.gain.setTargetAtTime(x < 0 ? far : 1, t, 0.08);
-    const itd = binaural ? 0.0006 * Math.abs(x) : 0; // up to 0.36 ms
-    pl.dl.delayTime.setTargetAtTime(x > 0 ? itd : 0, t, 0.08);
-    pl.dr.delayTime.setTargetAtTime(x < 0 ? itd : 0, t, 0.08);
-  }
-
   function ducked(uid) {
     if (!oneVoice) return false;
     const u = users.find((x) => x.id === uid);
@@ -2700,7 +2659,6 @@
 
   function unroute(p) {
     clearInterval(p.ramp);
-    if (p.pl) { for (const n of p.pl.nodes) { try { n.disconnect(); } catch {} } p.pl = null; }
     if (p.gain) { try { p.gain.disconnect(); } catch {} p.gain = null; }
     if (p.src) { try { p.src.disconnect(); } catch {} p.src = null; }
     p.out = null;
@@ -2709,9 +2667,8 @@
   function applyVolume(p) {
     const v = listenPaused ? 0 : (vols.has(p.speaker) ? vols.get(p.speaker) : 1) * (ducked(p.speaker) ? DUCK : 1);
     const fx = fxOn();
-    const spatial = spatialOn();
     clearInterval(p.ramp);
-    if (!fx && !spatial && v <= 1) {
+    if (!fx && v <= 1) {
       if (p.gain) unroute(p);
       p.audio.muted = false;
       // glide over ~150 ms so a turn-down never clicks
@@ -2731,27 +2688,12 @@
     if (!p.gain) {
       p.src = audioCtx.createMediaStreamSource(p.stream);
       p.gain = audioCtx.createGain();
-      // fold to one channel, so placing it is exact
-      p.gain.channelCount = 1; p.gain.channelCountMode = "explicit"; p.gain.channelInterpretation = "speakers";
       p.gain.gain.value = v;
       p.src.connect(p.gain);
       p.out = null;
     }
     const out = fx ? bus.input : audioCtx.destination;
-    const wantPl = spatial;
-    if (!!p.pl !== wantPl) {
-      try { p.gain.disconnect(); } catch {}
-      if (p.pl) { for (const n of p.pl.nodes) { try { n.disconnect(); } catch {} } p.pl = null; }
-      if (wantPl) { p.pl = placer(); p.gain.connect(p.pl.l); p.gain.connect(p.pl.r); }
-      p.out = null;
-    }
-    if (p.out !== out) {
-      const tail = p.pl ? p.pl.merge : p.gain;
-      try { tail.disconnect(); } catch {}
-      tail.connect(out);
-      p.out = out;
-    }
-    if (p.pl) place(p.pl, seatPos(p.speaker), !!RCVoice.settings.headphones);
+    if (p.out !== out) { try { p.gain.disconnect(); } catch {} p.gain.connect(out); p.out = out; }
     p.gain.gain.setTargetAtTime(v, audioCtx.currentTime, 0.05);
     p.audio.muted = true;
   }
@@ -2898,8 +2840,7 @@
   const HEAR = [
     ["clarity", "clarity boost", "lifts consonants so words are easier to follow"],
     ["night", "night mode", "evens out loud and quiet moments"],
-    ["spatial", "seat-placed voices", "hear each speaker from where their seat is, so two people talking at once stay easy to tell apart"],
-    ["headphones", "i'm wearing headphones", "keeps these on while you're on stage, and places voices outside your head"],
+    ["headphones", "i'm wearing headphones", "keeps the two above on while you're on stage"],
   ];
 
   function switchRow(label, desc, on, fn) {
@@ -3011,7 +2952,7 @@
       }));
     }
     const mine = myUser();
-    if ((S.clarity || S.night || S.spatial) && mine && mine.stage && !S.headphones) {
+    if ((S.clarity || S.night) && mine && mine.stage && !S.headphones) {
       const n = document.createElement("div");
       n.className = "sound-note";
       n.textContent = "paused while you're on stage so your mic doesn't pick up an echo. tick headphones to keep them on";
