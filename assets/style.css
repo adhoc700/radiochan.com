@@ -2427,3 +2427,9 @@ body.dm-on .emb-float { display: none; }
 /* v80: the i in radiochan is a microphone */
 .mic-i { position: relative; display: inline-block; color: transparent !important; }
 .mic-i::after { content: ""; position: absolute; left: 50%; bottom: .163em; width: .44em; height: .86em; transform: translateX(-50%); background: url(/assets/mic-i.svg?v=2) center bottom / 100% 100% no-repeat; pointer-events: none; }
+.mic-i { line-height: 1; vertical-align: baseline; }
+.logo-link .logo-mark { display: none; width: 28px; height: 28px; border-radius: 8px; flex: none; }
+@media (max-width: 720px) { .app .logo-link .logo-mark { display: block; } }
+.logo-link:hover .mic-i::after { animation: mic-nod .5s var(--ease-spring); }
+@keyframes mic-nod { 0%, 100% { transform: translateX(-50%) rotate(0); } 40% { transform: translateX(-50%) rotate(-6deg); } }
+@media (prefers-reduced-motion: reduce) { .logo-link:hover .mic-i::after { animation: none; } }
