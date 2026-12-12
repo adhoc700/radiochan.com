@@ -251,7 +251,7 @@
         title: nowTitle || "radiochan",
         artist: "radiochan.com",
         album: nowFm ? `${nowFm} fm` : "live channel",
-        artwork: [{ src: "/assets/icon-192.png", sizes: "192x192", type: "image/png" }, { src: "/assets/icon-512.png", sizes: "512x512", type: "image/png" }],
+        artwork: [{ src: "/assets/mark-192.png", sizes: "192x192", type: "image/png" }, { src: "/assets/mark-512.png", sizes: "512x512", type: "image/png" }],
       });
       navigator.mediaSession.playbackState = listenPaused ? "paused" : "playing";
     } catch {}
