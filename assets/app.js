@@ -3881,12 +3881,21 @@
     }
   }, 2000);
 
-  let lastTalkPing = 0;
+  let lastTalkPing = 0, talkOffTimer = 0;
   function setTalking(on) {
     talking = on;
     if (on) heardAt = openAt = Date.now();
     clearInterval(talkTimer);
+    clearTimeout(talkOffTimer);
     if (oneVoice) send({ t: "vad", on });
+    // Tell the directory when you've gone quiet (after a short pause, so the
+    // gaps between words don't flicker the ring), instead of leaving it on
+    // for the next 13 seconds.
+    if (!on && lastTalkPing) talkOffTimer = setTimeout(() => {
+      if (talking || !lastTalkPing) return;
+      lastTalkPing = 0;
+      send({ t: "talk", on: false });
+    }, 1500);
     // A light "someone is talking here" ping, for the directory's buzzing
     // order and the free-data meter, every 10 s while you talk.
     const ping = () => { if (Date.now() - lastTalkPing > 9500) { lastTalkPing = Date.now(); send({ t: "talk" }); } };
