@@ -1917,7 +1917,7 @@ body.dm-on .chat > #chat-log, body.dm-on .jump-wrap, body.dm-on #desc-card, body
 .pic-cols { display: flex; align-items: flex-start; gap: .4rem; }
 .pic-col { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: .4rem; }
 .pic-col > .pic.web, .pic-col > .pic.skel {
-  flex: none; width: 100%; height: auto; aspect-ratio: var(--ar, 1); padding: 0; margin: 0;
+  display: block; flex: none; width: 100%; height: auto; min-height: 0; aspect-ratio: auto; padding: 0; margin: 0;
   border-radius: 12px; overflow: hidden; position: relative; isolation: isolate;
   animation: pic-in .55s cubic-bezier(.2,.9,.25,1) both;
   transition: transform .45s cubic-bezier(.2,.9,.25,1.2), border-radius .45s cubic-bezier(.2,.9,.25,1), box-shadow .35s ease;
@@ -1933,7 +1933,11 @@ body.dm-on .chat > #chat-log, body.dm-on .jump-wrap, body.dm-on #desc-card, body
 .pic-col > .pic.web:active { transform: scale(.96); border-radius: 16px; transition-duration: .12s; }
 .pic-col > .pic.web::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px rgba(255,255,255,.06); pointer-events: none; }
 .pic-col > .pic.web.gone { opacity: 0; transform: scale(.8); }
-.theme-picker .pic-col > .pic.web, .theme-picker .pic-col > .pic.skel { aspect-ratio: var(--ar, 1.6); }
+.theme-picker .pic-col > .pic.web, .theme-picker .pic-col > .pic.skel { aspect-ratio: auto; }
+/* the shape comes from a spacer, which every browser sizes the same way
+   (aspect-ratio on buttons inside a scrolling box is what collapsed before) */
+.pic-col > .pic.web::before, .pic-col > .pic.skel::before { content: ""; display: block; padding-top: calc(100% / var(--ar, 1)); }
+.pic-col > .pic.web.ready:active { transform: scale(.96); border-radius: 16px; transition-duration: .12s; }
 
 /* subjects: a small picture and a word, like a contact sheet's labels */
 .pic-tabs { gap: .35rem; padding: .05rem .1rem .2rem; }
