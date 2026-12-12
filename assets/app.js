@@ -123,6 +123,12 @@
   let wantJoin = false;
   let detected = "";
   let reconnectDelay = 1000;
+  // A dropped connection (your network, or a server update) comes straight
+  // back to the same seat: "dropped" remembers that you were in, and whether
+  // your mic was live, until the channel welcomes you again.
+  let dropped = null;
+  let lostTimer = 0;
+  let lostShown = false;
 
   let pubPC = null;
   let pubSender = null;
@@ -461,7 +467,7 @@
   else openTuneIn();
 
   function sendJoin() {
-    send({ t: "join", name: localStorage.getItem("rc_name"), pic: localStorage.getItem("rc_pic") || "", ring: myRing(), deviceId, hostToken, dm: dmAllowed() ? RCDM.pub() : "" });
+    send({ t: "join", name: localStorage.getItem("rc_name"), pic: localStorage.getItem("rc_pic") || "", ring: myRing(), deviceId, hostToken, dm: dmAllowed() ? RCDM.pub() : "", back: dropped || undefined });
   }
 
   function showJoinError(text) {
@@ -509,6 +515,7 @@
     });
     ws.onclose = (ev) => {
       if (ws !== sock) return;
+      const u0 = me && myUser(), live0 = !!(u0 && u0.stage && !selfMuted);
       for (const [, p] of pending) p.reject(new Error("disconnected"));
       pending.clear();
       teardownMedia();
@@ -519,8 +526,14 @@
         showGone("channel closed", closeReason || "this channel doesn't exist anymore. channels close once everyone leaves, so start a new one from the channels page");
         return;
       }
-      if (me) sysMsg("connection lost, reconnecting…");
-      setTimeout(connect, reconnectDelay);
+      if (me && !dropped) dropped = { live: live0 };
+      // Say so only if coming back takes more than a moment; a quick
+      // reconnect (like a server update) passes without a word.
+      if (me && !lostTimer) lostTimer = setTimeout(() => { lostTimer = 0; if (dropped) { lostShown = true; sysMsg("connection lost, reconnecting…"); } }, 4000);
+      // the first try is quick, spread a little so a whole channel doesn't
+      // knock at the same instant
+      const wait = dropped && reconnectDelay === 1000 ? 250 + Math.random() * 600 : reconnectDelay;
+      setTimeout(connect, wait);
       reconnectDelay = Math.min(reconnectDelay * 2, 15000);
     };
   }
@@ -749,6 +762,10 @@
         setAudioRate(m.kbps);
         break;
       case "welcome":
+        clearTimeout(lostTimer); lostTimer = 0;
+        if (lostShown) { lostShown = false; setTimeout(() => sysMsg("back on air"), 0); }
+        const cameBack = !!dropped;
+        dropped = null;
         if (m.audioKbps) setAudioRate(m.audioKbps);
         me = m.you;
         if (e2ee && e2ee.keys) e2ee.keys.start(me);
@@ -756,7 +773,7 @@
         amOwner = m.owner;
         amMod = !!m.mod;
         devKey = m.devKey || "";
-        if (audioCtx && audioCtx.state === "running") uiSound("tunein");
+        if (!cameBack && audioCtx && audioCtx.state === "running") uiSound("tunein");
         setPin(m.pin || null);
         setPoll(m.poll || null); setTimer(m.timer || null);
         setTimeout(renderDesc, 0);
@@ -830,7 +847,9 @@
         renderGap();
         break;
       case "onStage":
-        selfMuted = true; // you arrive muted; the mic opens only when you unmute
+        // you arrive muted and the mic opens only when you unmute, except
+        // coming back from a dropped connection, where it stays as it was
+        selfMuted = !(m.back && m.muted === false);
         startPublishing().then(rerouteAll);
         break;
       case "offStage":
