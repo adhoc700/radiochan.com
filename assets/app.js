@@ -3825,7 +3825,21 @@
   // browser and play through your mic, so only people on stage can use them.
   const SB_RESERVED = new Set([" ", "h", "/", "escape", "enter", "tab"]);
   const sbPrefs = Object.assign({ vol: 0.6, hear: true }, (() => { try { return JSON.parse(localStorage.getItem("rc_sb") || "{}"); } catch { return {}; } })());
-  let sbKeys = (() => { try { const k = JSON.parse(localStorage.getItem("rc_sb_keys") || "null"); if (k && typeof k === "object") return k; } catch {} return { ...RCSB.DEFAULT_KEYS }; })();
+  // keys saved for sounds that were taken off the board are dropped, and the
+  // keys they held go back to the defaults
+  const SB_GONE = ["airhorn", "rimshot", "applause", "crickets", "drumroll", "record scratch", "whoosh"];
+  let sbKeys = (() => {
+    try {
+      const k = JSON.parse(localStorage.getItem("rc_sb_keys") || "null");
+      if (k && typeof k === "object") {
+        for (const n of SB_GONE) delete k[n];
+        const used = new Set(Object.values(k));
+        for (const [n, key] of Object.entries(RCSB.DEFAULT_KEYS)) if (!(n in k) && !used.has(key)) k[n] = key;
+        return k;
+      }
+    } catch {}
+    return { ...RCSB.DEFAULT_KEYS };
+  })();
   const saveSbPrefs = () => { try { localStorage.setItem("rc_sb", JSON.stringify(sbPrefs)); localStorage.setItem("rc_sb_keys", JSON.stringify(sbKeys)); } catch {} };
   let boardOpen = false, sbEditKeys = false, sbWaitKey = "", sbPreviewTold = false;
   let sbBus = null;
