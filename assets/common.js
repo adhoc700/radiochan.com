@@ -138,7 +138,14 @@
     for (const img of document.querySelectorAll("img.emoji[data-anim]")) img.src = still ? img.dataset.still : img.dataset.anim;
   }
   const emojiStill = () => still;
+  // An emoji is drawn still unless the animated one was picked. The picker's
+  // animated tab adds an invisible separator (U+2063) right after the emoji,
+  // which travels with the text, so everyone sees the version that was chosen.
+  const ANIM_MARK = "\u2063";
+  const animOk = (em) => ANIM.has(emojiFile(String(em).replace(/\u2063/g, "")));
   function emojiImg(em, opts) {
+    let anim = !!(opts && opts.anim);
+    if (em.endsWith(ANIM_MARK)) { anim = true; em = em.replace(/\u2063/g, ""); }
     const img = document.createElement("img");
     img.className = "emoji";
     img.alt = em;
@@ -146,7 +153,7 @@
     img.loading = "lazy";
     img.decoding = "async";
     const file = emojiFile(em);
-    if (ANIM.has(file) && !(opts && opts.still)) {
+    if (anim && ANIM.has(file) && !(opts && opts.still)) {
       img.dataset.anim = `/assets/anim/${file}.webp?v=1`;
       img.dataset.still = `/assets/twemoji/${file}.svg`;
       img.classList.add("anim");
@@ -180,12 +187,16 @@
   // Append text to el, with every emoji in it drawn as artwork.
   function emojify(el, text) {
     let last = 0;
-    for (const m of String(text).matchAll(EMOJI_RE)) {
-      if (m.index > last) el.appendChild(document.createTextNode(text.slice(last, m.index)));
-      el.appendChild(emojiImg(m[0]));
-      last = m.index + m[0].length;
+    text = String(text);
+    const put = (t) => { t = t.replace(/\u2063/g, ""); if (t) el.appendChild(document.createTextNode(t)); };
+    for (const m of text.matchAll(EMOJI_RE)) {
+      if (m.index > last) put(text.slice(last, m.index));
+      const end = m.index + m[0].length;
+      const marked = text[end] === ANIM_MARK;
+      el.appendChild(emojiImg(m[0], { anim: marked }));
+      last = end + (marked ? 1 : 0);
     }
-    if (last < text.length) el.appendChild(document.createTextNode(text.slice(last)));
+    if (last < text.length) put(text.slice(last));
     return el;
   }
 
@@ -1382,6 +1393,8 @@
     const r = t.getBoundingClientRect();
     t.style.setProperty("--gx", Math.round(((e.clientX - r.left) / r.width) * 100) + "%");
     t.style.setProperty("--gy", Math.round(((e.clientY - r.top) / r.height) * 100) + "%");
+    // the same point in pixels, for parts that share the disc's light (the mic arrow)
+    if (t !== b) { b.style.setProperty("--px", Math.round(e.clientX - r.left) + "px"); b.style.setProperty("--py", Math.round(e.clientY - r.top) + "px"); }
   }, { passive: true });
   const enhanceAll = (root) => { if (root.querySelectorAll) for (const s of root.querySelectorAll("select")) enhanceSelect(s); if (root.tagName === "SELECT") enhanceSelect(root); };
   new MutationObserver((ms) => { for (const m of ms) for (const n of m.addedNodes) if (n.nodeType === 1) enhanceAll(n); }).observe(document.documentElement, { childList: true, subtree: true });
@@ -1487,7 +1500,7 @@
   const outside = (d, e) => { const r = d.getBoundingClientRect(); return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom; };
   document.addEventListener("pointerdown", (e) => { const d = e.target; downOut = d instanceof HTMLDialogElement && d.open && outside(d, e) ? d : null; }, true);
   document.addEventListener("click", (e) => { const d = e.target; if (d instanceof HTMLDialogElement && d === downOut && d.open && outside(d, e)) d.close(); downOut = null; }, true);
-  window.RC = { RINGS, RING_DEFAULT, ringOk, ringColors, ringVars, ringCss, mascot, hasLink, embedsIn, LINK_RE, catHref, catFromPath, staticRadio, tosAccepted, WS, HTTP, uptime, fmBadge, catChip, CATEGORIES, icon, hydrateIcons, picUrl, picOk, picParts, picName, framePic, BANNERS, bannerOk, bannerFill, isOv, themeUrl, THEME_IDS, flagEl, countryName, FLAGS, avatar, nameLine, onLobby, renderRooms, renderUpcoming, scheduleShow, createRoom, roll, emojiImg, emojify, EMOJI_RE, emojiWake, setEmojiStill, emojiStill };
+  window.RC = { RINGS, RING_DEFAULT, ringOk, ringColors, ringVars, ringCss, mascot, hasLink, embedsIn, LINK_RE, catHref, catFromPath, staticRadio, tosAccepted, WS, HTTP, uptime, fmBadge, catChip, CATEGORIES, icon, hydrateIcons, picUrl, picOk, picParts, picName, framePic, BANNERS, bannerOk, bannerFill, isOv, themeUrl, THEME_IDS, flagEl, countryName, FLAGS, avatar, nameLine, onLobby, renderRooms, renderUpcoming, scheduleShow, createRoom, roll, emojiImg, emojify, EMOJI_RE, ANIM_MARK, animOk, emojiWake, setEmojiStill, emojiStill };
   let keyCtx = null;
   // every other button gets a soft tap; the round stage buttons have their own sounds
   const OWN_SOUND = "#hand-btn, #stage-btn, #leave-stage-btn, #mute-btn, #code-btn, #chat-toggle, #mini-mute";
