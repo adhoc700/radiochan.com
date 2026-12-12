@@ -3,5 +3,7 @@ Allow: /
 Disallow: /admin/
 Disallow: /channel/
 Disallow: /room/
+Disallow: /lab/
+Disallow: /design/
 
 Sitemap: https://www.radiochan.com/sitemap.xml
