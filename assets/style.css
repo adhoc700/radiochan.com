@@ -2842,3 +2842,43 @@ img.wordmark { display: block; width: auto; user-select: none; -webkit-user-drag
 @media (max-width: 720px) {
   .controls .btn.dock .ico, .controls .btn.dock.live .ico, .controls #hand-btn .ico { width: 48px; height: 48px; }
 }
+
+/* v97: the mic menu. a small glass arrow on the mute disc opens a menu like
+   a call app's: pick the mic and the speakers, watch your level, or open
+   sound settings */
+#mute-btn .mic-more {
+  position: absolute; top: 33px; left: calc(50% + 15px); width: 20px; height: 20px; border-radius: 50%;
+  display: grid; place-items: center; color: #fff; z-index: 3;
+  background: rgba(36,32,35,.78); -webkit-backdrop-filter: blur(10px) saturate(1.4); backdrop-filter: blur(10px) saturate(1.4);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.18), inset 0 0 0 1px rgba(255,255,255,.12), 0 3px 10px -4px rgba(0,0,0,.9);
+  transition: transform .2s var(--ease-out), background .15s;
+}
+#mute-btn .mic-more svg { transform: rotate(180deg); transition: transform .22s var(--ease-out); stroke-width: 2.2; }
+#mute-btn .mic-more:hover { background: rgba(70,63,67,.9); transform: scale(1.08); }
+#mute-btn.menu-up .mic-more svg { transform: none; }
+#mute-btn.live .mic-more { background: rgba(246,243,244,.92); color: #0b0a0b; box-shadow: inset 0 0 0 1px rgba(0,0,0,.12), 0 3px 10px -4px rgba(0,0,0,.9); }
+@media (max-width: 720px) { #mute-btn .mic-more { top: 30px; left: calc(50% + 13px); } }
+.mic-menu {
+  position: fixed; z-index: 60; width: 264px; max-height: min(70vh, 460px); overflow-y: auto; padding: .4rem;
+  background: rgba(24,21,23,.82); -webkit-backdrop-filter: blur(22px) saturate(1.5); backdrop-filter: blur(22px) saturate(1.5);
+  border-radius: var(--r-lg); box-shadow: inset 0 1px 0 rgba(255,255,255,.08), inset 0 0 0 1px rgba(255,255,255,.07), 0 24px 60px -18px rgba(0,0,0,.95);
+  opacity: 0; transform: translateY(6px) scale(.98); transform-origin: 50% 100%; transition: opacity .16s ease-out, transform .2s var(--ease-out);
+}
+.mic-menu.show { opacity: 1; transform: none; }
+.mm-head { font-size: .64rem; letter-spacing: .08em; color: var(--muted); padding: .55rem .6rem .3rem; }
+.mm-list { display: flex; flex-direction: column; }
+.mm-opt { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: .55rem; width: 100%; padding: .48rem .6rem; border-radius: var(--r-md); font-size: .82rem; color: var(--text-2); cursor: pointer; transition: background .12s, color .12s; }
+.mm-opt:hover { background: rgba(255,255,255,.07); color: #fff; }
+.mm-opt:focus-visible { outline: 2px solid rgba(255,255,255,.4); outline-offset: -2px; }
+.mm-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-transform: none; }
+.mm-list .mm-opt .ico { opacity: 0; color: #fff; transition: opacity .15s; }
+.mm-list .mm-opt.on { color: #fff; }
+.mm-list .mm-opt.on .ico { opacity: 1; }
+.mm-level { display: flex; flex-direction: column; gap: .3rem; padding: .35rem .6rem .5rem; }
+.mm-bar { position: relative; height: 4px; border-radius: 2px; background: rgba(255,255,255,.08); overflow: hidden; }
+.mm-bar i { position: absolute; inset: 0; transform-origin: 0 50%; transform: scaleX(0); background: linear-gradient(90deg, #1c9a4c, #4ee07f 70%, #f4f1f2); border-radius: inherit; }
+.mm-level.idle .mm-bar i { opacity: 0; }
+.mm-level-t { font-size: .68rem; color: var(--muted); }
+.mm-sep { height: 1px; background: rgba(255,255,255,.07); margin: .3rem .2rem; }
+.mm-more .ico { color: var(--muted); }
+@media (prefers-reduced-motion: reduce) { .mic-menu, #mute-btn .mic-more, #mute-btn .mic-more svg { transition: none; } }
