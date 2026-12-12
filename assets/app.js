@@ -5445,6 +5445,13 @@
   // single row of bars, tallest in the middle, resting as a line of dots.
   const WAVE_N = 25;
   const waveH = new Float32Array(WAVE_N);
+  // The wave takes the colour of whoever is loudest: their ring colour (or
+  // gradient), blended in slowly and flowing along the bars. Green when the
+  // speaker has none, and back to green a moment after the room goes quiet.
+  const rgbOf = (h) => { const n = parseInt(h.slice(1), 16); return [n >> 16 & 255, n >> 8 & 255, n & 255]; };
+  const waveCol = [rgbOf(RC.RING_DEFAULT), rgbOf(RC.RING_DEFAULT)];
+  let waveWho = "", waveWhoL = 0, waveQuiet = 0, waveT = 0;
+  const calmWave = matchMedia("(prefers-reduced-motion: reduce)");
   function drawWave(levels) {
     const cv = $("room-wave");
     if (!cv) return;
@@ -5452,11 +5459,11 @@
     if (!W) return;
     if (cv.width !== W * DPR) { cv.width = W * DPR; cv.height = H * DPR; }
     const target = new Float32Array(WAVE_N);
-    let loud = 0;
+    let loud = 0, loudId = "";
     for (const [uid, m] of meters) {
       const L = levels.get(uid) || 0;
       if (L <= 0.02 || !m.freq) continue;
-      loud = Math.max(loud, L);
+      if (L > loud) { loud = L; loudId = uid; }
       m.an.getByteFrequencyData(m.freq);
       const half = (WAVE_N - 1) / 2;
       for (let i = 0; i < WAVE_N; i++) {
@@ -5465,15 +5472,34 @@
         target[i] = Math.max(target[i], Math.min(1, v * v * (0.55 + 0.75 * L) * (1 - k * 0.35)));
       }
     }
+    // who the wave follows: the loudest voice, with a little stickiness so
+    // two people talking over each other don't flicker it
+    const now = performance.now();
+    if (loudId) {
+      waveQuiet = now;
+      if (loudId !== waveWho && (!waveWho || loud > waveWhoL * 1.35 || !(levels.get(waveWho) > 0.02))) waveWho = loudId;
+      waveWhoL = levels.get(waveWho) || loud;
+    } else if (waveWho && now - waveQuiet > 900) waveWho = "";
+    const want = waveWho ? ringFor(waveWho).map(rgbOf) : [rgbOf(RC.RING_DEFAULT), rgbOf(RC.RING_DEFAULT)];
+    const calm = calmWave.matches, ease = calm ? 0.25 : 0.045;
+    for (let c = 0; c < 2; c++) for (let k = 0; k < 3; k++) waveCol[c][k] += (want[c][k] - waveCol[c][k]) * ease;
+    if (!calm) waveT += 0.018;
     const ctx = cv.getContext("2d");
     ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
     ctx.clearRect(0, 0, W, H);
     const step = W / WAVE_N, bw = Math.max(2, Math.min(3, step * 0.42));
+    const [ca, cb] = waveCol;
     for (let i = 0; i < WAVE_N; i++) {
       waveH[i] += (target[i] - waveH[i]) * (target[i] > waveH[i] ? 0.5 : 0.14);
       const h = Math.max(bw, waveH[i] * H);
       const x = i * step + (step - bw) / 2, y = (H - h) / 2;
-      ctx.fillStyle = waveH[i] > 0.03 ? `hsl(${142 - waveH[i] * 8} 70% ${44 + waveH[i] * 20}%)` : "rgba(255,255,255,.16)";
+      if (waveH[i] > 0.03) {
+        // a gradient drifts slowly along the bars; taller bars run a little lighter
+        const f = 0.5 + 0.5 * Math.sin(i / (WAVE_N - 1) * Math.PI * 2 - waveT * 2.2);
+        const lift = Math.min(0.3, waveH[i] * 0.3);
+        const col = (k) => Math.round(ca[k] + (cb[k] - ca[k]) * f + (255 - ca[k] - (cb[k] - ca[k]) * f) * lift);
+        ctx.fillStyle = `rgb(${col(0)},${col(1)},${col(2)})`;
+      } else ctx.fillStyle = "rgba(255,255,255,.16)";
       ctx.beginPath();
       if (ctx.roundRect) ctx.roundRect(x, y, bw, h, bw / 2); else ctx.rect(x, y, bw, h);
       ctx.fill();
