@@ -708,7 +708,172 @@
     } else if (src) src.remove();
   }
 
+  // ---------- motion ----------
+  // Pictures glide when the layout shifts. Moving between the stage and the
+  // audience is a small show, and a different one each time: the picture
+  // turns to liquid, warps through, flies like a comet, spirals in, or melts
+  // into ink and blooms again. All of it is skipped with reduced motion.
+  const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let fxLayer = null, lastFx = -1, everDrawn = false;
+  const flights = new Map(); // uid -> { ghost, area, done: Promise }
+  const fxl = () => {
+    if (!fxLayer || !fxLayer.isConnected) { fxLayer = document.createElement("div"); fxLayer.className = "fx-layer"; document.body.appendChild(fxLayer); }
+    return fxLayer;
+  };
+  function snapPeople() {
+    const m = new Map();
+    for (const el of document.querySelectorAll("#stage .person, #audience .person")) {
+      const p = el.querySelector(".pfp[data-uid]");
+      if (!p) continue;
+      const fl = flights.get(p.dataset.uid);
+      const pr = (fl ? fl.ghost : p).getBoundingClientRect();
+      if (!pr.width) continue;
+      m.set(p.dataset.uid, { r: el.getBoundingClientRect(), pr, p, area: el.closest("#stage") ? "stage" : "audience", font: getComputedStyle(p).fontSize });
+    }
+    return m;
+  }
+  function ghostOf(node, rect, font) {
+    const g = node.cloneNode(true);
+    g.removeAttribute("data-uid");
+    g.classList.add("fx-ghost");
+    for (const b of g.querySelectorAll(".badge, .role-tag")) b.remove();
+    Object.assign(g.style, { left: rect.left + "px", top: rect.top + "px", width: rect.width + "px", height: rect.height + "px", fontSize: font || "" });
+    fxl().appendChild(g);
+    return g;
+  }
+  function ripple(x, y, size, delay = 0, tint = "rgba(255,255,255,.55)") {
+    const r = document.createElement("div");
+    r.className = "fx-ripple";
+    Object.assign(r.style, { left: x - size / 2 + "px", top: y - size / 2 + "px", width: size + "px", height: size + "px", borderColor: tint });
+    fxl().appendChild(r);
+    r.animate([{ transform: "scale(.7)", opacity: 0.9 }, { transform: "scale(1.9)", opacity: 0 }], { duration: 700, delay, easing: "cubic-bezier(.2,.7,.3,1)", fill: "both" }).finished.then(() => r.remove(), () => r.remove());
+  }
+  const centre = (r) => ({ x: r.left + r.width / 2, y: r.top + r.height / 2 });
+  // points along a curve from (dx,dy) back to (0,0)
+  function curve(dx, dy, bend, spin = 0, steps = 18) {
+    const len = Math.hypot(dx, dy) || 1, px = -dy / len, py = dx / len;
+    const cx = dx / 2 + px * len * bend, cy = dy / 2 + py * len * bend;
+    const out = [];
+    for (let i = 0; i <= steps; i++) {
+      const t = i / steps, u = 1 - t;
+      let x = u * u * dx + 2 * u * t * cx, y = u * u * dy + 2 * u * t * cy;
+      if (spin) { const a = t * Math.PI * 2 * spin, rad = u * Math.min(90, len * 0.35); x += Math.cos(a) * rad - rad; y += Math.sin(a) * rad; }
+      out.push([x, y, t]);
+    }
+    return out;
+  }
+  const SHOWS = ["liquid", "warp", "comet", "spiral", "ink"];
+  function crossMove(el, wrap, p, old) {
+    const nr = p.getBoundingClientRect();
+    const a = centre(old.pr), b = centre(nr);
+    const dx = a.x - b.x, dy = a.y - b.y, s = old.pr.width / (nr.width || 1);
+    let k;
+    do k = Math.floor(Math.random() * SHOWS.length); while (k === lastFx && SHOWS.length > 1);
+    lastFx = k;
+    const show = SHOWS[k];
+    const name = el.querySelector(".nameline");
+    wrap.style.visibility = "hidden";
+    const g = ghostOf(p, nr, getComputedStyle(p).fontSize);
+    const anims = [];
+    const go = (node, frames, opt) => { const an = node.animate(frames, { fill: "both", ...opt }); anims.push(an); return an; };
+    const along = (pts, scaleAt, extra) => pts.map(([x, y, t]) => ({ offset: t, transform: `translate(${x}px,${y}px) ${scaleAt(t)}`, ...(extra ? extra(t) : {}) }));
+    const sc = (t) => s + (1 - s) * t;
+    if (show === "liquid") {
+      // it stretches, wobbles like a drop of water, and splashes down
+      const blob = ["50%", "58% 42% 46% 54% / 44% 58% 42% 56%", "40% 60% 62% 38% / 60% 40% 60% 40%", "55% 45% 40% 60% / 45% 55% 45% 55%", "48% 52% 52% 48% / 52% 48% 52% 48%", "50%"];
+      const pts = curve(dx, dy, 0.18, 0, 5);
+      const sx = [1, 1.22, 0.84, 1.12, 0.96, 1], sy = [1, 0.8, 1.18, 0.9, 1.04, 1];
+      go(g, pts.map(([x, y, t], i) => ({ offset: t, borderRadius: blob[i], transform: `translate(${x}px,${y}px) scale(${sc(t) * sx[i]},${sc(t) * sy[i]})` })), { duration: 980, easing: "cubic-bezier(.45,0,.2,1)" });
+      const clip = g.querySelector(".pfp-clip");
+      if (clip) go(clip, blob.map((br) => ({ borderRadius: br })), { duration: 980, easing: "cubic-bezier(.45,0,.2,1)" });
+      ripple(b.x, b.y, nr.width, 780, "rgba(255,255,255,.45)");
+    } else if (show === "warp") {
+      // folds into a point where it was, and unfolds where it lands
+      const was = ghostOf(old.p, old.pr, old.font);
+      go(was, [{ transform: "scale(1) rotate(0)", filter: "blur(0)", opacity: 1 }, { transform: "scale(0) rotate(160deg)", filter: "blur(6px)", opacity: 0 }], { duration: 380, easing: "cubic-bezier(.6,0,.8,.4)" });
+      ripple(a.x, a.y, old.pr.width, 200);
+      go(g, [{ transform: "scale(0) rotate(-160deg)", filter: "blur(8px)", opacity: 0 }, { offset: 0.7, transform: "scale(1.08) rotate(6deg)", filter: "blur(0)", opacity: 1 }, { transform: "scale(1) rotate(0)", filter: "blur(0)", opacity: 1 }], { duration: 560, delay: 300, easing: "cubic-bezier(.2,.8,.3,1)" });
+      ripple(b.x, b.y, nr.width, 420);
+    } else if (show === "comet") {
+      // flies on a curve with a fading tail behind it
+      const pts = curve(dx, dy, 0.32);
+      const frames = along(pts, (t) => `scale(${sc(t)})`);
+      go(g, frames, { duration: 820, easing: "cubic-bezier(.55,0,.25,1)" });
+      [0.42, 0.24, 0.12].forEach((op, i) => {
+        const tail = ghostOf(p, nr, getComputedStyle(p).fontSize);
+        tail.style.opacity = op;
+        tail.style.filter = `blur(${2 + i * 2}px)`;
+        go(tail, frames, { duration: 820, delay: 45 * (i + 1), easing: "cubic-bezier(.55,0,.25,1)" }).finished.then(() => tail.remove(), () => tail.remove());
+      });
+      ripple(b.x, b.y, nr.width, 760, "rgba(255,255,255,.4)");
+    } else if (show === "spiral") {
+      // spins in on a shrinking orbit
+      const pts = curve(dx, dy, 0, Math.random() < 0.5 ? 1.25 : -1.25, 28);
+      go(g, along(pts, (t) => `scale(${sc(t)}) rotate(${(1 - t) * -300}deg)`), { duration: 1050, easing: "cubic-bezier(.4,0,.2,1)" });
+    } else {
+      // melts into drops that run across, then blooms back as ink
+      const was = ghostOf(old.p, old.pr, old.font);
+      go(was, [{ transform: "scale(1)", filter: "blur(0)", opacity: 1 }, { transform: "scale(.7) translateY(6px)", filter: "blur(10px)", opacity: 0 }], { duration: 420, easing: "ease-in" });
+      for (let i = 0; i < 7; i++) {
+        const d = document.createElement("div");
+        d.className = "fx-drop";
+        const sz = 6 + Math.random() * 8;
+        Object.assign(d.style, { left: a.x - sz / 2 + "px", top: a.y - sz / 2 + "px", width: sz + "px", height: sz + "px" });
+        fxl().appendChild(d);
+        const jx = (Math.random() - 0.5) * old.pr.width * 0.8, jy = (Math.random() - 0.5) * old.pr.width * 0.8;
+        const mx = (b.x - a.x) / 2 + (Math.random() - 0.5) * 80, my = (b.y - a.y) / 2 - 30 - Math.random() * 40;
+        go(d, [{ transform: `translate(${jx}px,${jy}px) scale(.3)`, opacity: 0 }, { offset: 0.2, transform: `translate(${jx}px,${jy}px) scale(1)`, opacity: 1 }, { offset: 0.6, transform: `translate(${mx}px,${my}px) scale(1.1,.8)`, opacity: 1 }, { transform: `translate(${b.x - a.x}px,${b.y - a.y}px) scale(.4)`, opacity: 0 }], { duration: 760, delay: 120 + i * 35, easing: "cubic-bezier(.5,0,.3,1)" }).finished.then(() => d.remove(), () => d.remove());
+      }
+      go(g, [{ clipPath: "circle(0% at 50% 50%)", filter: "blur(8px) saturate(1.6)", transform: "scale(.9)" }, { offset: 0.6, clipPath: "circle(60% at 50% 50%)", filter: "blur(2px) saturate(1.2)", transform: "scale(1.04)" }, { clipPath: "circle(75% at 50% 50%)", filter: "blur(0) saturate(1)", transform: "scale(1)" }], { duration: 620, delay: 640, easing: "cubic-bezier(.2,.8,.3,1)" });
+    }
+    if (name) go(name, [{ opacity: 0, transform: "translateY(4px)" }, { opacity: 1, transform: "none" }], { duration: 360, delay: show === "ink" ? 1000 : show === "warp" ? 700 : 760, easing: "ease-out" });
+    const done = Promise.all(anims.filter((an) => an.effect && an.effect.target !== name).map((an) => an.finished)).catch(() => {});
+    const fl = { ghost: g, area: el.closest("#stage") ? "stage" : "audience", done };
+    flights.set(p.dataset.uid, fl);
+    done.then(() => {
+      for (const x of fxl().querySelectorAll(".fx-ghost")) if (x === g || !x.getAnimations().some((an) => an.playState === "running")) x.remove();
+      if (flights.get(p.dataset.uid) === fl) flights.delete(p.dataset.uid);
+      wrap.style.visibility = "";
+    });
+  }
+  function playMoves(before) {
+    const first = !everDrawn;
+    everDrawn = true;
+    if (first || calm()) return;
+    const now = new Set();
+    for (const el of document.querySelectorAll("#stage .person, #audience .person")) {
+      const p = el.querySelector(".pfp[data-uid]");
+      const wrap = el.querySelector(".pfp-wrap");
+      if (!p || !wrap) continue;
+      const uid = p.dataset.uid, area = el.closest("#stage") ? "stage" : "audience";
+      now.add(uid);
+      const old = before.get(uid), fl = flights.get(uid);
+      if (fl && fl.area === area) {
+        // already on its way here: stay hidden until the flight lands
+        wrap.style.visibility = "hidden";
+        fl.done.then(() => { wrap.style.visibility = ""; });
+        continue;
+      }
+      if (fl) { fl.ghost.remove(); flights.delete(uid); }
+      if (!old) {
+        if (before.size || document.querySelector("#stage .person, #audience .person")) el.animate([{ opacity: 0, transform: "scale(.6)", filter: "blur(6px)" }, { opacity: 1, transform: "none", filter: "blur(0)" }], { duration: 520, easing: "cubic-bezier(.3,1.35,.5,1)" });
+        continue;
+      }
+      if (old.area !== area) { crossMove(el, wrap, p, old); continue; }
+      const r = el.getBoundingClientRect();
+      const dx = old.r.left - r.left, dy = old.r.top - r.top;
+      if (Math.abs(dx) + Math.abs(dy) > 1) el.animate([{ transform: `translate(${dx}px,${dy}px)` }, { transform: "none" }], { duration: 560, easing: "cubic-bezier(.2,.9,.25,1.05)" });
+    }
+    // someone who left fades away where they stood
+    for (const [uid, old] of before) {
+      if (now.has(uid)) continue;
+      const g = ghostOf(old.p, old.pr, old.font);
+      g.animate([{ transform: "scale(1)", filter: "blur(0)", opacity: 1 }, { transform: "scale(.55) translateY(-8px)", filter: "blur(8px)", opacity: 0 }], { duration: 480, easing: "cubic-bezier(.5,0,.75,0)", fill: "both" }).finished.then(() => g.remove(), () => g.remove());
+    }
+  }
+
   function render() {
+    const before = browsing ? new Map() : snapPeople();
     const stage = users.filter((u) => u.stage).sort((a, b) => (b.host - a.host) || (a.since - b.since));
     const audience = users.filter((u) => !u.stage).sort((a, b) => (b.hand - a.hand) || (b.host - a.host) || (a.since - b.since));
 
@@ -732,6 +897,7 @@
       au.appendChild(e);
     } else audience.forEach((u) => au.appendChild(person(u)));
     marksSeen = marksNow;
+    if (!browsing) playMoves(before);
     paintSpeaking();
 
     // channel info: speakers' flags, uptime, headcount
