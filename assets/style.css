@@ -2714,3 +2714,25 @@ img.wordmark { display: block; width: auto; user-select: none; -webkit-user-drag
 .menu.pcard-menu.tinted .banner-fill::after { display: none; }
 .pe-banner { background: transparent; }
 .menu.pcard-menu.tinted .pcard-banner.plain { background: none !important; }
+
+/* "you're muted" hint, floating above the mute button */
+.muted-tip {
+  position: fixed; z-index: 60; transform: translate(-50%, -100%) translateY(6px);
+  padding: .45rem .8rem; border-radius: var(--r-pill); white-space: nowrap;
+  background: var(--panel-2); border: 1px solid var(--line); color: var(--text);
+  font-size: .8rem; box-shadow: 0 8px 24px rgba(0,0,0,.45);
+  opacity: 0; pointer-events: none; cursor: pointer;
+  transition: opacity .25s ease, transform .25s ease;
+}
+.muted-tip.show { opacity: 1; pointer-events: auto; transform: translate(-50%, -100%); }
+.muted-tip::after {
+  content: ""; position: absolute; left: 50%; bottom: -5px; width: 8px; height: 8px;
+  background: var(--panel-2); border-right: 1px solid var(--line); border-bottom: 1px solid var(--line);
+  transform: translateX(-50%) rotate(45deg);
+}
+.btn.dock.nudge .ico { animation: muted-nudge 1.6s ease-out 2; }
+@keyframes muted-nudge {
+  0% { box-shadow: 0 0 0 0 rgba(255,255,255,.35); }
+  100% { box-shadow: 0 0 0 14px rgba(255,255,255,0); }
+}
+@media (prefers-reduced-motion: reduce) { .btn.dock.nudge .ico { animation: none; } .muted-tip { transition: none; } }
