@@ -1542,9 +1542,34 @@
     { name: "pausetimer", staff: true, desc: "pause the countdown", run: () => send({ t: "timer", op: "pause" }) },
     { name: "resumetimer", staff: true, desc: "carry on from where it paused", run: () => send({ t: "timer", op: "resume" }) },
     { name: "cleartimer", staff: true, desc: "remove the timer", run: () => send({ t: "timer", op: "clear" }) },
+    { name: "mute", desc: "mute your mic", run: () => micCmd(true) },
+    { name: "unmute", desc: "unmute your mic", run: () => micCmd(false) },
+    { name: "hand", desc: "raise or lower your hand", run: () => { if ($("hand-btn").hidden) return localNote(myUser() && myUser().stage ? "you're already on stage" : "hosts and mods don't need to raise a hand"); $("hand-btn").click(); } },
+    { name: "stage", desc: "go up on stage", run: () => { if ($("stage-btn").hidden) return localNote(myUser() && myUser().stage ? "you're already on stage" : "the stage isn't open to everyone here. raise your hand with /hand"); $("stage-btn").click(); } },
+    { name: "offstage", desc: "step down from the stage", run: () => { if ($("leave-stage-btn").hidden) return localNote("you're not on stage"); $("leave-stage-btn").click(); } },
+    { name: "whisper", desc: "whisper mode on or off: soft, close voices at full level", run: () => {
+      const on = !RCVoice.settings.whisper;
+      RCVoice.set("whisper", on);
+      renderSound();
+      localNote(on ? "whisper mode is on. speak softly and close to the mic, it lifts you to full level" : "whisper mode is off");
+    } },
+    { name: "me", desc: "say what you're doing, in italics",
+      args: [{ key: "text", ph: "what you're doing", max: 300, req: true, grow: true }],
+      run: (v) => { const s = v.text.replace(/[*_]/g, " ").replace(/\s+/g, " ").trim(); if (s) postText("*" + s + "*"); } },
+    { name: "sound", desc: "open your sound settings", run: () => setTimeout(() => { setChat(false); openChannel(false); openSound(true); }) },
     { name: "cmds", desc: "list the commands (only you see it)", run: () => { chat.push({ id: "sys" + Math.random(), sys: true, only: true, cmds: true, text: "", at: Date.now() }); queueChatRender(); } },
   ];
   const cmdsForMe = () => CMDS.filter((c) => !c.staff || isStaff());
+  function micCmd(mute) {
+    const m = myUser();
+    if (!m || !m.stage) return localNote("you're not on stage, so your mic is off");
+    if (!mute && m.hostMuted) return localNote("a host muted you, so you can't unmute for now");
+    if (selfMuted !== mute) $("mute-btn").click();
+  }
+  function postText(v) {
+    if (isPrivate) { if (e2ee) sealText(v).then((enc) => send({ t: "chat", enc })); }
+    else send({ t: "chat", text: v });
+  }
   function localNote(text) { chat.push({ id: "sys" + Math.random(), sys: true, only: true, text, at: Date.now() }); queueChatRender(); }
 
   function tokenBefore() {
@@ -2095,6 +2120,18 @@
     if ((e.key === "m" || e.key === "M") && !e.repeat && !ptt && canTalk()) {
       e.preventDefault();
       $("mute-btn").click();
+    } else if ((e.key === "h" || e.key === "H") && !e.repeat && me && !$("hand-btn").hidden) {
+      e.preventDefault();
+      $("hand-btn").click();
+    } else if (e.key === "/" && !e.repeat && me) {
+      // straight into a command, with the list showing
+      e.preventDefault();
+      setChat(true);
+      const inp = $("chat-input");
+      inp.value = "/";
+      inp.focus();
+      inp.setSelectionRange(1, 1);
+      inp.dispatchEvent(new Event("input"));
     } else if (e.code === "Space" && (ptt || (selfMuted && canTalk()))) {
       e.preventDefault();
       if (!ptt && !e.repeat) { ptt = true; $("mute-btn").click(); }
@@ -2834,7 +2871,8 @@
   const MINE = [
     ["ns", "noise removal", "fans, keyboards and street noise are removed on your device"],
     ["level", "auto level", "quiet or loud, everyone lands at the same volume"],
-    ["polish", "voice polish", "smooths tone, harsh s sounds and sudden peaks"],
+    ["polish", "voice polish", "smooths tone, harsh s sounds, mic pops and sudden peaks"],
+    ["whisper", "whisper mode", "for soft, close voices: whispers come through at full level with their detail kept"],
     ["echo", "echo cancellation", "turn this off only if you wear headphones"],
   ];
   const HEAR = [
@@ -2917,7 +2955,7 @@
     if (matchMedia("(pointer: fine)").matches) {
       const k = document.createElement("div");
       k.className = "sound-tip";
-      k.textContent = "on stage: m mutes or unmutes, hold space to talk while muted";
+      k.textContent = "keys: m mutes or unmutes, hold space to talk while muted, h raises your hand, / starts a command";
       body.appendChild(k);
     }
     for (const [k, label, desc] of MINE) {
