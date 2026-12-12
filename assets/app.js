@@ -1759,11 +1759,44 @@
   }
   const isMine = (c) => !!c && (c.from === me || (devKey && c.dev === devKey));
 
+  // The log keeps each message's row and only draws a row again when
+  // something it shows has changed, so a new message adds one row instead of
+  // redrawing the whole log (pictures, stickers and cards stay put).
+  var rowCache = new Map(); // id -> { sig, el }; var: the log can be drawn before this line runs
+  var mentionMemo = { key: null, re: null };
+  function mentionRe() {
+    const names = [...new Set([...users.map((u) => u.name), ...chat.filter((c) => !c.sys).map((c) => c.name), "host", "hosts"])]
+      .sort((a, b) => b.length - a.length);
+    const key = names.join("\u0000");
+    if (!mentionMemo || mentionMemo.key !== key) mentionMemo = { key, re: new RegExp(`@(${names.map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})`, "gi") };
+    return mentionMemo;
+  }
+  function rowSig(c, byId, base) {
+    const parent = c.replyTo ? byId.get(c.replyTo) : null;
+    const liveU = users.find((u) => u.id === c.from);
+    const emb = embLive && embLive.key.startsWith(c.id + ":") ? embLive.key : "";
+    const at = (c.text || "").includes("@") ? mentionMemo.key : "";
+    return base + JSON.stringify([c, parent && [parent.text, parent.name, parent.deleted, parent.from, parent.dev], liveU ? liveU.pic || "" : null, emb, at]);
+  }
+  function cachedRow(c, byId, base) {
+    if (editing && editing.id === c.id) return chatRow(c, byId);
+    if (!rowCache) rowCache = new Map();
+    let sig;
+    try { sig = rowSig(c, byId, base); } catch { return chatRow(c, byId); }
+    const hit = rowCache.get(c.id);
+    if (hit && hit.sig === sig) return hit.el;
+    const el = chatRow(c, byId);
+    rowCache.set(c.id, { sig, el });
+    return el;
+  }
   function renderChat() {
     const log = $("chat-log");
     const stick = log.scrollHeight - log.scrollTop - log.clientHeight < 60;
     const byId = new Map(chat.map((c) => [c.id, c]));
-    for (const ch of [...log.children]) if (!ch.classList.contains("emb-float")) ch.remove();
+    mentionRe();
+    // what every row depends on besides its own message
+    const base = JSON.stringify([me, devKey, amHost, amMod, pin && pin.id, !!e2ee, isPrivate, extrasReady, EMO.list.length, PIC_NAMES.size, reactFrom.size]);
+    const nodes = [];
     // Messages from the same person within a few minutes read as one block:
     // the picture and name show once, the rest line up under the first.
     let prev = null;
@@ -1777,17 +1810,30 @@
         while (j + 1 < chat.length && isBlockedMsg(chat[j + 1])) j++;
         const run = chat.slice(i, j + 1).filter((x) => !x.deleted);
         const open = blockShown.has(c.id);
-        log.appendChild(blockedLine(c.id, run.length, open));
-        if (open) for (const x of run) { const r = chatRow(x, byId); r.classList.add("blocked-shown"); log.appendChild(r); }
+        nodes.push(blockedLine(c.id, run.length, open));
+        if (open) for (const x of run) { const r = cachedRow(x, byId, base); r.classList.add("blocked-shown"); r.classList.remove("cont"); nodes.push(r); }
         prev = null;
         i = j;
         continue;
       }
-      const row = chatRow(c, byId);
-      if (prev && !c.sys && !prev.sys && prev.from === c.from && prev.name === c.name && !c.replyTo && !c.deleted && !prev.deleted && c.at - prev.at < 300000) row.classList.add("cont");
-      log.appendChild(row);
+      const row = c.sys ? chatRow(c, byId) : cachedRow(c, byId, base);
+      if (!c.sys) {
+        row.classList.remove("blocked-shown");
+        row.classList.toggle("cont", !!(prev && !prev.sys && prev.from === c.from && prev.name === c.name && !c.replyTo && !c.deleted && !prev.deleted && c.at - prev.at < 300000));
+      }
+      nodes.push(row);
       prev = c;
     }
+    // put the log in that order, moving only what has to move
+    const want = new Set(nodes);
+    for (const ch of [...log.children]) if (!ch.classList.contains("emb-float") && !want.has(ch)) ch.remove();
+    let at = log.firstElementChild;
+    for (const n of nodes) {
+      while (at && at.classList.contains("emb-float")) at = at.nextElementSibling;
+      if (at === n) { at = at.nextElementSibling; continue; }
+      log.insertBefore(n, at);
+    }
+    if (rowCache) for (const id of rowCache.keys()) if (!byId.has(id)) rowCache.delete(id);
     placeEmbed();
     if (stick) log.scrollTop = log.scrollHeight;
     renderPin();
@@ -2228,10 +2274,8 @@
 
   // Highlight "@Name" (anyone in the room or in chat) and "@host".
   function renderMentions(el, text) {
-    const names = [...new Set([...users.map((u) => u.name), ...chat.filter((c) => !c.sys).map((c) => c.name), "host", "hosts"])]
-      .sort((a, b) => b.length - a.length)
-      .map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
-    const re = new RegExp(`@(${names.join("|")})`, "gi");
+    const re = mentionRe().re;
+    re.lastIndex = 0;
     let last = 0;
     for (const m of text.matchAll(re)) {
       if (m.index > last) RC.emojify(el, text.slice(last, m.index));
