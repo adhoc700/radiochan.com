@@ -385,6 +385,7 @@
   function applySettings(st) {
     if (!st) return;
     settings = st;
+    givePendingRole();
     if (st.title) setTitle(st.title, curFm);
     category = st.category || "";
     const was = oneVoice;
@@ -586,6 +587,36 @@
   }
 
   let picsKey = "";
+  const roleDef = (id) => (id && (settings.roles || []).find((r) => r.id === id)) || null;
+  // dark words on light colours, white on dark ones
+  function inkFor(hex) {
+    const n = parseInt(String(hex).slice(1), 16);
+    const ch = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+    const L = 0.2126 * ch(n >> 16) + 0.7152 * ch((n >> 8) & 255) + 0.0722 * ch(n & 255);
+    return L > 0.33 ? "#0b0a0b" : "#fff";
+  }
+  function rolePill(name, color, cls) {
+    const s = document.createElement("span");
+    s.className = "role-tag" + (cls ? " " + cls : "");
+    s.textContent = name;
+    if (color) { s.style.setProperty("--role", color); s.style.setProperty("--role-ink", inkFor(color)); }
+    return s;
+  }
+  function roleTag(u) {
+    const def = roleDef(u.tag);
+    if (def) return rolePill(def.name, def.color, "custom");
+    if (u.owner) return rolePill("host", "", "r-host");
+    if (u.host) return rolePill("co-host", "", "r-cohost");
+    if (u.mod) return rolePill("mod", "", "r-mod");
+    return null;
+  }
+  // marks animate in only the first time they appear, not on every redraw
+  let marksNow = new Set(), marksSeen = new Set();
+  function freshMark(el, key) {
+    marksNow.add(key);
+    if (!marksSeen.has(key)) el.classList.add("fresh");
+    return el;
+  }
   function person(u) {
     const d = document.createElement("div");
     d.className = "person" + (u.id === me ? " me" : "") + (u.owner ? " is-owner" : "");
@@ -594,24 +625,19 @@
     if (u.stage && (u.muted || u.hostMuted || !u.track)) {
       const b = document.createElement("span");
       b.className = "badge muted";
+      freshMark(b, u.id + ":muted");
       b.title = u.hostMuted ? "Muted by host" : u.track ? "Muted" : "Connecting mic";
       b.appendChild(icon("micOff", 15));
       p.appendChild(b);
     }
-    else {
-      // host, co-host or mod: a small mark where the muted mark would sit
-      const role = u.owner ? "host" : u.host ? "co-host" : u.mod ? "mod" : "";
-      if (role) {
-        const b = document.createElement("span");
-        b.className = "badge role-badge " + (u.owner ? "r-host" : u.host ? "r-cohost" : "r-mod");
-        b.title = role;
-        b.appendChild(icon(u.mod && !u.host ? "hammer" : "crown", 15));
-        p.appendChild(b);
-      }
-    }
+    // their role sits on the bottom edge of the picture: a role the channel
+    // made, in its colour, or else host, co-host or mod
+    const tag = roleTag(u);
+    if (tag) p.appendChild(freshMark(tag, u.id + ":tag:" + tag.textContent + tag.className));
     if (u.stage && u.weak && !u.muted && !u.hostMuted) {
       const b = document.createElement("span");
       b.className = "badge weak";
+      freshMark(b, u.id + ":weak");
       b.title = "weak connection, their voice may break up";
       b.appendChild(icon("bars", 13));
       p.appendChild(b);
@@ -620,6 +646,7 @@
       p.classList.add("hand-up");
       const b = document.createElement("span");
       b.className = "badge hand";
+      freshMark(b, u.id + ":hand");
       b.title = "Hand raised";
       b.appendChild(icon("hand", 15));
       p.appendChild(b);
@@ -659,6 +686,7 @@
     const stage = users.filter((u) => u.stage).sort((a, b) => (b.host - a.host) || (a.since - b.since));
     const audience = users.filter((u) => !u.stage).sort((a, b) => (b.hand - a.hand) || (b.host - a.host) || (a.since - b.since));
 
+    marksNow = new Set();
     const st = $("stage");
     st.textContent = "";
     paintTheme();
@@ -677,6 +705,7 @@
       e.textContent = "everyone here is on stage";
       au.appendChild(e);
     } else audience.forEach((u) => au.appendChild(person(u)));
+    marksSeen = marksNow;
     paintSpeaking();
 
     // channel info: speakers' flags, uptime, headcount
@@ -745,6 +774,7 @@
 
     if (u.id === me) {
       add("user", "Profile", openProfile);
+      if (amHost) roleChips(u, menu);
       if (u.stage) add("down", "Leave stage", () => send({ t: "leaveStage" }));
       else if (amHost || amMod) add("up", "Join stage", () => send({ t: "joinStage" }));
       else add("hand", u.hand ? "Lower hand" : "Raise hand", () => send({ t: "hand", up: !u.hand }));
@@ -777,6 +807,7 @@
         if (u.stage) add("down", "Take off stage", host("remove"));
         add(u.chatMuted ? "chat" : "chatOff", u.chatMuted ? "Unmute in chat" : "Mute in chat", host(u.chatMuted ? "chatUnmute" : "chatMute"));
         if (amHost && !u.host) add("shield", u.mod ? "Remove mod" : "Make mod", host(u.mod ? "unmod" : "mod"));
+        if (amHost) roleChips(u, menu);
         if (amOwner && u.mod) add("star", "Make co-host", host("cohost"));
         if (amOwner && u.host) add("star", "Remove co-host", host("uncohost"));
         if (amOwner) add("key", "Make host", () => { if (confirmInline(`Hand the channel to ${u.name}?`, "Make host")) host("transfer")(); });
@@ -790,6 +821,38 @@
     const r = menu.getBoundingClientRect();
     menu.style.left = Math.max(8, Math.min(ev.clientX, innerWidth - r.width - 8)) + "px";
     menu.style.top = Math.max(8, Math.min(ev.clientY, innerHeight - r.height - 8)) + "px";
+  }
+
+  // hosts give people one of the channel's roles straight from their menu
+  function roleChips(u, menu) {
+    const defs = settings.roles || [];
+    const box = document.createElement("div");
+    box.className = "menu-roles";
+    const h = document.createElement("div");
+    h.className = "menu-roles-h";
+    h.textContent = "role";
+    box.appendChild(h);
+    const row = document.createElement("div");
+    row.className = "menu-roles-row";
+    for (const r of defs) {
+      const b = rolePill(r.name, r.color, "custom pick" + (u.tag === r.id ? " on" : ""));
+      b.setAttribute("role", "button");
+      b.tabIndex = 0;
+      b.title = u.tag === r.id ? "take this role away" : "give " + u.name + " this role";
+      const go = (e) => { e.stopPropagation(); closeMenu(); send({ t: "host", action: "tag", target: u.id, role: u.tag === r.id ? "" : r.id }); };
+      b.addEventListener("click", go);
+      b.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") go(e); });
+      row.appendChild(b);
+    }
+    const mk = document.createElement("button");
+    mk.type = "button";
+    mk.className = "role-new-chip";
+    mk.append(icon("plus", 12), document.createTextNode(defs.length ? "new" : "make a role"));
+    mk.addEventListener("click", (e) => { e.stopPropagation(); closeMenu(); roleEdit = { id: "", name: "", color: ROLE_SWATCHES[0], forUser: u.id }; openSound(false); setChat(false); openChannel(true); });
+    row.appendChild(mk);
+    box.appendChild(row);
+    box.addEventListener("click", (e) => e.stopPropagation());
+    menu.appendChild(box);
   }
 
   let armed = null;
@@ -1619,15 +1682,18 @@
         }
         starts.sort((a, b) => a.name.length - b.name.length);
         sugItems = [...starts, ...has].slice(0, 8);
-      } else {
-        sugItems = users.filter((u) => u.id !== me && u.name.toLowerCase().startsWith(q)).slice(0, 6);
-        if ("host".startsWith(q) && users.some((u) => u.host && u.id !== me)) sugItems.push({ id: "host", name: "host" });
-      }
+      } else sugItems = mentionMatches(q);
     }
     if (!sugItems.length) { suggest.hidden = true; return; }
     sugIdx = Math.min(sugIdx, sugItems.length - 1);
     suggest.textContent = "";
     suggest.dataset.kind = sugTok.kind;
+    if (sugTok.kind === "mention") {
+      const hd = document.createElement("div");
+      hd.className = "sug-head";
+      hd.textContent = sugTok.q ? `people matching @${sugTok.q}` : "people";
+      suggest.appendChild(hd);
+    }
     sugItems.forEach((it, i) => {
       const b = document.createElement("button");
       b.type = "button";
@@ -1640,14 +1706,52 @@
         b.appendChild(d);
       } else if (sugTok.kind === "emoji") {
         b.append(RC.emojiImg(it.em), document.createTextNode(` :${it.name}:`));
+      } else if (it.id === "host") {
+        const ic = document.createElement("span"); ic.className = "sug-pfp sug-ico"; ic.appendChild(icon("crown", 14));
+        const n = document.createElement("span"); n.className = "sug-name"; n.textContent = "@host";
+        const d = document.createElement("span"); d.className = "sug-desc"; d.textContent = "pings every host and co-host here";
+        b.append(ic, n, d);
       } else {
-        b.appendChild(document.createTextNode(it.name));
-        if (it.id !== "host") { const f = flagEl(it.flag); if (f) b.appendChild(f); }
+        b.appendChild(avatar(it.name, "sug-pfp", it.pic));
+        const n = document.createElement("span"); n.className = "sug-name"; n.textContent = it.name;
+        b.appendChild(n);
+        const f = flagEl(it.flag); if (f) b.appendChild(f);
+        const tg = it.live ? roleTag(it) : null;
+        if (tg) { tg.classList.add("sug-role"); b.appendChild(tg); }
+        const d = document.createElement("span"); d.className = "sug-where";
+        d.textContent = !it.live ? "in chat earlier" : it.stage ? "on stage" : "listening";
+        b.appendChild(d);
       }
       b.addEventListener("mousedown", (e) => { e.preventDefault(); pickSuggest(i); });
       suggest.appendChild(b);
     });
     suggest.hidden = false;
+  }
+  // @ suggestions, like discord: everyone here first (stage, then hosts),
+  // then people from the chat who have left. Names that start with what you
+  // typed come before names with a word that starts with it, then the rest.
+  function mentionMatches(q) {
+    const seen = new Set(), pool = [];
+    for (const u of users) if (u.id !== me && !seen.has(u.name)) { seen.add(u.name); pool.push({ ...u, live: true }); }
+    for (let i = chat.length - 1; i >= 0 && pool.length < 200; i--) {
+      const c = chat[i];
+      if (c.sys || !c.name || c.from === me || seen.has(c.name)) continue;
+      seen.add(c.name);
+      pool.push({ id: c.from, name: c.name, pic: c.pic, flag: c.flag, live: false });
+    }
+    const rank = (u) => {
+      const n = u.name.toLowerCase();
+      if (!q) return 0;
+      if (n.startsWith(q)) return 0;
+      if (n.split(/[\s_.-]+/).some((w) => w.startsWith(q))) return 1;
+      if (n.includes(q)) return 2;
+      return -1;
+    };
+    const out = pool.map((u) => ({ u, r: rank(u) })).filter((x) => x.r >= 0)
+      .sort((a, b) => (a.r - b.r) || (b.u.live - a.u.live) || (!!b.u.stage - !!a.u.stage) || (!!b.u.host - !!a.u.host) || a.u.name.localeCompare(b.u.name))
+      .slice(0, 8).map((x) => x.u);
+    if ("host".startsWith(q) && users.some((u) => u.host && u.id !== me)) out.push({ id: "host", name: "host" });
+    return out;
   }
   function replaceToken(text) {
     const inp = $("chat-input");
@@ -2131,8 +2235,8 @@
   });
 
   // ---------- keys ----------
-  // m mutes and unmutes. Holding space while muted is push to talk: you're
-  // live for as long as it's held. Between presses the mic stays open for 15
+  // m mutes and unmutes. With push to talk switched on, holding space while
+  // muted makes you live for as long as it's held. Between presses the mic stays open for 15
   // seconds, so the next press starts at once, with no first word lost.
   let ptt = false, holdMic = 0;
   const typingIn = (el) => !!el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
@@ -2154,7 +2258,7 @@
       inp.focus();
       inp.setSelectionRange(1, 1);
       inp.dispatchEvent(new Event("input"));
-    } else if (e.code === "Space" && (ptt || (selfMuted && canTalk()))) {
+    } else if (e.code === "Space" && (ptt || (RCVoice.settings.ptt && selfMuted && canTalk()))) {
       e.preventDefault();
       if (!ptt && !e.repeat) { ptt = true; $("mute-btn").click(); }
     }
@@ -2977,8 +3081,9 @@
     if (matchMedia("(pointer: fine)").matches) {
       const k = document.createElement("div");
       k.className = "sound-tip";
-      k.textContent = "keys: m mutes or unmutes, hold space to talk while muted, h raises your hand, / starts a command";
+      k.textContent = "keys: m mutes or unmutes, h raises your hand, / starts a command";
       body.appendChild(k);
+      body.appendChild(switchRow("push to talk", "while you're muted on stage, hold space to talk", !!S.ptt, (v) => { RCVoice.set("ptt", v); renderSound(); }));
     }
     for (const [k, label, desc] of MINE) {
       body.appendChild(switchRow(label, desc, !!S[k], (v) => {
@@ -3023,11 +3128,11 @@
 
   // ---------- channel settings (host and co-hosts) ----------
   let channelOpen = false;
-  function renderChannel() {
+  function renderChannel(force) {
     if (!channelOpen) return;
     const body = $("channel-body");
-    const typing = document.activeElement && (document.activeElement.id === "set-title" || document.activeElement.closest(".theme-picker"));
-    if (typing) return;
+    const typing = document.activeElement && (document.activeElement.id === "set-title" || document.activeElement.closest(".theme-picker") || (roleEdit && document.activeElement.closest(".role-editor")));
+    if (typing && !force) return;
     body.textContent = "";
     const set = (patch) => send({ t: "host", action: "settings", ...patch });
     const field = (label, el) => { const l = document.createElement("label"); l.className = "set-field"; const sp = document.createElement("span"); sp.textContent = label; l.append(sp, el); body.appendChild(l); };
@@ -3056,6 +3161,7 @@
       box.appendChild(panel); body.appendChild(box);
       panel.reset();
     }
+    rolesSection(body, set);
     body.appendChild(switchRow("one voice at a time", "when people talk over each other, the first voice stays clear and the rest are turned down until there's a gap. hosts are never turned down", settings.oneVoice, (v) => set({ oneVoice: v })));
     body.appendChild(switchRow("voice changers", "let speakers use anonymous voice. off means everyone speaks in their own voice", settings.allowChangers, (v) => set({ allowChangers: v })));
     if (amOwner) {
@@ -3067,6 +3173,192 @@
       body.appendChild(end);
     }
   }
+  // ---------- roles: made by hosts, a name and a colour each ----------
+  const ROLE_SWATCHES = ["#c81d25", "#e5484d", "#f76b15", "#ffb224", "#f5d90a", "#46a758", "#12a594", "#05a2c2", "#3e63dd", "#6e56cf", "#ab4aba", "#e93d82", "#ffffff", "#8b8d98"];
+  let roleEdit = null; // { id, name, color, forUser } while the editor is open
+  function rolesSection(body, set) {
+    const h = document.createElement("div");
+    h.className = "set-sec";
+    h.textContent = "roles";
+    body.appendChild(h);
+    const defs = settings.roles || [];
+    const list = document.createElement("div");
+    list.className = "role-list";
+    for (const r of defs) {
+      const row = document.createElement("div");
+      row.className = "role-row";
+      const n = users.filter((u) => u.tag === r.id).length;
+      const cnt = document.createElement("span");
+      cnt.className = "role-count";
+      cnt.textContent = n ? (n === 1 ? "1 person" : n + " people") : "";
+      const ed = document.createElement("button");
+      ed.type = "button"; ed.className = "icon-btn"; ed.title = "edit"; ed.appendChild(icon("pencil", 14));
+      ed.addEventListener("click", (e) => { e.stopPropagation(); roleEdit = { id: r.id, name: r.name, color: r.color }; renderChannel(true); });
+      const del = document.createElement("button");
+      del.type = "button"; del.className = "icon-btn"; del.title = "delete"; del.appendChild(icon("trash", 14));
+      del.addEventListener("click", (e) => { e.stopPropagation(); if (confirmInline(`delete the role ${r.name}?`, "delete")) send({ t: "host", action: "roleDel", id: r.id }); });
+      row.append(rolePill(r.name, r.color, "custom"), cnt, ed, del);
+      list.appendChild(row);
+    }
+    if (!defs.length && !roleEdit) {
+      const e = document.createElement("div");
+      e.className = "set-hint";
+      e.textContent = "make roles like guest, judge or dj. they show on the bottom of a person's picture";
+      list.appendChild(e);
+    }
+    body.appendChild(list);
+    if (!roleEdit) {
+      const add = document.createElement("button");
+      add.type = "button";
+      add.className = "btn slim ghost role-add";
+      add.append(icon("plus", 14), document.createTextNode(" new role"));
+      add.disabled = defs.length >= 12;
+      add.addEventListener("click", (e) => { e.stopPropagation(); roleEdit = { id: "", name: "", color: ROLE_SWATCHES[(defs.length) % ROLE_SWATCHES.length] }; renderChannel(true); });
+      body.appendChild(add);
+      return;
+    }
+    // the editor: a name, a live preview on a picture, and the colour picker
+    const box = document.createElement("div");
+    box.className = "role-editor";
+    const top = document.createElement("div");
+    top.className = "role-ed-top";
+    const prev = document.createElement("div");
+    prev.className = "role-preview";
+    const pv = avatar((myUser() || {}).name || "you", "", (myUser() || {}).pic);
+    const pill = rolePill(roleEdit.name || "role", roleEdit.color, "custom");
+    pv.appendChild(pill);
+    prev.appendChild(pv);
+    const name = document.createElement("input");
+    name.className = "role-name";
+    name.maxLength = 18;
+    name.placeholder = "role name";
+    name.value = roleEdit.name;
+    name.autocomplete = "off";
+    name.addEventListener("input", () => { roleEdit.name = name.value.toLowerCase(); pill.textContent = roleEdit.name || "role"; });
+    name.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); save(); } });
+    top.append(prev, name);
+    box.appendChild(top);
+    box.appendChild(colorPicker(roleEdit.color, (c) => {
+      roleEdit.color = c;
+      pill.style.setProperty("--role", c);
+      pill.style.setProperty("--role-ink", inkFor(c));
+    }));
+    const acts = document.createElement("div");
+    acts.className = "role-ed-acts";
+    const cancel = document.createElement("button");
+    cancel.type = "button"; cancel.className = "btn slim ghost"; cancel.textContent = "cancel";
+    cancel.addEventListener("click", (e) => { e.stopPropagation(); roleEdit = null; renderChannel(true); });
+    const ok = document.createElement("button");
+    ok.type = "button"; ok.className = "btn slim primary"; ok.textContent = roleEdit.id ? "save" : "make role";
+    ok.addEventListener("click", (e) => { e.stopPropagation(); save(); });
+    acts.append(cancel, ok);
+    box.appendChild(acts);
+    body.appendChild(box);
+    function save() {
+      const nm = roleEdit.name.trim();
+      if (!nm) { name.focus(); name.classList.remove("shake"); void name.offsetWidth; name.classList.add("shake"); return; }
+      send({ t: "host", action: "roleSave", id: roleEdit.id, name: nm, color: roleEdit.color });
+      // made from someone's menu: they get it as soon as it exists
+      if (!roleEdit.id && roleEdit.forUser) pendingRole = { name: nm, user: roleEdit.forUser, until: Date.now() + 8000 };
+      roleEdit = null;
+      renderChannel(true);
+    }
+    if (!roleEdit.id && !roleEdit.name) setTimeout(() => name.focus());
+  }
+  let pendingRole = null;
+  function givePendingRole() {
+    if (!pendingRole || Date.now() > pendingRole.until) { pendingRole = null; return; }
+    const def = (settings.roles || []).find((r) => r.name === pendingRole.name);
+    if (!def) return;
+    send({ t: "host", action: "tag", target: pendingRole.user, role: def.id });
+    pendingRole = null;
+  }
+
+  // A colour picker: tone and brightness on a square, hue on a strip, a set of
+  // swatches that look good under white or dark words, and a hex box.
+  function colorPicker(start, onChange) {
+    const hexToHsv = (hex) => {
+      const n = parseInt(hex.slice(1), 16), r = (n >> 16) / 255, g = ((n >> 8) & 255) / 255, b = (n & 255) / 255;
+      const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
+      let h = 0;
+      if (d) h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+      return { h: ((h * 60) + 360) % 360, s: mx ? d / mx : 0, v: mx };
+    };
+    const hsvToHex = ({ h, s, v }) => {
+      const f = (n) => { const k = (n + h / 60) % 6; return v - v * s * Math.max(0, Math.min(k, 4 - k, 1)); };
+      return "#" + [f(5), f(3), f(1)].map((x) => Math.round(x * 255).toString(16).padStart(2, "0")).join("");
+    };
+    let hsv = hexToHsv(/^#[0-9a-f]{6}$/i.test(start) ? start.toLowerCase() : "#c81d25");
+    const el = document.createElement("div");
+    el.className = "cpick";
+    const sv = document.createElement("div"); sv.className = "cp-sv";
+    const svDot = document.createElement("span"); svDot.className = "cp-dot"; sv.appendChild(svDot);
+    const hue = document.createElement("div"); hue.className = "cp-hue";
+    const hueDot = document.createElement("span"); hueDot.className = "cp-dot"; hue.appendChild(hueDot);
+    const sw = document.createElement("div"); sw.className = "cp-swatches";
+    const hexRow = document.createElement("label"); hexRow.className = "cp-hex";
+    const chip = document.createElement("span"); chip.className = "cp-chip";
+    const hex = document.createElement("input"); hex.maxLength = 7; hex.spellcheck = false; hex.autocomplete = "off"; hex.setAttribute("aria-label", "colour code");
+    hexRow.append(chip, hex);
+    const swBtns = ROLE_SWATCHES.map((c) => {
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "cp-sw"; b.style.background = c; b.title = c; b.dataset.c = c;
+      b.addEventListener("click", (e) => { e.stopPropagation(); hsv = hexToHsv(c); paint(true); });
+      sw.appendChild(b);
+      return b;
+    });
+    el.append(sv, hue, sw, hexRow);
+    function paint(emit, fromHex) {
+      const c = hsvToHex(hsv);
+      sv.style.setProperty("--hue", `hsl(${hsv.h} 100% 50%)`);
+      svDot.style.left = hsv.s * 100 + "%"; svDot.style.top = (1 - hsv.v) * 100 + "%";
+      svDot.style.background = c;
+      hueDot.style.left = (hsv.h / 360) * 100 + "%";
+      hueDot.style.background = `hsl(${hsv.h} 100% 50%)`;
+      chip.style.background = c;
+      if (!fromHex) hex.value = c;
+      for (const b of swBtns) b.classList.toggle("on", b.dataset.c === c);
+      if (emit) onChange(c);
+    }
+    const drag = (area, fn) => {
+      area.addEventListener("pointerdown", (e) => {
+        e.preventDefault(); e.stopPropagation();
+        area.setPointerCapture(e.pointerId);
+        const move = (ev) => { const r = area.getBoundingClientRect(); fn(Math.min(1, Math.max(0, (ev.clientX - r.left) / r.width)), Math.min(1, Math.max(0, (ev.clientY - r.top) / r.height))); paint(true); };
+        move(e);
+        const up = () => { area.removeEventListener("pointermove", move); area.removeEventListener("pointerup", up); area.removeEventListener("pointercancel", up); };
+        area.addEventListener("pointermove", move);
+        area.addEventListener("pointerup", up);
+        area.addEventListener("pointercancel", up);
+      });
+    };
+    drag(sv, (x, y) => { hsv.s = x; hsv.v = 1 - y; });
+    drag(hue, (x) => { hsv.h = Math.min(359.9, x * 360); });
+    // arrow keys nudge, for people who don't drag
+    sv.tabIndex = 0; hue.tabIndex = 0;
+    sv.addEventListener("keydown", (e) => {
+      const d = e.shiftKey ? 0.1 : 0.02;
+      if (e.key === "ArrowLeft") hsv.s = Math.max(0, hsv.s - d); else if (e.key === "ArrowRight") hsv.s = Math.min(1, hsv.s + d);
+      else if (e.key === "ArrowUp") hsv.v = Math.min(1, hsv.v + d); else if (e.key === "ArrowDown") hsv.v = Math.max(0, hsv.v - d); else return;
+      e.preventDefault(); paint(true);
+    });
+    hue.addEventListener("keydown", (e) => {
+      const d = e.shiftKey ? 20 : 4;
+      if (e.key === "ArrowLeft") hsv.h = (hsv.h - d + 360) % 360; else if (e.key === "ArrowRight") hsv.h = (hsv.h + d) % 360; else return;
+      e.preventDefault(); paint(true);
+    });
+    hex.addEventListener("input", () => {
+      let v = hex.value.trim().toLowerCase();
+      if (!v.startsWith("#")) v = "#" + v;
+      if (/^#[0-9a-f]{3}$/.test(v)) v = "#" + [...v.slice(1)].map((x) => x + x).join("");
+      if (/^#[0-9a-f]{6}$/.test(v)) { hsv = hexToHsv(v); paint(true, true); }
+    });
+    hex.addEventListener("blur", () => paint(false));
+    el.addEventListener("click", (e) => e.stopPropagation());
+    paint(false);
+    return el;
+  }
+
   function openChannel(open) {
     channelOpen = open && amHost;
     $("channel-panel").hidden = !channelOpen;
