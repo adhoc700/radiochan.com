@@ -3358,7 +3358,7 @@
   $("chat-input").addEventListener("keydown", (e) => {
     if (e.key === "Escape") cancelReply();
     // up arrow in an empty box edits your last message, like discord
-    if (e.key === "ArrowUp" && !e.target.value && suggest.hidden && !cmdOn) {
+    if (e.key === "ArrowUp" && !e.target.value && suggest.hidden && !cmdOn && !dmCur) {
       const c = [...chat].reverse().find((x) => !x.sys && !x.deleted && isMine(x) && !stickerOf(x.text) && x.text);
       if (c) { e.preventDefault(); startEdit(c); }
     }
@@ -3436,6 +3436,7 @@
     if (key && !dms.has(key)) key = null;
     const was = dmCur;
     dmCur = key;
+    if (replyTo && replyTo.dm && was !== key) cancelReply();
     document.body.classList.toggle("dm-on", !!key);
     $("dm-view").hidden = !key;
     if (key) {
@@ -3552,22 +3553,56 @@
       log.appendChild(e);
     }
     let prev = null;
+    const rich = RCDM.rich(c.key) && !!dmLive(c);
     for (const m of c.msgs) {
       const who = m.mine ? (myUser() || { name: "you", pic: "" }) : { name: c.name, pic: c.pic };
       const row = document.createElement("div");
-      const same = prev && prev.mine === m.mine && m.at - prev.at < 300000;
+      const same = prev && prev.mine === m.mine && m.at - prev.at < 300000 && !m.replyTo;
       row.className = "msg dm-msg" + (same ? " cont" : "") + (m.fail ? " failed" : "") + (m.n && !m.fail ? " sending" : "");
+      if (m.id) row.dataset.id = m.id;
       row.appendChild(avatar(who.name, "chat-pfp", who.pic));
       const body = document.createElement("div");
       body.className = "msg-body";
-      if (!same) {
-        const head = document.createElement("div");
-        head.className = "msg-head";
-        const n = document.createElement("span"); n.className = "who"; n.textContent = who.name;
-        const t = document.createElement("span"); t.className = "time";
-        t.textContent = new Date(m.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-        head.append(n, t);
-        body.appendChild(head);
+      const head = document.createElement("div");
+      head.className = "msg-head";
+      const nm = document.createElement("span"); nm.className = "who"; nm.textContent = who.name;
+      const tm = document.createElement("span"); tm.className = "time";
+      tm.textContent = new Date(m.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+      head.append(nm, tm);
+      // reply and delete travel sealed like the message, so only pages that take them get the buttons
+      if (rich && m.id && !m.fail) {
+        const acts = document.createElement("div");
+        acts.className = "msg-acts";
+        const act = (ic, title, fn, bad) => {
+          const b = document.createElement("button");
+          b.type = "button"; b.className = "icon-btn" + (bad ? " bad" : ""); b.title = title;
+          b.appendChild(icon(ic, 15));
+          b.addEventListener("click", (e) => { e.stopPropagation(); row.classList.remove("show-acts"); fn(); b.blur(); });
+          acts.appendChild(b);
+        };
+        act("reply", "Reply", () => startReply({ dm: c.key, id: m.id, name: who.name }));
+        if (m.mine && !m.n) act("trash", "Delete", () => dmDelete(c, m), true);
+        head.appendChild(acts);
+      }
+      body.appendChild(head);
+      if (m.replyTo) {
+        const parent = c.msgs.find((x) => x.id === m.replyTo);
+        const q = document.createElement("button");
+        q.type = "button"; q.className = "quote";
+        q.append(icon("reply", 12));
+        if (!parent) {
+          q.classList.add("dead"); q.disabled = true; q.tabIndex = -1;
+          const em = document.createElement("i"); em.textContent = " message deleted"; q.appendChild(em);
+        } else {
+          const pn = parent.mine ? (myUser() || { name: "you" }).name : c.name;
+          RC.emojify(q, ` ${pn}: ${[...withEmoji(parent.text)].slice(0, 90).join("")}`);
+          q.addEventListener("click", (e) => {
+            e.stopPropagation();
+            const r = log.querySelector(`[data-id="${CSS.escape(parent.id)}"]`);
+            if (r) { r.scrollIntoView({ block: "center", behavior: "smooth" }); r.classList.add("flash"); setTimeout(() => r.classList.remove("flash"), 1400); }
+          });
+        }
+        body.appendChild(q);
       }
       const t = document.createElement("div");
       t.className = "text";
@@ -3579,6 +3614,12 @@
       body.appendChild(t);
       if (m.fail) { const f = document.createElement("div"); f.className = "dm-fail"; f.textContent = "not sent: " + (DM_WHY[m.fail] || m.fail); body.appendChild(f); }
       row.appendChild(body);
+      // on touch screens a tap shows a message's buttons; with a mouse, hovering does
+      row.addEventListener("click", () => {
+        if (!matchMedia("(hover: none)").matches) return;
+        for (const o of log.querySelectorAll(".msg.show-acts")) if (o !== row) o.classList.remove("show-acts");
+        row.classList.toggle("show-acts");
+      });
       log.appendChild(row);
       prev = m;
     }
@@ -3594,10 +3635,31 @@
     if (!u || !u.dm || blockedIds.has(u.id)) return;
     dmGot(u, await RCDM.onX(u.dm, m.k, m.p), m.at);
   }
+  // A newer page wraps what it sends: { i: id, r: the message it answers, x: text },
+  // or { d: id } to take one of its own messages back. Plain text is an older page.
+  const DM_WRAP = "\u2064";
   function dmGot(u, text, at) {
     if (text == null) return;
     const c = dmConv(u);
-    c.msgs.push({ mine: false, text: text.slice(0, 2000), at: at || Date.now() });
+    let msg = { mine: false, text, at: at || Date.now() };
+    if (text.startsWith(DM_WRAP)) {
+      let o;
+      try { o = JSON.parse(text.slice(1)); } catch { return; }
+      if (!o || typeof o !== "object") return;
+      const id = typeof o.i === "string" ? o.i.slice(0, 16) : typeof o.d === "string" ? o.d.slice(0, 16) : "";
+      if (!id) return;
+      if (typeof o.d === "string") {
+        // they took it back: it goes, and replies to it say so
+        const i = c.msgs.findIndex((x) => !x.mine && x.id === id);
+        if (i >= 0) { c.msgs.splice(i, 1); if (replyTo && replyTo.dm === c.key && replyTo.id === id) cancelReply(); if (dmCur === c.key) dmPaintLog(false); dmPaintTabs(); }
+        return;
+      }
+      if (typeof o.x !== "string" || c.msgs.some((x) => !x.mine && x.id === id)) return;
+      msg = { mine: false, id, text: o.x, at: msg.at };
+      if (typeof o.r === "string" && o.r) msg.replyTo = o.r.slice(0, 16);
+    }
+    msg.text = msg.text.slice(0, 2000);
+    c.msgs.push(msg);
     if (c.msgs.length > 200) c.msgs.splice(0, c.msgs.length - 200);
     const chatShown = document.body.classList.contains("chat-open") || !matchMedia("(max-width: 720px)").matches;
     const seen = dmCur === c.key && chatShown && !document.hidden;
@@ -3624,13 +3686,33 @@
     if (!u) return toast(`${c.name} has left the channel`);
     if (RC.hasLink(v)) return toast(LINK_NOTE);
     inp.value = ""; growInput(); paintCount(); suggest.hidden = true;
-    const text = v.slice(0, CHAT_MAX);
+    const text = v.replace(/^\u2064+/, "").slice(0, CHAT_MAX);
+    if (!text) return;
     const n = Math.random().toString(36).slice(2, 10);
-    c.msgs.push({ mine: true, text, at: Date.now(), n });
+    const r = replyTo && replyTo.dm === c.key ? replyTo.id : "";
+    if (replyTo) cancelReply();
+    const rich = RCDM.rich(u.dm);
+    const m = { mine: true, text, at: Date.now(), n };
+    if (rich) { m.id = n; if (r) m.replyTo = r; }
+    c.msgs.push(m);
     dmPaintLog(true);
-    const sealed = await RCDM.seal(u.dm, text);
+    const sealed = await RCDM.seal(u.dm, rich ? DM_WRAP + JSON.stringify(r ? { i: n, r, x: text } : { i: n, x: text }) : text);
     if (sealed.v === 2) send({ t: "dmx", to: u.id, k: "m", n, p: sealed.p });
     else send({ t: "dm", to: u.id, n, iv: sealed.iv, ct: sealed.ct });
+  }
+
+  // Take back one of your messages: it goes from both sides at once, no second tap.
+  async function dmDelete(c, m) {
+    const i = c.msgs.indexOf(m);
+    if (i < 0) return;
+    c.msgs.splice(i, 1);
+    if (replyTo && replyTo.dm === c.key && replyTo.id === m.id) cancelReply();
+    dmPaintLog(false);
+    const u = dmLive(c);
+    if (!u || !m.id || !RCDM.rich(u.dm)) return;
+    const n = Math.random().toString(36).slice(2, 10);
+    const sealed = await RCDM.seal(u.dm, DM_WRAP + JSON.stringify({ d: m.id }));
+    if (sealed.v === 2) send({ t: "dmx", to: u.id, k: "m", n, p: sealed.p });
   }
 
   // ---------- channel description: a card at the top of chat that folds to an icon ----------

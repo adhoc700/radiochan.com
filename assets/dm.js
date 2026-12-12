@@ -165,8 +165,10 @@
   }
 
   // hello: seq(4) id(4) flags(1) pk(1216) tag(32)
-  // flags: 1 = please send yours, 2 = I couldn't open your last chain
+  // flags: 1 = please send yours, 2 = I couldn't open your last chain,
+  //        4 = this page understands replies and deletes (older pages ignore it)
   async function sendHello(theirs, p, flags) {
+    flags |= 4;
     if (!p.myKeys.length) await newKey(p);
     const k = p.myKeys[p.myKeys.length - 1];
     const auth = await hkdf(await bitsFor(theirs), "dm2 auth");
@@ -187,6 +189,7 @@
     const id = body.slice(4, 8), flags = body[8];
     p.theirPk = body.slice(9);
     p.theirPkId = id;
+    p.rich = !!(flags & 4);
     // their key changed, or they lost our chain: the next message opens a new one
     if (p.sending && (!same(p.sending.pkid, id) || (flags & 2))) p.sending = null;
     setStatus(theirs, p, "pq");
@@ -355,5 +358,7 @@
   const status = (theirs) => (peers.get(theirs) || { status: "wait" }).status;
   const link = (h) => { hooks = Object.assign({ send: () => {}, onStatus: () => {} }, h); };
 
-  window.RCDM = { ready, pub: () => mine, seal, open, onX, prepare, status, link, code };
+  // whether their page takes replies and deletes
+  const rich = (theirs) => { const p = peers.get(theirs); return !!(p && p.status === "pq" && p.rich); };
+  window.RCDM = { ready, pub: () => mine, seal, open, onX, prepare, status, rich, link, code };
 })();
