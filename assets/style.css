@@ -2223,7 +2223,9 @@ label .req { text-shadow: 0 0 10px rgba(200,29,37,.55); }
 }
 
 /* ---------- v69: arrival. the room appears in one piece ---------- */
-body.booting .main, body.booting .room-head, body.booting .top-right { opacity: 0; pointer-events: none; }
+html.booting .main, html.booting .room-head, html.booting .top-right { opacity: 0; pointer-events: none; }
+html.booting #join-view { visibility: hidden; }
+html.lost .boot, html:not(.booting) .boot:not(.out) { display: none; }
 .boot { position: fixed; inset: 0; z-index: 30; display: grid; place-content: center; justify-items: center; gap: 1.1rem; pointer-events: none; }
 .boot-dial { position: relative; width: 96px; height: 96px; display: grid; place-items: center; }
 .boot-dial i { position: absolute; inset: 0; border-radius: 50%; border: 1.5px solid rgba(200,29,37,.55); opacity: 0; animation: boot-ring 2.1s cubic-bezier(.2,.6,.3,1) infinite; }
@@ -2238,7 +2240,7 @@ body.booting .main, body.booting .room-head, body.booting .top-right { opacity: 
 .boot-text { color: var(--muted); font-size: .86rem; letter-spacing: .08em; }
 .boot-text::after { content: ""; display: inline-block; width: 1.2em; text-align: left; animation: boot-dots 1.4s steps(4) infinite; }
 @keyframes boot-dots { 0% { content: ""; } 25% { content: "."; } 50% { content: ".."; } 75% { content: "..."; } }
-.boot { animation: boot-in .5s .15s ease-out both; }
+.boot { animation: boot-in .35s ease-out both; }
 @keyframes boot-in { from { opacity: 0; transform: scale(.94); } to { opacity: 1; transform: none; } }
 .boot.out { animation: boot-out .55s cubic-bezier(.5,0,.3,1) forwards; }
 @keyframes boot-out { to { opacity: 0; transform: scale(1.15); filter: blur(8px); } }
