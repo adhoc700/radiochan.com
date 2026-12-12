@@ -859,6 +859,50 @@
   const tosAccepted = () => localStorage.getItem("rc_tos") === "1";
 
 
+
+  // ---------- links: the same check the server runs, so a private channel or a
+  // direct message (which the server can't read) follows the same rules ----------
+  const YT_RE = /(?:https?:\/\/)?(?:(?:www|m|music)\.)?(?:youtube\.com\/(?:watch\?(?:[^\s#]*&)?v=|shorts\/|live\/|embed\/)|youtu\.be\/)([A-Za-z0-9_-]{11})(?![A-Za-z0-9_-])[^\s]*/gi;
+  const X_RE = /(?:https?:\/\/)?(?:(?:www|mobile)\.)?(?:x|twitter)\.com\/([A-Za-z0-9_]{1,15})\/status(?:es)?\/(\d{5,25})(?![0-9])[^\s]*/gi;
+  const TLDS = "com|net|org|io|gg|co|me|ly|tv|xyz|ru|app|dev|link|site|online|info|biz|us|uk|de|fr|es|it|nl|pl|br|in|jp|cn|kr|au|ca|eu|cc|to|so|sh|ai|fm|ws|tk|ml|ga|cf|gq|top|club|shop|store|live|stream|chat|fun|pro|one|vip|win|bet|cam|lol|porn|sex|xxx|tube|page|blog|art|gay|onion|zip|mov|su|ua|kz|tr|ir|vn|id|ph|mx|ar|cl|be|ch|at|se|no|dk|fi|cz|gr|pt|ro|hu|il|sa|ae|za|ng|pk|bd|nz|sg|my|th|hk|tw|is|ee|lv|lt|world|today|space|website|tech|digital|network|media|social|news|email|click|download|men|work|date|party|review|trade|science|loan|racing|ooo|icu|buzz|monster|rest|bar|cyou|cfd|sbs|quest|bond|homes|lat|beauty|hair|skin|makeup|boats|yachts|autos|motorcycles|mom|baby|dad|kids|gift|gifts|codes|tools|money|cash|finance|casino|games|game|poker|bingo|lgbt|plus|run|wiki|land|city|zone|team|group|life|love|wtf|ninja|rocks|cool|guru|pics|photo|photos|video|music|band|fan|fans|tips|help|support|domains|host|hosting|cloud|systems|software|solutions|services|agency|studio|design|events|center|company|global|international|ltd|inc|llc|nyc|london|berlin|paris|tokyo";
+  const TLD_RE = new RegExp(`(?:^|[^a-z0-9-])[a-z0-9][a-z0-9-]{0,62}(?:\\.[a-z0-9-]{1,63})*\\.(?:${TLDS})(?![a-z0-9])`);
+  const LOOK = { "\u0430": "a", "\u0435": "e", "\u043e": "o", "\u0440": "p", "\u0441": "c", "\u0443": "y", "\u0445": "x", "\u0456": "i", "\u0458": "j", "\u0455": "s", "\u04bb": "h", "\u0501": "d", "\u051b": "q", "\u051d": "w", "\u03bf": "o", "\u03b1": "a", "\u03b5": "e", "\u03b9": "i", "\u03ba": "k", "\u03bd": "v", "\u03c1": "p", "\u03c4": "t", "\u03c5": "u", "\u03c7": "x", "\u0261": "g", "\u1d0f": "o", "\u0131": "i" };
+  function linkFold(t) {
+    let s = String(t || "").normalize("NFKC").toLowerCase();
+    s = s.replace(/[\u0430-\u04ff\u0370-\u03ff\u0250-\u02af\u1d00-\u1d7f\u0131]/g, (c) => LOOK[c] || c);
+    s = s.replace(/[\u0300-\u036f]/g, "");
+    // dots in disguise: "(dot)", "[dot]", " dot ", "{.}", odd dot characters
+    s = s.replace(/[\u3002\uff0e\uff61\u2024\u00b7\u2022\u2219\u22c5\u30fb]/g, ".");
+    s = s.replace(/[\(\[\{<]\s*(?:dot|\.)\s*[\)\]\}>]/g, ".");
+    s = s.replace(/\s+(?:dot|d0t|punto|punkt)\s+(?=[a-z0-9])/g, ".");
+    // a space before the dot is a trick; a space only after it is usually a new
+    // sentence, unless the "word" after it is a domain ending at the end or a slash
+    s = s.replace(/\s+\.\s*/g, ".");
+    s = s.replace(new RegExp(`\\.\\s+(?=(?:${TLDS})(?:\\s*$|\\s*[/:]))`, "g"), ".");
+    s = s.replace(/\s*:\s*\/\s*\/\s*/g, "://");
+    return s;
+  }
+  function hasLink(text) {
+    const t = String(text || "").replace(YT_RE, " ").replace(X_RE, " ");
+    const checks = [linkFold(t)];
+    // letters spread out with spaces ("d i s c o r d . g g") are read squeezed together
+    if (/(?:^|\s)(?:\S\s){4,}\S/.test(t)) checks.push(linkFold(t).replace(/\s+/g, ""));
+    for (const s of checks) {
+      if (/(?:https?|ftp|hxxps?)\s*:\s*\/\//.test(s) || /(?:^|[^a-z0-9])www\.[a-z0-9]/.test(s)) return true;
+      if (TLD_RE.test(s)) return true;
+      if (/(?:^|[^0-9.])(?:\d{1,3}\.){3}\d{1,3}(?:[^0-9.]|$)/.test(s)) return true;
+      if (/discord\.?gg|t\.me\//.test(s)) return true;
+    }
+    return false;
+  }
+  function embedsIn(text) {
+    const yt = [], xp = [];
+    for (const m of String(text || "").matchAll(YT_RE)) if (!yt.includes(m[1])) yt.push(m[1]);
+    for (const m of String(text || "").matchAll(X_RE)) if (!xp.some((o) => o.id === m[2])) xp.push({ user: m[1], id: m[2] });
+    return { yt, xp };
+  }
+  const LINK_RE = new RegExp(`${YT_RE.source}|${X_RE.source}`, "gi");
+
   // ---------- dial: the site's little radio, shown when a place is empty ----------
   // An original character: a pocket radio with noodle arms and legs, a droopy
   // antenna and a frown. White lines, one red light, like the rest of the site.
@@ -891,7 +935,7 @@
 </svg>`;
     return wrap;
   }
-  window.RC = { mascot, catHref, catFromPath, staticRadio, tosAccepted, WS, HTTP, uptime, fmBadge, catChip, CATEGORIES, icon, hydrateIcons, picUrl, picOk, picParts, isOv, themeUrl, THEME_IDS, flagEl, countryName, FLAGS, avatar, nameLine, onLobby, renderRooms, createRoom, roll, emojiImg, emojify, EMOJI_RE, emojiWake, setEmojiStill, emojiStill };
+  window.RC = { mascot, hasLink, embedsIn, LINK_RE, catHref, catFromPath, staticRadio, tosAccepted, WS, HTTP, uptime, fmBadge, catChip, CATEGORIES, icon, hydrateIcons, picUrl, picOk, picParts, isOv, themeUrl, THEME_IDS, flagEl, countryName, FLAGS, avatar, nameLine, onLobby, renderRooms, createRoom, roll, emojiImg, emojify, EMOJI_RE, emojiWake, setEmojiStill, emojiStill };
   let keyCtx = null;
   // every other button gets a soft tap; the round stage buttons have their own sounds
   const OWN_SOUND = "#hand-btn, #stage-btn, #leave-stage-btn, #mute-btn, #code-btn, #chat-toggle, #mini-mute";
