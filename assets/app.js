@@ -523,6 +523,50 @@
     document.title = `${f ? f + " · " : ""}${t} · radiochan`;
   }
 
+  // Hosts rename the channel where its name is: click it, type, Enter saves,
+  // Escape or a click anywhere else leaves it as it was. The server still
+  // checks the words and turns away links.
+  let titleEdit = null, titleTry = "";
+  function editTitle(start) {
+    if (!amHost || titleEdit) return;
+    const h = $("room-title");
+    const inp = document.createElement("input");
+    inp.className = "title-edit"; inp.maxLength = 60; inp.spellcheck = false; inp.autocomplete = "off";
+    inp.setAttribute("aria-label", "Channel name");
+    inp.value = start || settings.title || nowTitle;
+    h.hidden = true; $("title-pen").hidden = true; h.after(inp);
+    titleEdit = inp;
+    inp.focus(); inp.select();
+    const done = () => {
+      if (titleEdit !== inp) return;
+      titleEdit = null; inp.remove(); h.hidden = false; $("title-pen").hidden = !amHost;
+    };
+    inp.addEventListener("keydown", (e) => {
+      e.stopPropagation();
+      if (e.key === "Escape") { e.preventDefault(); done(); }
+      else if (e.key === "Enter") {
+        e.preventDefault();
+        const v = inp.value.replace(/\s+/g, " ").trim();
+        if (v && v !== (settings.title || nowTitle)) { titleTry = v; send({ t: "host", action: "settings", title: v }); setTimeout(() => { if (titleTry === v) titleTry = ""; }, 4000); }
+        done();
+      }
+    });
+    inp.addEventListener("blur", done);
+    if (start) { inp.classList.add("bad"); setTimeout(() => inp.classList.remove("bad"), 450); }
+  }
+  {
+    const h = $("room-title");
+    const pen = document.createElement("button");
+    pen.type = "button"; pen.id = "title-pen"; pen.className = "title-pen"; pen.hidden = true;
+    pen.title = "Rename the channel"; pen.setAttribute("aria-label", "Rename the channel");
+    pen.appendChild(RC.icon("pencil", 13));
+    pen.addEventListener("mousedown", (e) => e.preventDefault());
+    pen.addEventListener("click", () => editTitle());
+    h.after(pen);
+    h.addEventListener("click", () => editTitle());
+    h.addEventListener("keydown", (e) => { if ((e.key === "Enter" || e.key === " ") && amHost) { e.preventDefault(); editTitle(); } });
+  }
+
   function applySettings(st) {
     if (!st) return;
     settings = st;
@@ -733,6 +777,8 @@
         break;
       case "notice":
         toast(m.text);
+        // a name the server turned away comes back to edit, as it was typed
+        if (m.titleBad && titleTry) { const t = titleTry; titleTry = ""; editTitle(t); }
         if ($("profile-dialog").open) { $("profile-error").textContent = m.text; $("profile-error").hidden = false; }
         break;
       case "renamed":
@@ -1144,6 +1190,13 @@
     if (category) chip.appendChild(RC.catChip(category));
     $("cat-wrap").hidden = !category;
     $("channel-btn").hidden = !me || !amHost;
+    {
+      const h = $("room-title"), can = !!me && amHost;
+      h.classList.toggle("editable", can);
+      $("title-pen").hidden = !can;
+      if (can) { h.tabIndex = 0; h.setAttribute("role", "button"); }
+      else { h.removeAttribute("tabindex"); h.removeAttribute("role"); if (titleEdit) titleEdit.blur(); }
+    }
     $("board-btn").hidden = !me;
 
     const mine = myUser();
