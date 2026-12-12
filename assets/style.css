@@ -2423,3 +2423,7 @@ body.dm-on .emb-float { display: none; }
 .ds-type { padding: 1rem 1.1rem; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--panel); }
 .ds code { font-size: .8rem; color: var(--text-2); }
 .ds #ds-dial { margin: 1rem 0 .4rem; }
+
+/* v80: the i in radiochan is a microphone */
+.mic-i { position: relative; display: inline-block; color: transparent !important; }
+.mic-i::after { content: ""; position: absolute; left: 50%; bottom: .2em; width: .44em; height: .84em; transform: translateX(-50%); background: url(/assets/mic-i.svg?v=1) center bottom / 100% 100% no-repeat; pointer-events: none; }
