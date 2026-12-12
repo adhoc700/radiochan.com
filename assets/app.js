@@ -1535,22 +1535,29 @@
     if (q.length < 2 || OV_BLOCK.test(q)) return { list: [], more: false };
     const key = q + "|" + page;
     if (ovCache.has(key)) return ovCache.get(key);
-    try { const kept = JSON.parse(sessionStorage.getItem("rc_ov|" + key) || "null"); if (kept && Array.isArray(kept.list)) { ovCache.set(key, kept); return kept; } } catch {}
+    try { const kept = JSON.parse(sessionStorage.getItem("rc_ov2|" + key) || "null"); if (kept && Array.isArray(kept.list)) { ovCache.set(key, kept); return kept; } } catch {}
     const r = await fetch(`https://api.openverse.org/v1/images/?q=${encodeURIComponent(q)}&page_size=20&page=${page}&mature=false`, { headers: { Accept: "application/json" }, referrerPolicy: "no-referrer", credentials: "omit" });
     if (r.status === 429) throw new Error("busy");
     if (!r.ok) throw new Error("failed");
     const j = await r.json();
     const list = (j.results || []).filter((x) => x && !x.mature && x.provider !== "wikimedia" && /^[0-9a-f-]{36}$/.test(x.id) && !OV_BLOCK.test(`${x.title || ""} ${(x.tags || []).map((t) => t.name).join(" ")}`))
-      .map((x) => ({ n: "ov-" + x.id, title: `${x.title || "picture"}${x.creator ? " by " + x.creator : ""}` }));
+      .map((x) => ({ n: "ov-" + x.id, title: `${x.title || "picture"}${x.creator ? " by " + x.creator : ""}`, a: x.width > 0 && x.height > 0 ? Math.round((x.width / x.height) * 100) / 100 : 1 }));
     const out = { list, more: page < Math.min(j.page_count || 1, 10) };
     ovCache.set(key, out);
-    try { sessionStorage.setItem("rc_ov|" + key, JSON.stringify(out)); } catch {}
+    try { sessionStorage.setItem("rc_ov2|" + key, JSON.stringify(out)); } catch {}
     return out;
   }
   // The picture picker: a search of the web's openly licensed pictures, with a
   // few starter subjects. Used for profile pictures, stickers and custom themes.
-  const PIC_IDEAS = ["cats", "dogs", "nature", "space", "food", "cars", "flowers", "ocean", "art", "sunset"];
-  const THEME_IDEAS = ["city night", "forest", "mountains", "ocean", "space", "red curtain", "ruins", "desert", "rain", "library"];
+  // each starter subject wears a small picture from the site's own library
+  const IDEA_PIC = {
+    cats: "photos/cat-5", dogs: "photos/dog-3", birds: "photos/owl-3", flowers: "photos/flower-3", food: "photos/pizza-5",
+    cars: "photos/car-1", ocean: "photos/whale-3", music: "photos/guitar-1", art: "photos/sculpture-1", coffee: "photos/coffee-2",
+    "city night": "themes/nyc-s", "red curtain": "themes/curtain-s", ruins: "themes/rome-s", forest: "photos/tree-4", sea: "photos/dolphin-2",
+    desert: "photos/camel-3", lighthouse: "photos/lighthouse-1", skyline: "photos/skyscraper-3", castle: "photos/castle-3",
+  };
+  const PIC_IDEAS = ["cats", "dogs", "birds", "flowers", "food", "cars", "ocean", "music", "art", "coffee"];
+  const THEME_IDEAS = ["city night", "red curtain", "ruins", "forest", "sea", "desert", "lighthouse", "skyline", "castle"];
   // searches you typed come back first, so the row of subjects is yours
   const picRecent = (kind) => { try { return JSON.parse(localStorage.getItem("rc_pic_recent_" + kind) || "[]").filter((x) => typeof x === "string").slice(0, 4); } catch { return []; } };
   function picRemember(kind, q) {
@@ -1564,6 +1571,8 @@
   function picTile(x, i) {
     const b = document.createElement("button");
     b.type = "button"; b.className = "pic web loading"; b.dataset.n = x.n; b.title = x.title;
+    b.style.setProperty("--ar", String(Math.min(1.8, Math.max(0.62, x.a || 1))));
+    b.style.animationDelay = (i % 8) * 34 + "ms";
     const im = document.createElement("img");
     im.alt = x.title; im.draggable = false; im.decoding = "async";
     if (i < 10) im.fetchPriority = "high"; else im.loading = "lazy";
@@ -1583,14 +1592,49 @@
     const search = document.createElement("input");
     search.type = "search"; search.placeholder = opts.onlineOnly ? "search for a background" : "search pictures"; search.autocomplete = "off"; search.setAttribute("aria-label", "Search pictures");
     const tabs = document.createElement("div"); tabs.className = "pic-tabs";
-    const grid = document.createElement("div"); grid.className = "pic-grid";
+    const grid = document.createElement("div"); grid.className = "pic-grid flow";
+    // pictures keep their own shape and fall into whichever column is
+    // shortest, so the wall stays even and nothing moves once it's placed
+    const colsEl = document.createElement("div"); colsEl.className = "pic-cols";
+    grid.appendChild(colsEl);
+    let cols = [], heights = [], placed = [];
+    const colTarget = opts.onlineOnly ? 150 : 112;
+    const wantCols = () => Math.max(2, Math.min(5, Math.round((grid.clientWidth || 320) / colTarget)));
+    function makeCols(n) {
+      colsEl.textContent = ""; cols = []; heights = [];
+      for (let i = 0; i < n; i++) { const c = document.createElement("div"); c.className = "pic-col"; colsEl.appendChild(c); cols.push(c); heights.push(0); }
+    }
+    function place(el, ar) {
+      if (!cols.length) makeCols(wantCols());
+      let k = 0;
+      for (let i = 1; i < cols.length; i++) if (heights[i] < heights[k] - 0.01) k = i;
+      heights[k] += 1 / ar;
+      cols[k].appendChild(el);
+    }
+    new ResizeObserver(() => {
+      const n = wantCols();
+      if (!cols.length || n === cols.length) return;
+      makeCols(n);
+      placed = placed.filter((p) => p.el.isConnected || p.el.parentNode);
+      for (const p of placed) place(p.el, p.ar);
+    }).observe(grid);
     const by = document.createElement("div"); by.className = "pic-by"; by.textContent = "pictures via openverse";
     wrap.append(search, tabs, grid, by);
     const kind = opts.onlineOnly ? "theme" : "pic";
     const ideas = opts.onlineOnly ? THEME_IDEAS : PIC_IDEAS;
     let q = "", page = 0, more = false, busy = false, seq = 0, timer = 0, typedQ = false;
     const note = (text) => { const e = document.createElement("div"); e.className = "pic-empty"; e.textContent = text; grid.appendChild(e); return e; };
-    const skeletons = (n) => { const f = document.createDocumentFragment(), out = []; for (let i = 0; i < n; i++) { const d = document.createElement("div"); d.className = "pic skel"; d.style.animationDelay = (i % 6) * 60 + "ms"; out.push(d); f.appendChild(d); } grid.appendChild(f); return { remove: () => out.forEach((d) => d.remove()) }; };
+    const SKEL_AR = [1, 0.75, 1.33, 0.8, 1.5, 1, 0.7, 1.2];
+    const skeletons = (n) => {
+      const out = [], h0 = heights.slice();
+      for (let i = 0; i < n; i++) {
+        const d = document.createElement("div"); d.className = "pic skel";
+        const ar = SKEL_AR[i % SKEL_AR.length];
+        d.style.setProperty("--ar", String(ar)); d.style.animationDelay = (i % 6) * 60 + "ms";
+        place(d, ar); out.push(d);
+      }
+      return { remove: () => { out.forEach((d) => d.remove()); if (heights.length === h0.length) heights = h0; } };
+    };
     async function load() {
       if (busy || !more) return;
       busy = true;
@@ -1603,10 +1647,12 @@
       if (err) { more = false; return void note(err); }
       page++; more = res.more;
       if (!res.list.length && page === 1) return void note("nothing matches that");
-      const frag = document.createDocumentFragment();
-      const base = grid.querySelectorAll(".pic.web").length;
-      res.list.forEach((x, i) => frag.appendChild(picTile(x, base + i)));
-      grid.appendChild(frag);
+      const base = placed.length;
+      res.list.forEach((x, i) => {
+        const el = picTile(x, base + i), ar = Math.min(1.8, Math.max(0.62, x.a || 1));
+        placed.push({ el, ar });
+        place(el, ar);
+      });
       // fetch the next page's list ahead, so scrolling down never waits on it
       if (more) ovSearch(q, page + 1).catch(() => {});
       // a short first page still fills the box
@@ -1617,8 +1663,9 @@
       q = (text.trim() || picRecent(kind)[0] || ideas[0]).toLowerCase();
       typedQ = !!(typed && text.trim());
       seq++; page = 0; more = true; busy = false;
-      grid.textContent = ""; grid.scrollTop = 0;
-      for (const t of tabs.children) t.classList.toggle("active", t.textContent === q);
+      for (const e of grid.querySelectorAll(".pic-empty")) e.remove();
+      placed = []; makeCols(wantCols()); grid.scrollTop = 0;
+      for (const t of tabs.children) t.classList.toggle("active", t.dataset.q === q);
       if (OV_BLOCK.test(q)) { more = false; return void note("nothing matches that"); }
       load();
     }
@@ -1627,7 +1674,12 @@
       const recent = picRecent(kind);
       for (const name of [...recent, ...ideas.filter((x) => !recent.includes(x))]) {
         const t = document.createElement("button");
-        t.type = "button"; t.className = "pic-tab" + (recent.includes(name) ? " recent" : ""); t.textContent = name;
+        t.type = "button"; t.className = "pic-tab" + (recent.includes(name) ? " recent" : ""); t.dataset.q = name;
+        const th = document.createElement("span"); th.className = "pic-tab-th";
+        if (IDEA_PIC[name] && !recent.includes(name)) { const im = document.createElement("img"); im.src = `/assets/${IDEA_PIC[name]}.webp`; im.alt = ""; im.decoding = "async"; im.draggable = false; th.appendChild(im); }
+        else th.appendChild(icon("search", 12));
+        const lb = document.createElement("span"); lb.textContent = name;
+        t.append(th, lb);
         t.addEventListener("click", () => { search.value = ""; run(name); t.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" }); });
         tabs.appendChild(t);
       }
