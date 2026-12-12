@@ -533,6 +533,8 @@
         const c = chat.find((x) => x.id === m.id);
         if (c) {
           c.text = m.text || ""; c.edited = m.edited;
+          if ("yt" in m) { if (m.yt) c.yt = m.yt; else delete c.yt; }
+          if ("xp" in m) { if (m.xp) c.xp = m.xp; else delete c.xp; }
           for (const o of chat) if (o.replyTo === c.id && m.text) o.replySnippet = m.text.slice(0, 80);
           if (m.enc) { c.enc = m.enc; c.opened = false; c.text = ""; if (e2ee) openChat(c, false); }
           queueChatRender();
@@ -1365,7 +1367,7 @@
     const log = $("chat-log");
     const stick = log.scrollHeight - log.scrollTop - log.clientHeight < 60;
     const byId = new Map(chat.map((c) => [c.id, c]));
-    log.textContent = "";
+    for (const ch of [...log.children]) if (!ch.classList.contains("emb-float")) ch.remove();
     // Messages from the same person within a few minutes read as one block:
     // the picture and name show once, the rest line up under the first.
     let prev = null;
@@ -1375,6 +1377,7 @@
       log.appendChild(row);
       prev = c;
     }
+    placeEmbed();
     if (stick) log.scrollTop = log.scrollHeight;
     renderPin();
     paintJump();
@@ -1432,6 +1435,7 @@
     // an emptied message is deleted, like discord
     if (!v) { send({ t: "del", id: c.id }); return cancelEdit(); }
     if (v !== c.text) {
+      if (RC.hasLink(v)) return toast(LINK_NOTE);
       if (isPrivate) { if (e2ee) sealText(v).then((enc) => send({ t: "edit", id: c.id, enc })); }
       else send({ t: "edit", id: c.id, text: v });
     }
@@ -1568,7 +1572,7 @@
       }
     }
     if (editing && editing.id === c.id) { body.appendChild(editing.box); row.classList.add("editing"); }
-    else body.appendChild(t);
+    else { body.appendChild(t); if (!c.deleted && !stick && c.text) embedCards(c, body); }
 
     const rx = c.reactions ? Object.entries(c.reactions) : [];
     if (rx.length) {
@@ -1596,12 +1600,184 @@
     return row;
   }
 
+  // ---------- youtube videos and x posts, shown as cards in chat ----------
+  // The card is drawn from what the server read when the message was sent, and
+  // the thumbnail comes through radiochan, so nobody's page talks to youtube or
+  // x until they press play or open the post. The player itself floats over
+  // the card, so new messages arriving don't stop it.
+  const LINK_NOTE = "links aren't allowed in chat. youtube videos and x posts are fine and show right in chat";
+  let embLive = null; // { key, kind, wrap, slot }
+  function embedCards(c, body) {
+    const found = RC.embedsIn(c.text);
+    const yid = c.yt ? c.yt.id : found.yt[0];
+    if (yid && (c.yt || isPrivate)) body.appendChild(ytCard(c, c.yt || { id: yid, title: "", author: "" }));
+    const xid = c.xp ? c.xp.id : found.xp[0] && found.xp[0].id;
+    if (xid && (c.xp || isPrivate)) body.appendChild(xCard(c, c.xp || { id: xid, user: found.xp[0].user, author: "", text: "", date: "" }));
+  }
+  function cardHead(kind, top, href, titleText) {
+    const h = document.createElement("div");
+    h.className = "emb-head";
+    const src = document.createElement("span");
+    src.className = "emb-src";
+    if (kind === "yt") src.appendChild(icon("play", 11));
+    src.appendChild(document.createTextNode(top));
+    h.appendChild(src);
+    if (titleText) {
+      const a = document.createElement("a");
+      a.className = "emb-title"; a.href = href; a.target = "_blank"; a.rel = "noopener noreferrer nofollow";
+      a.textContent = titleText;
+      a.addEventListener("click", (e) => e.stopPropagation());
+      h.appendChild(a);
+    }
+    return h;
+  }
+  function ytCard(c, yt) {
+    const card = document.createElement("div");
+    card.className = "emb emb-yt";
+    const href = `https://www.youtube.com/watch?v=${yt.id}`;
+    card.appendChild(cardHead("yt", yt.author ? `youtube · ${yt.author}` : "youtube", href, yt.title || (c.yt ? "" : "youtube video")));
+    const key = c.id + ":yt";
+    const slot = document.createElement("button");
+    slot.type = "button";
+    slot.className = "emb-slot emb-16x9" + (yt.short ? " emb-tall" : "");
+    slot.dataset.key = key;
+    slot.setAttribute("aria-label", `play ${yt.title || "video"}`);
+    const img = document.createElement("img");
+    img.alt = ""; img.loading = "lazy"; img.decoding = "async"; img.draggable = false;
+    img.src = `${RC.HTTP}/yt/${yt.id}.jpg`;
+    img.addEventListener("load", () => img.classList.add("in"));
+    img.addEventListener("error", () => slot.classList.add("no-thumb"));
+    const play = document.createElement("span");
+    play.className = "emb-play";
+    play.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22"><path d="M8 5.5v13l10.5-6.5z" fill="currentColor"/></svg>';
+    slot.append(img, play);
+    slot.addEventListener("click", (e) => {
+      e.stopPropagation();
+      openEmbed(key, "yt", `https://www.youtube-nocookie.com/embed/${yt.id}?autoplay=1&rel=0&playsinline=1&modestbranding=1`, slot);
+    });
+    card.appendChild(slot);
+    const note = document.createElement("div");
+    note.className = "emb-note";
+    note.textContent = "plays from youtube";
+    card.appendChild(note);
+    return card;
+  }
+  function xCard(c, xp) {
+    const card = document.createElement("div");
+    card.className = "emb emb-x";
+    const href = `https://x.com/${xp.user}/status/${xp.id}`;
+    card.appendChild(cardHead("x", xp.author ? `${xp.author} · @${xp.user}` : `@${xp.user} on x`, href, ""));
+    const key = c.id + ":x";
+    if (xp.text) {
+      const t = document.createElement("p");
+      t.className = "emb-text";
+      RC.emojify(t, xp.text);
+      card.appendChild(t);
+    }
+    const foot = document.createElement("div");
+    foot.className = "emb-foot";
+    if (xp.date) { const d = document.createElement("span"); d.textContent = xp.date; foot.appendChild(d); }
+    if (xp.media) { const d = document.createElement("span"); d.textContent = "has media"; foot.appendChild(d); }
+    const open = document.createElement("button");
+    open.type = "button"; open.className = "emb-open";
+    open.textContent = "show post";
+    foot.appendChild(open);
+    card.appendChild(foot);
+    const slot = document.createElement("div");
+    slot.className = "emb-slot emb-xslot";
+    slot.dataset.key = key;
+    slot.hidden = true;
+    card.appendChild(slot);
+    open.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (embLive && embLive.key === key) return closeEmbed();
+      slot.hidden = false;
+      openEmbed(key, "x", `https://platform.twitter.com/embed/Tweet.html?id=${xp.id}&theme=dark&dnt=true&lang=en`, slot);
+    });
+    if (embLive && embLive.key === key) { slot.hidden = false; open.textContent = "hide post"; }
+    const note = document.createElement("div");
+    note.className = "emb-note";
+    note.textContent = "opening it loads it from x";
+    card.appendChild(note);
+    return card;
+  }
+  function openEmbed(key, kind, src, slot) {
+    closeEmbed();
+    const wrap = document.createElement("div");
+    wrap.className = "emb-float emb-float-" + kind;
+    const f = document.createElement("iframe");
+    f.src = src;
+    f.title = kind === "yt" ? "youtube video" : "x post";
+    f.allow = "autoplay; encrypted-media; picture-in-picture; fullscreen";
+    f.allowFullscreen = true;
+    f.referrerPolicy = "strict-origin-when-cross-origin";
+    f.setAttribute("sandbox", "allow-scripts allow-same-origin allow-presentation allow-popups allow-popups-to-escape-sandbox");
+    const x = document.createElement("button");
+    x.type = "button"; x.className = "emb-close"; x.setAttribute("aria-label", "close");
+    x.appendChild(icon("x", 13));
+    x.addEventListener("click", (e) => { e.stopPropagation(); closeEmbed(); });
+    wrap.append(f, x);
+    $("chat-log").appendChild(wrap);
+    embLive = { key, kind, wrap, h: kind === "x" ? 260 : 0 };
+    queueChatRender();
+  }
+  function closeEmbed() {
+    if (!embLive) return;
+    embLive.wrap.remove();
+    embLive = null;
+    queueChatRender();
+  }
+  function placeEmbed() {
+    if (!embLive) return;
+    const log = $("chat-log");
+    const slot = log.querySelector(`.emb-slot[data-key="${CSS.escape(embLive.key)}"]`);
+    if (!slot) { embLive.wrap.remove(); embLive = null; return; }
+    slot.classList.add("live");
+    if (embLive.kind === "x") { slot.hidden = false; slot.style.height = embLive.h + "px"; const b = slot.parentElement.querySelector(".emb-open"); if (b) b.textContent = "hide post"; }
+    const lr = log.getBoundingClientRect(), sr = slot.getBoundingClientRect();
+    const st = embLive.wrap.style;
+    st.top = (sr.top - lr.top + log.scrollTop) + "px";
+    st.left = (sr.left - lr.left + log.scrollLeft) + "px";
+    st.width = sr.width + "px";
+    st.height = sr.height + "px";
+  }
+  setInterval(() => { if (embLive) placeEmbed(); }, 400);
+  addEventListener("resize", () => { if (embLive) placeEmbed(); });
+  // x tells the page how tall the post is
+  addEventListener("message", (e) => {
+    if (e.origin !== "https://platform.twitter.com" || !embLive || embLive.kind !== "x") return;
+    let d = e.data;
+    try { if (typeof d === "string") d = JSON.parse(d); } catch { return; }
+    const p = d && d["twttr.embed"];
+    if (!p || p.method !== "twttr.private.resize" || !Array.isArray(p.params) || !p.params[0]) return;
+    const h = Math.round(Number(p.params[0].height));
+    if (h > 50 && h < 2000 && h !== embLive.h) { embLive.h = h; placeEmbed(); }
+  });
+
   // **bold**, *italic* or _italic_, __underline__, ~~strike~~, plus @mentions.
   const MD = [
     [/\*\*([^\n]+?)\*\*/, "b"], [/__([^\n]+?)__/, "u"], [/~~([^\n]+?)~~/, "s"],
     [/\*([^\s*][^\n*]*?)\*/, "i"], [/(?<![A-Za-z0-9])_([^\s_][^\n_]*?)_(?![A-Za-z0-9])/, "i"],
   ];
   function renderRich(el, text, depth = 0) {
+    if (depth === 0 && RC.LINK_RE.test(text)) {
+      RC.LINK_RE.lastIndex = 0;
+      let last = 0;
+      for (const m of text.matchAll(RC.LINK_RE)) {
+        if (m.index > last) renderRich(el, text.slice(last, m.index), 1);
+        const a = document.createElement("a");
+        a.className = "chat-link";
+        a.href = m[1] ? `https://www.youtube.com/watch?v=${m[1]}` : `https://x.com/${m[2]}/status/${m[3]}`;
+        a.target = "_blank"; a.rel = "noopener noreferrer nofollow";
+        a.textContent = m[0];
+        a.addEventListener("click", (e) => e.stopPropagation());
+        el.appendChild(a);
+        last = m.index + m[0].length;
+      }
+      if (last < text.length) renderRich(el, text.slice(last), 1);
+      return;
+    }
+    RC.LINK_RE.lastIndex = 0;
     let best = null, tag = "";
     if (depth < 4) for (const [re, tg] of MD) {
       const m = re.exec(text);
@@ -2233,6 +2409,7 @@
     if (selfMuted !== mute) $("mute-btn").click();
   }
   function postText(v) {
+    if (RC.hasLink(v)) return toast(LINK_NOTE);
     if (isPrivate) { if (e2ee) sealText(v).then((enc) => send({ t: "chat", enc })); }
     else send({ t: "chat", text: v });
   }
@@ -2565,6 +2742,7 @@
     if (!v) return;
     const done = () => { $("chat-input").value = ""; growInput(); paintCount(); suggest.hidden = true; };
     if (v.startsWith("/")) { done(); return runTyped(v); }
+    if (RC.hasLink(v)) return toast(LINK_NOTE);
     const rid = replyTo ? replyTo.id : undefined;
     if (isPrivate) { if (e2ee) sealText(v).then((enc) => send({ t: "chat", enc, replyTo: rid })); }
     else send({ t: "chat", text: v, replyTo: rid });
@@ -2791,6 +2969,7 @@
     if (!c || !v) return;
     const u = dmLive(c);
     if (!u) return toast(`${c.name} has left the channel`);
+    if (RC.hasLink(v)) return toast(LINK_NOTE);
     inp.value = ""; growInput(); paintCount(); suggest.hidden = true;
     const text = v.slice(0, CHAT_MAX);
     const n = Math.random().toString(36).slice(2, 10);
