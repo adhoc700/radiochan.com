@@ -1,7 +1,8 @@
 // radiochan voice polish. Runs on the speaker's own device, after noise
-// removal: speech-gated auto level, auto tone, pop guard, de-esser,
-// compressor and a look-ahead limiter. Whisper mode retunes it for soft,
-// close voices. Everything is per-sample maths, no network, no models.
+// removal: denoise depth matched to the room, speech-gated auto level, auto
+// tone, pop guard, de-esser, compressor, a look-ahead silence gate and a
+// look-ahead limiter. Whisper mode retunes it for soft, close voices.
+// Everything is per-sample maths, no network, no models.
 (function (root) {
   "use strict";
 
@@ -62,6 +63,21 @@
   const FRAME_MS = 10;
   const LOOKAHEAD_MS = 1.5;
   const CEILING = 0.8;    // -2 dBFS, leaves room for the codec's overshoot
+  // Denoise depth: while someone talks, the untouched mic is blended back in
+  // for as long as the room noise it brings stays this far down. A voice
+  // masks a room that quiet completely, so quiet rooms keep every breath,
+  // lip sound and crisp consonant the noise remover would have shaved off.
+  const MASKED_NOISE = -68; // dBFS of room noise allowed under a voice
+  const RAW_MAX = 0.85;
+  // Silence gate: between phrases the output goes to true digital silence,
+  // so there is no hiss under the voice and the codec sends almost nothing
+  // (Opus only stops sending when what it gets is silent).
+  // It opens on the same 10 ms speech test the auto level uses, and hears
+  // each 10 ms ahead of time, so it is fully open before a word arrives. A
+  // sharp, loud sound (a click of a t) opens it even sooner.
+  const GATE_AHEAD_MS = 12;
+  const GATE_SURE_MS = 2;
+  const GATE_HOLD_MS = 650;  // after the last sound, how long before it closes
 
   class Polish {
     constructor(fs) {
@@ -102,6 +118,15 @@
       this.la = Math.max(8, Math.round((fs * LOOKAHEAD_MS) / 1000));
       this.dl = new Float32Array(this.la); this.gr = new Float32Array(this.la).fill(1); this.li = 0;
       this.lg = 1; this.lA = 1 - Math.exp(-5 / this.la); this.lR = 1 - Math.exp(-1 / (0.08 * fs));
+      // denoise depth (needs the untouched mic on a second input)
+      this.rawMs = 0; this.rawFloorDb = -70; this.rawK = 0; this.rawMix = 0; this.rawTarget = 0;
+      this.trace = 0.063; this.hasRaw = false;
+      // silence gate
+      this.ga = Math.round((fs * GATE_AHEAD_MS) / 1000);
+      this.gdl = new Float32Array(this.ga); this.gi = 0;
+      this.gEnv = 0; this.gHold = 0; this.gRun = 0; this.gSure = Math.round((fs * GATE_SURE_MS) / 1000); this.gG = 0; this.outMs = 0; this.outFloorDb = -80;
+      this.gEnvA = 1 - Math.exp(-1 / (0.003 * fs)); this.gEnvR = 1 - Math.exp(-1 / (0.04 * fs)); this.gOpen = 1 - Math.exp(-1 / (0.0015 * fs)); this.gClose = 1 - Math.exp(-1 / (0.05 * fs));
+      this.gThr = 1e-6;
       this.report = null; this.peakOut = 0;
     }
 
@@ -114,7 +139,7 @@
       // whispers sit far below talking level, so whisper mode listens lower
       const whisper = this.opts.whisper;
       const isSpeech = whisper ? d > Math.max(this.floorDb + 8, -68) : d > Math.max(this.floorDb + 10, -52);
-      if (isSpeech) { this.hang = 12; this.vadHang = 35; } else { if (this.hang > 0) this.hang--; if (this.vadHang > 0) this.vadHang--; }
+      if (isSpeech) { this.hang = 12; this.vadHang = 35; this.gHold = Math.round((this.fs * GATE_HOLD_MS * (whisper ? 1.8 : 1)) / 1000); } else { if (this.hang > 0) this.hang--; if (this.vadHang > 0) this.vadHang--; }
       this.speech = isSpeech;
       const v = this.vadHang > 0;
       if (v !== this.vad) { this.vad = v; if (this.report) this.report({ vad: v }); }
@@ -169,20 +194,51 @@
           }
         }
       }
+      // room noise as the mic hears it (only learnt between words), and what
+      // it would be after all the gain the voice gets: level, then make-up
+      if (this.hasRaw) {
+        const rd = 10 * Math.log10(this.rawMs / this.frameLen + 1e-12);
+        if (rd < this.rawFloorDb) this.rawFloorDb = Math.max(rd, -100);
+        else if (!isSpeech) this.rawFloorDb += rd > this.rawFloorDb + 10 ? 0.1 : 0.01; // fast out of a start-up silence
+        const make = this.opts.polish ? (whisper ? 13 : 10) : 0;
+        const outNoise = this.rawFloorDb + this.gainDb + make;
+        const depth = this.opts.depth !== false && this.vadHang > 0 && this.speechFrames > 50;
+        this.rawTarget = depth ? clamp(lin(MASKED_NOISE - outNoise), 0, RAW_MAX) : 0;
+      }
+      this.rawMs = 0;
+      // gate: opens a little above what's left between words
+      const od = 10 * Math.log10(this.outMs / this.frameLen + 1e-12);
+      if (od < this.outFloorDb) this.outFloorDb = od; else this.outFloorDb += 0.02;
+      this.outMs = 0;
+      // (a power, compared with a short running power of what's coming)
+      this.gThr = Math.pow(10, clamp(Math.max(this.outFloorDb + (whisper ? 18 : 24), whisper ? -60 : -50), -72, -30) / 10);
       if (this.report) this.report({ meter: { speech: isSpeech, gain: this.gainDb, peak: this.peakOut } });
       this.peakOut = 0;
       this.fi = 0; this.fms = 0; this.fk = 0;
       for (let i = 0; i < BANDS.length; i++) this.anAcc[i] = 0;
     }
 
-    process(buf) {
+    process(buf, raw) {
       const n = buf.length, polish = this.opts.polish, nb = BANDS.length;
+      this.hasRaw = !!raw;
+      const gate = this.opts.gate !== false;
+      const hold = Math.round((this.fs * GATE_HOLD_MS * (this.opts.whisper ? 1.8 : 1)) / 1000);
       // whisper mode: a gentler, lower compressor, so soft detail keeps its shape
       const fs8 = this.fs >> 3; // pops are only judged after an eighth of a second of speech
       const cThr = this.opts.whisper ? 30 : 24, cSlope = this.opts.whisper ? 0.5 : 2 / 3, cMake = this.opts.whisper ? 13 : 10;
       for (let s = 0; s < n; s++) {
         let x = buf[s];
         if (x !== x) x = 0;
+        if (raw) {
+          // denoised voice blended with the untouched mic: a fixed trace of
+          // the room always, more while talking in a quiet room
+          let r = raw[s];
+          if (r !== r) r = 0;
+          this.rawMs += r * r;
+          this.rawMix += (this.rawTarget - this.rawMix) * 0.0005;
+          const m = this.rawMix;
+          x = (1 - m) * x + (m > this.trace ? m : this.trace) * r;
+        }
         // measure
         this.fms += x * x;
         const k = this.k2.run(this.k1.run(x));
@@ -228,6 +284,23 @@
           else if (over > -4) red = (((over + 4) * (over + 4)) / 16) * cSlope;
           x *= lin(cMake - red);
         }
+
+        // silence gate, heard 5 ms ahead
+        const xx = x * x;
+        this.gEnv += (xx - this.gEnv) * (xx > this.gEnv ? this.gEnvA : this.gEnvR);
+        if (!gate) this.gHold = hold;
+        else {
+          this.gRun = this.gEnv > this.gThr ? this.gRun + 1 : 0;
+          if (this.gRun >= this.gSure) this.gHold = hold;
+          else if (this.gHold > 0) this.gHold--;
+        }
+        const gt = this.gHold > 0 ? 1 : 0;
+        this.gG += (gt - this.gG) * (gt > this.gG ? this.gOpen : this.gClose);
+        const xd = this.gdl[this.gi];
+        this.gdl[this.gi] = x;
+        if (++this.gi >= this.ga) this.gi = 0;
+        this.outMs += xd * xd;
+        x = this.gG < 1e-4 ? 0 : xd * this.gG;
 
         // look-ahead limiter
         const ax = x < 0 ? -x : x;
@@ -441,6 +514,7 @@
         this.port.onmessage = (e) => {
           const d = e.data || {};
           if (d.opts) Object.assign(this.p.opts, d.opts);
+          if (typeof d.trace === "number") this.p.trace = d.trace;
           if ("anon" in d) {
             if (!d.anon) this.ch = null;
             else { this.ch = this.ch || new Changer(sampleRate); this.ch.set(d.anon); }
@@ -450,9 +524,12 @@
       process(inputs, outputs) {
         const i = inputs[0] && inputs[0][0], o = outputs[0] && outputs[0][0];
         if (!o) return true;
+        const r = inputs[1] && inputs[1][0];
         if (i) o.set(i); else o.fill(0);
+        // the voice changer needs the room trace mixed in before it, as before
+        if (this.ch && r) { const t = this.p.trace; for (let k = 0; k < o.length; k++) o[k] += t * r[k]; }
         if (this.ch) this.ch.process(o);
-        this.p.process(o);
+        this.p.process(o, this.ch ? null : r);
         return true;
       }
     });
