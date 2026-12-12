@@ -15,6 +15,30 @@
   }
   const ICE = [{ urls: "stun:stun.cloudflare.com:3478" }];
   const STAGE_MAX = 6;
+  // ---------- arrival ----------
+  // The room stays behind a quiet "tuning in" screen until it has everything
+  // it needs, then appears in one piece: no half-built page, no picture
+  // jumping from the audience to the stage.
+  let booting = true;
+  document.body.classList.add("booting");
+  {
+    const b = document.createElement("div");
+    b.id = "boot"; b.className = "boot"; b.setAttribute("aria-live", "polite");
+    b.innerHTML = '<div class="boot-dial"><i></i><i></i><i></i><span class="boot-core"></span></div><div class="boot-text">tuning in</div>';
+    b.querySelector(".boot-core").appendChild(RC.icon("radio", 26));
+    document.body.appendChild(b);
+  }
+  function reveal() {
+    if (!booting) return;
+    booting = false;
+    everDrawn = false; // the first full draw places everyone without a show
+    if (typeof render === "function") render();
+    document.body.classList.remove("booting");
+    document.body.classList.add("arriving");
+    const b = $("boot"); if (b) { b.classList.add("out"); setTimeout(() => b.remove(), 700); }
+    setTimeout(() => document.body.classList.remove("arriving"), 1600);
+  }
+  setTimeout(reveal, 9000); // never stay on the loading screen
   // Audio: mono Opus at 64 kbps with in-band FEC, DTX for silence, full 48 kHz band.
   const AUDIO_KBPS = 64;
   // What you send goes out in 40 ms packets: half the packets of the usual
@@ -341,6 +365,7 @@
   }
 
   function showJoinError(text) {
+    setTimeout(reveal, 0);
     paintNameField(true); // the saved name may be what was refused
     $("join-error").textContent = text;
     $("join-error").hidden = false;
@@ -371,6 +396,7 @@
       if (e2ee && e2ee.keys) e2ee.keys.stop();
       if (leaving || ev.code === 4001 || ev.code === 4003) return;
       if (ev.code === 4004 || (!opened && !me)) {
+        reveal();
         me = null;
         document.body.classList.remove("tuned");
         openTuneIn();
@@ -535,6 +561,7 @@
           if (e2ee) for (const c of chat) openChat(c, false);
           queueChatRender();
           setState(m);
+          if (!wantJoin) reveal();
         }
         break;
       case "welcome":
@@ -561,7 +588,14 @@
         chat.length = 0;
         for (const c of m.chat || []) chat.push(c);
         if (e2ee) for (const c of chat) openChat(c, false);
+        // the owner goes straight onto the stage; show them there already
+        // rather than in the audience for a moment first
+        if (m.owner && Array.isArray(m.users)) {
+          const mine0 = m.users.find((u) => u.id === m.you);
+          if (mine0 && !mine0.stage && m.users.filter((u) => u.stage).length < STAGE_MAX) mine0.stage = true;
+        }
         setState(m);
+        reveal();
         startListening();
         setTimeout(rolePrompt, 1200);
         // keys are made as the page opens; if that was still going on at
@@ -641,6 +675,7 @@
         if ($("profile-dialog").open) $("profile-dialog").close();
         break;
       case "error":
+        reveal();
         showJoinError(m.text);
         break;
       case "kicked":
@@ -1756,7 +1791,13 @@
 
   // ---------- pictures lean away from the pointer ----------
   let tiltEl = null;
-  function untilt() { if (!tiltEl) return; tiltEl.classList.remove("tilting"); tiltEl.style.removeProperty("--rx"); tiltEl.style.removeProperty("--ry"); tiltEl.style.removeProperty("--tx"); tiltEl.style.removeProperty("--ty"); tiltEl = null; }
+  // the lean is set on the picture's wrapper, so the speaking ring around it
+  // leans and slides with the picture instead of staying behind
+  function untilt() {
+    if (!tiltEl) return;
+    for (const x of [tiltEl, tiltEl.parentElement]) { if (!x) continue; x.classList.remove("tilting"); for (const k of ["--rx", "--ry", "--tx", "--ty"]) x.style.removeProperty(k); }
+    tiltEl = null;
+  }
   if (matchMedia("(hover: hover)").matches && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
     document.addEventListener("pointermove", (e) => {
       const p = e.target.closest && e.target.closest(".person .pfp");
@@ -1766,12 +1807,13 @@
       const r = p.getBoundingClientRect();
       const dx = Math.max(-1, Math.min(1, (e.clientX - (r.left + r.width / 2)) / (r.width / 2)));
       const dy = Math.max(-1, Math.min(1, (e.clientY - (r.top + r.height / 2)) / (r.height / 2)));
-      p.classList.add("tilting");
+      const w = p.parentElement && p.parentElement.classList.contains("pfp-wrap") ? p.parentElement : p;
+      p.classList.add("tilting"); w.classList.add("tilting");
       // the side under the pointer sinks back and the picture slides a touch the other way
-      p.style.setProperty("--ry", (dx * 20).toFixed(1) + "deg");
-      p.style.setProperty("--rx", (-dy * 20).toFixed(1) + "deg");
-      p.style.setProperty("--tx", (-dx * 3).toFixed(1) + "px");
-      p.style.setProperty("--ty", (-dy * 3).toFixed(1) + "px");
+      w.style.setProperty("--ry", (dx * 20).toFixed(1) + "deg");
+      w.style.setProperty("--rx", (-dy * 20).toFixed(1) + "deg");
+      w.style.setProperty("--tx", (-dx * 3).toFixed(1) + "px");
+      w.style.setProperty("--ty", (-dy * 3).toFixed(1) + "px");
     }, { passive: true });
     document.addEventListener("pointerleave", untilt);
   }
@@ -2968,6 +3010,13 @@
     } else if ((e.key === "h" || e.key === "H") && !e.repeat && me && !$("hand-btn").hidden) {
       e.preventDefault();
       $("hand-btn").click();
+    } else if ((e.key === "s" || e.key === "S") && !e.repeat) {
+      // s: start typing in chat (or the open direct message)
+      e.preventDefault();
+      setChat(true);
+      const inp = $("chat-input");
+      inp.focus();
+      inp.setSelectionRange(inp.value.length, inp.value.length);
     } else if (e.key === "/" && !e.repeat && me) {
       // straight into a command, with the list showing
       e.preventDefault();
@@ -3793,7 +3842,13 @@
     const knob = document.createElement("span");
     knob.className = "sw";
     row.append(txt, knob);
-    row.addEventListener("click", (e) => { e.stopPropagation(); fn(row.getAttribute("aria-checked") !== "true"); });
+    // the switch moves the moment it's pressed; the server's answer only confirms it
+    row.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const next = row.getAttribute("aria-checked") !== "true";
+      row.setAttribute("aria-checked", next ? "true" : "false");
+      fn(next);
+    });
     return row;
   }
 
@@ -3946,11 +4001,17 @@
 
   // ---------- channel settings (host and co-hosts) ----------
   let channelOpen = false;
+  // host settings rebuild only when something they show has changed, so a
+  // switch that was just pressed isn't redrawn under the pointer
+  let chanKey = "";
   function renderChannel(force) {
-    if (!channelOpen) return;
+    if (!channelOpen) { chanKey = ""; return; }
     const body = $("channel-body");
     const typing = document.activeElement && (document.activeElement.id === "set-title" || document.activeElement.closest(".theme-picker") || (roleEdit && document.activeElement.closest(".role-editor")));
     if (typing && !force) return;
+    const key = JSON.stringify([chanTab, roleEdit, themePick, amOwner, settings, users.map((u) => [u.id, u.name, u.tag, u.host, u.mod])]);
+    if (!force && key === chanKey && body.firstChild) return;
+    chanKey = key;
     const scroll = body.scrollTop;
     body.textContent = "";
     const set = (patch) => send({ t: "host", action: "settings", ...patch });
@@ -4556,7 +4617,8 @@
     $("channel-panel").hidden = !channelOpen;
     document.body.classList.toggle("sound-open", channelOpen || soundOpen || boardOpen);
     $("channel-btn").classList.toggle("on", channelOpen);
-    if (channelOpen) renderChannel();
+    chanKey = "";
+    if (channelOpen) renderChannel(true);
   }
   $("channel-btn").addEventListener("click", (e) => { e.stopPropagation(); closeMenu(); setChat(false); openSound(false); openBoard(false); openChannel(!channelOpen); });
   $("channel-close").addEventListener("click", () => openChannel(false));
