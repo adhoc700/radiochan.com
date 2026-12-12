@@ -1094,4 +1094,9 @@
   }, true);
   hydrateIcons();
   connectLobby();
+  // keep the site's own files in this browser (see /sw.js), so coming back
+  // and hopping into a channel doesn't wait on the network for them
+  if ("serviceWorker" in navigator && location.protocol === "https:") {
+    addEventListener("load", () => { setTimeout(() => navigator.serviceWorker.register("/sw.js").catch(() => {}), 1500); });
+  }
 })();
