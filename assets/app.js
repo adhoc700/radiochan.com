@@ -404,7 +404,17 @@
     let opened = false;
     // the device id lets the channel turn away someone it banned before they
     // see anything; the server only ever keeps a scrambled form of it
-    ws = new WebSocket(RC.WS + "/ws?room=" + encodeURIComponent(CODE) + "&d=" + encodeURIComponent(deviceId));
+    const url = RC.WS + "/ws?room=" + encodeURIComponent(CODE) + "&d=" + encodeURIComponent(deviceId);
+    // the page may already have opened this very connection while it loaded
+    // (route.js); if so it's used as is, with whatever it already heard
+    const early = window.RC_EARLY;
+    window.RC_EARLY = null;
+    let heard = [];
+    if (early && early.url === url && early.ws.readyState <= 1) { ws = early.ws; heard = early.heard; }
+    else {
+      if (early) try { early.ws.close(); } catch {}
+      ws = new WebSocket(url);
+    }
     const sock = ws;
     ws.onopen = () => { opened = true; reconnectDelay = 1000; if (wantJoin) sendJoin(); setTimeout(sendPing, 400); setTimeout(sendPing, 1500); };
     ws.onmessage = (ev) => {
@@ -413,6 +423,13 @@
       try { m = JSON.parse(ev.data); } catch { return; }
       handle(m);
     };
+    // played back once the rest of this page's code has set itself up, and
+    // before anything new can arrive
+    if (sock.readyState === 1 || heard.length) Promise.resolve().then(() => {
+      if (ws !== sock) return;
+      if (sock.readyState === 1) sock.onopen();
+      for (const ev of heard) sock.onmessage(ev);
+    });
     ws.onclose = (ev) => {
       if (ws !== sock) return;
       for (const [, p] of pending) p.reject(new Error("disconnected"));
