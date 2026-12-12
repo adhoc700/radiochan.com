@@ -1289,8 +1289,6 @@ body.browsing .toast { bottom: calc(118px + env(safe-area-inset-bottom, 0px)); }
 .md-s { text-decoration: line-through; }
 .md-u .md-s, .md-s .md-u { text-decoration: underline line-through; }
 .box-tools { display: flex; align-items: center; gap: 0; flex: none; height: 36px; }
-/* while you type, the sticker and send buttons step aside; the emoji button stays so you can keep adding */
-.chat-box:has(#chat-input:not(:placeholder-shown)) .box-tools > #sticker-btn { display: none; }
 .chat-box:has(#chat-input:not(:placeholder-shown)) #chat-input, .chat-box:has(#chat-input:not(:placeholder-shown)) .chat-mirror { padding-right: .2rem; }
 .chat-form .emoji-btn { width: 32px; height: 32px; margin: 0; }
 .chat-form .emoji-btn + .emoji-btn { margin-left: 0; }
@@ -2295,3 +2293,6 @@ body.arriving .chat { animation: arr-fade .7s .25s both; }
 /* category tabs are links, so each category has its own page */
 a.tab { text-decoration: none; display: inline-flex; align-items: center; }
 .foot-cats { display: inline-flex; gap: .9rem; }
+
+/* v74: the stage area never scrolls sideways */
+.room { overflow-x: hidden; }
