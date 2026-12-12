@@ -290,7 +290,7 @@
   else openTuneIn();
 
   function sendJoin() {
-    send({ t: "join", name: localStorage.getItem("rc_name"), pic: localStorage.getItem("rc_pic") || "", deviceId, hostToken });
+    send({ t: "join", name: localStorage.getItem("rc_name"), pic: localStorage.getItem("rc_pic") || "", deviceId, hostToken, dm: dmAllowed() ? RCDM.pub() : "" });
   }
 
   function showJoinError(text) {
@@ -512,10 +512,18 @@
         setState(m);
         startListening();
         setTimeout(rolePrompt, 1200);
+        // keys are made as the page opens; if that was still going on at
+        // join, share the public half now
+        RCDM.ready.then((k) => { const u = myUser(); if (k && u && !u.dm && dmAllowed()) send({ t: "dmKey", k }); });
+        dmSync();
         break;
       case "state":
         setState(m);
+        dmSync();
         break;
+      case "dm": dmIn(m); break;
+      case "dmSent": dmAck(m, ""); break;
+      case "dmFail": dmAck(m, m.why || "gone"); break;
       case "category":
         category = m.category || "";
         render();
@@ -972,6 +980,7 @@
 
     if (u.id === me) {
       add("user", "Profile", openProfile);
+      add(dmAllowed() ? "chatOff" : "chat", dmAllowed() ? "Turn off direct messages" : "Turn on direct messages", () => setDmAllowed(!dmAllowed()));
       roleChips(u, menu);
       if (u.stage) add("down", "Leave stage", () => send({ t: "leaveStage" }));
       else if (amHost || amMod) add("up", "Join stage", () => send({ t: "joinStage" }));
@@ -1013,6 +1022,16 @@
         if (amHost) add("ban", "Ban for 7 days", () => { if (confirmInline(`Ban ${u.name} for 7 days?`, "Ban")) host("ban")(); }, true);
       }
       add("flag", "Report", () => openReport(u), true);
+    }
+    if (u.id !== me) {
+      const mineOn = dmAllowed();
+      const b = document.createElement("button");
+      b.append(icon("chat", 16), document.createTextNode("Message"));
+      if (!u.dm || !mineOn) {
+        b.disabled = true;
+        b.title = !mineOn ? "turn on direct messages in your own menu first" : "they aren't taking direct messages";
+      } else b.addEventListener("click", (e) => { e.stopPropagation(); closeMenu(); dmOpen(u, true); });
+      menu.insertBefore(b, menu.children[1]);
     }
     menu.hidden = false;
     document.body.classList.add("menu-open");
@@ -1997,9 +2016,9 @@
     const inp = $("chat-input");
     const before = inp.value.slice(0, inp.selectionStart);
     let m;
-    if ((m = before.match(/^\/([a-z]*)$/i))) return { kind: "cmd", q: m[1].toLowerCase(), len: m[0].length };
+    if (!dmCur && (m = before.match(/^\/([a-z]*)$/i))) return { kind: "cmd", q: m[1].toLowerCase(), len: m[0].length };
     if ((m = before.match(/(?:^|\s):([a-z0-9_+-]{2,30})$/i))) return { kind: "emoji", q: m[1].toLowerCase(), len: m[1].length + 1 };
-    if ((m = before.match(/@([^@]{0,24})$/))) return { kind: "mention", q: m[1].toLowerCase(), len: m[0].length };
+    if (!dmCur && (m = before.match(/@([^@]{0,24})$/))) return { kind: "mention", q: m[1].toLowerCase(), len: m[0].length };
     return null;
   }
   function updateSuggest() {
@@ -2158,7 +2177,7 @@
   setInterval(paintTyping, 1000);
   function tellTyping() {
     const v = $("chat-input").value;
-    if (!me) return;
+    if (!me || dmCur) return;
     // you see yourself in the row too, for as long as there is something in the box
     if (!v.trim() || v.startsWith("/")) { if (typing.delete(me)) paintTyping(); return; }
     typing.set(me, Date.now() + 4000); paintTyping();
@@ -2311,6 +2330,7 @@
   $("chat-form").addEventListener("submit", (e) => {
     e.preventDefault();
     if (!me) return openTuneIn();
+    if (dmCur) return dmSubmit();
     if (cmdOn) return submitCmd();
     const v = $("chat-input").value.trim();
     if (!v) return;
@@ -2330,6 +2350,226 @@
     el.classList.toggle("near", n >= CHAT_MAX - 25);
   }
   $("chat-input").addEventListener("input", paintCount);
+
+  // ---------- direct messages: tabs in the chat you can close ----------
+  // Sealed in the browser for one person (see dm.js). The server passes them
+  // through and keeps nothing, so they last only while you both stay.
+  const dms = new Map(); // their public key -> conversation
+  const dmBlocked = new Set();
+  let dmCur = null;
+  const DM_WHY = { off: "they aren't taking direct messages right now", gone: "they've left the channel", slow: "slow down a little", muted: "you're muted in chat, so you can't send direct messages" };
+  function dmAllowed() { return localStorage.getItem("rc_dm_off") !== "1"; }
+  function setDmAllowed(on) {
+    localStorage.setItem("rc_dm_off", on ? "0" : "1");
+    send({ t: "dmKey", k: on ? RCDM.pub() : "" });
+    toast(on ? "direct messages on" : "direct messages off. no one can message you");
+    if (!on) { for (const c of dms.values()) c.open = false; dmShow(null); }
+  }
+  function dmLive(c) { return users.find((u) => u.dm === c.key) || null; }
+  function dmConv(u) {
+    let c = dms.get(u.dm);
+    if (!c) {
+      c = { key: u.dm, name: u.name, pic: u.pic || "", flag: u.flag || "", msgs: [], unread: 0, open: true, code: "" };
+      dms.set(u.dm, c);
+      RCDM.code(u.dm).then((x) => { c.code = x; if (dmCur === c.key) dmPaintHead(); });
+    }
+    return c;
+  }
+  function dmOpen(u, focus) {
+    if (!u || !u.dm) return;
+    const c = dmConv(u);
+    c.open = true;
+    if (!document.body.classList.contains("chat-open") && matchMedia("(max-width: 720px)").matches) setChat(true);
+    dmShow(c.key);
+    if (focus) $("chat-input").focus();
+  }
+  // Keep names and pictures current, and notice who has left.
+  function dmSync() {
+    for (const c of dms.values()) {
+      const u = dmLive(c);
+      if (u) { c.name = u.name; c.pic = u.pic || ""; c.flag = u.flag || ""; }
+    }
+    dmPaintTabs();
+    if (dmCur) { dmPaintHead(); dmPaintInput(); }
+  }
+  function dmShow(key) {
+    if (key && !dms.has(key)) key = null;
+    const was = dmCur;
+    dmCur = key;
+    document.body.classList.toggle("dm-on", !!key);
+    $("dm-view").hidden = !key;
+    if (key) {
+      const c = dms.get(key);
+      c.unread = 0;
+      if (replyTo) cancelReply();
+      if (cmdOn) endCmd(true);
+      dmPaintHead(); dmPaintLog(true);
+    }
+    if (was !== key) { typing.delete(me); paintTyping(); }
+    dmPaintTabs(); dmPaintInput();
+    if (!key) { const log = $("chat-log"); log.scrollTop = log.scrollHeight; }
+  }
+  function dmClose(key) {
+    const c = dms.get(key);
+    if (!c) return;
+    c.open = false;
+    if (dmCur === key) dmShow(null); else dmPaintTabs();
+  }
+  function dmPaintTabs() {
+    const bar = $("dm-tabs");
+    const open = [...dms.values()].filter((c) => c.open);
+    bar.hidden = !open.length;
+    document.body.classList.toggle("has-dms", !!open.length);
+    bar.textContent = "";
+    if (!open.length) return;
+    const tab = (label, key, c) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "dm-tab" + (dmCur === key ? " on" : "") + (c && c.unread ? " new" : "") + (c && !dmLive(c) ? " gone" : "");
+      b.setAttribute("role", "tab");
+      b.setAttribute("aria-selected", String(dmCur === key));
+      if (c) b.appendChild(avatar(c.name, "dm-pfp", c.pic));
+      const n = document.createElement("span");
+      n.className = "dm-name";
+      n.textContent = label;
+      b.appendChild(n);
+      if (c && c.unread) { const d = document.createElement("span"); d.className = "dm-dot"; d.textContent = c.unread > 9 ? "9+" : String(c.unread); b.appendChild(d); }
+      b.addEventListener("click", () => { uiSound("tick"); dmShow(key); });
+      if (c) {
+        const x = document.createElement("span");
+        x.className = "dm-x"; x.setAttribute("role", "button"); x.tabIndex = 0;
+        x.setAttribute("aria-label", `Close messages with ${c.name}`); x.title = "close";
+        x.appendChild(icon("x", 12));
+        const shut = (e) => { e.stopPropagation(); dmClose(key); };
+        x.addEventListener("click", shut);
+        x.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); shut(e); } });
+        b.appendChild(x);
+      }
+      bar.appendChild(b);
+    };
+    tab("channel", null, null);
+    for (const c of open) tab(c.name, c.key, c);
+    const on = bar.querySelector(".dm-tab.on");
+    if (on) on.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }
+  function dmPaintHead() {
+    const c = dms.get(dmCur), h = $("dm-head");
+    if (!c) return;
+    h.textContent = "";
+    const line = document.createElement("div");
+    line.className = "dm-seal";
+    line.append(icon("lock", 12), document.createTextNode(` only you and ${c.name} can read these. they vanish when either of you leaves`));
+    h.appendChild(line);
+    const row = document.createElement("div");
+    row.className = "dm-row";
+    if (c.code) {
+      const code = document.createElement("span");
+      code.className = "dm-code";
+      code.title = "you both see this code. if theirs matches, no one else holds the keys";
+      code.textContent = "safety code " + c.code;
+      row.appendChild(code);
+    }
+    const blk = document.createElement("button");
+    blk.type = "button"; blk.className = "btn slim ghost dm-block";
+    blk.append(icon("ban", 13), document.createTextNode(" block"));
+    blk.addEventListener("click", () => {
+      dmBlocked.add(c.key);
+      dms.delete(c.key);
+      dmShow(null);
+      toast(`blocked ${c.name}. you won't get messages from them this visit`);
+    });
+    row.appendChild(blk);
+    h.appendChild(row);
+  }
+  function dmPaintInput() {
+    const c = dms.get(dmCur), inp = $("chat-input");
+    if (!c) { inp.placeholder = "Say something"; inp.disabled = false; return; }
+    const live = dmLive(c);
+    inp.disabled = !live;
+    inp.placeholder = live ? `Message ${c.name}` : `${c.name} has left the channel`;
+  }
+  function dmPaintLog(jump) {
+    const c = dms.get(dmCur), log = $("dm-log");
+    if (!c) return;
+    const near = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
+    log.textContent = "";
+    if (!c.msgs.length) {
+      const e = document.createElement("div");
+      e.className = "dm-empty";
+      e.textContent = `say hi to ${c.name}`;
+      log.appendChild(e);
+    }
+    let prev = null;
+    for (const m of c.msgs) {
+      const who = m.mine ? (myUser() || { name: "you", pic: "" }) : { name: c.name, pic: c.pic };
+      const row = document.createElement("div");
+      const same = prev && prev.mine === m.mine && m.at - prev.at < 300000;
+      row.className = "msg dm-msg" + (same ? " cont" : "") + (m.fail ? " failed" : "") + (m.n && !m.fail ? " sending" : "");
+      row.appendChild(avatar(who.name, "chat-pfp", who.pic));
+      const body = document.createElement("div");
+      body.className = "msg-body";
+      if (!same) {
+        const head = document.createElement("div");
+        head.className = "msg-head";
+        const n = document.createElement("span"); n.className = "who"; n.textContent = who.name;
+        const t = document.createElement("span"); t.className = "time";
+        t.textContent = new Date(m.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+        head.append(n, t);
+        body.appendChild(head);
+      }
+      const t = document.createElement("div");
+      t.className = "text";
+      const shown = withEmoji(m.text);
+      const one = shown.trim().match(EMOJI_RE);
+      if (one && one.length === 1 && one[0] === shown.trim()) t.classList.add("jumbo");
+      renderRich(t, shown);
+      body.appendChild(t);
+      if (m.fail) { const f = document.createElement("div"); f.className = "dm-fail"; f.textContent = "not sent: " + (DM_WHY[m.fail] || m.fail); body.appendChild(f); }
+      row.appendChild(body);
+      log.appendChild(row);
+      prev = m;
+    }
+    if (jump || near) log.scrollTop = log.scrollHeight;
+  }
+  async function dmIn(m) {
+    const u = users.find((x) => x.id === m.from);
+    if (!u || !u.dm || dmBlocked.has(u.dm) || !dmAllowed()) return;
+    const text = await RCDM.open(u.dm, m.iv, m.ct);
+    if (text == null) return;
+    const c = dmConv(u);
+    c.msgs.push({ mine: false, text: text.slice(0, 2000), at: m.at || Date.now() });
+    if (c.msgs.length > 200) c.msgs.splice(0, c.msgs.length - 200);
+    const chatShown = document.body.classList.contains("chat-open") || !matchMedia("(max-width: 720px)").matches;
+    const seen = dmCur === c.key && chatShown && !document.hidden;
+    if (!seen) { c.unread++; playPing(); }
+    if (!document.body.classList.contains("chat-open") && matchMedia("(max-width: 720px)").matches) { unread++; renderUnread(); }
+    c.open = true;
+    dmPaintTabs();
+    if (dmCur === c.key) dmPaintLog(false);
+  }
+  function dmAck(m, why) {
+    for (const c of dms.values()) {
+      const x = c.msgs.find((y) => y.n && y.n === m.n);
+      if (!x) continue;
+      if (why) x.fail = why; else { delete x.n; x.at = m.at || x.at; }
+      if (dmCur === c.key) dmPaintLog(false);
+      return;
+    }
+  }
+  async function dmSubmit() {
+    const c = dms.get(dmCur), inp = $("chat-input");
+    const v = inp.value.trim();
+    if (!c || !v) return;
+    const u = dmLive(c);
+    if (!u) return toast(`${c.name} has left the channel`);
+    inp.value = ""; growInput(); paintCount(); suggest.hidden = true;
+    const text = v.slice(0, CHAT_MAX);
+    const n = Math.random().toString(36).slice(2, 10);
+    c.msgs.push({ mine: true, text, at: Date.now(), n });
+    dmPaintLog(true);
+    const sealed = await RCDM.seal(u.dm, text);
+    send({ t: "dm", to: u.id, n, iv: sealed.iv, ct: sealed.ct });
+  }
 
   // ---------- channel description: a card at the top of chat that folds to an icon ----------
   const DESC_MAX = 280;
@@ -3827,14 +4067,19 @@
   const sbPrefs = Object.assign({ vol: 0.6, hear: true }, (() => { try { return JSON.parse(localStorage.getItem("rc_sb") || "{}"); } catch { return {}; } })());
   // keys saved for sounds that were taken off the board are dropped, and the
   // keys they held go back to the defaults
-  const SB_GONE = ["airhorn", "rimshot", "applause", "crickets", "drumroll", "record scratch", "whoosh"];
+  const SB_GONE = ["airhorn", "crickets", "drumroll", "record scratch", "whoosh"];
   let sbKeys = (() => {
     try {
       const k = JSON.parse(localStorage.getItem("rc_sb_keys") || "null");
       if (k && typeof k === "object") {
         for (const n of SB_GONE) delete k[n];
         const used = new Set(Object.values(k));
-        for (const [n, key] of Object.entries(RCSB.DEFAULT_KEYS)) if (!(n in k) && !used.has(key)) k[n] = key;
+        // a sound new to the board takes its usual key if it's free, or the next free one
+        for (const [n, key] of Object.entries(RCSB.DEFAULT_KEYS)) {
+          if (n in k) continue;
+          const free = !used.has(key) ? key : [..."1234567890"].find((x) => !used.has(x));
+          if (free) { k[n] = free; used.add(free); }
+        }
         return k;
       }
     } catch {}

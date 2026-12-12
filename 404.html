@@ -15,7 +15,7 @@
   <script src="/assets/route.js?v=2"></script>
   <link rel="preconnect" href="https://api.radiochan.com" crossorigin>
   <link rel="preconnect" href="https://api.openverse.org" crossorigin>
-  <link rel="stylesheet" href="/assets/style.css?v=63">
+  <link rel="stylesheet" href="/assets/style.css?v=64">
 </head>
 <body>
   <div id="app" class="app">
@@ -78,10 +78,12 @@
       <aside class="chat">
         <div class="chat-head phone-only"><span>chat</span><button id="chat-close" class="icon-btn" aria-label="Close chat"><i data-icon="x" data-size="16"></i></button></div>
         <div class="chat-top"><div id="enc-chat" class="enc-line"><i data-icon="lock" data-size="12"></i><span> chat tls 1.3 encrypted in transit</span></div><button type="button" id="desc-btn" class="icon-btn desc-btn" title="Channel description" aria-label="Channel description" aria-expanded="false"><i data-icon="info" data-size="15"></i></button></div>
+        <div id="dm-tabs" class="dm-tabs" role="tablist" aria-label="Conversations" hidden></div>
         <div id="desc-card" class="desc-card" hidden></div>
         <div id="poll-card" class="poll-card" hidden></div>
         <div id="pin-bar" class="pin-bar" hidden><div id="pin-text" class="pin-text"></div><button id="pin-x" class="icon-btn" aria-label="Unpin" hidden><i data-icon="x" data-size="13"></i></button></div>
         <div id="chat-log" class="chat-log" aria-live="polite"></div>
+        <div id="dm-view" class="dm-view" hidden><div id="dm-head" class="dm-head"></div><div id="dm-log" class="chat-log dm-log" aria-live="polite"></div></div>
         <div class="jump-wrap"><button type="button" id="jump-now" class="jump-now" hidden><span id="jump-label">you're looking at older messages</span><span class="jump-go">jump to present<i data-icon="arrowDown" data-size="14"></i></span></button></div>
         <div id="reply-bar" class="reply-bar" hidden>
           <i data-icon="reply" data-size="14"></i><span>Replying to <b id="reply-name"></b></span>
@@ -225,7 +227,8 @@
   <script src="/assets/emoji.js?v=2"></script>
   <script src="/assets/pics.js?v=2"></script>
   <script src="/assets/voice.js?v=30"></script>
-  <script src="/assets/soundboard.js?v=3"></script>
-  <script src="/assets/app.js?v=66"></script>
+  <script src="/assets/soundboard.js?v=4"></script>
+  <script src="/assets/dm.js?v=1"></script>
+  <script src="/assets/app.js?v=67"></script>
 </body>
 </html>
