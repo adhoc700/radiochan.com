@@ -66,6 +66,8 @@
     chat: '<path d="M5 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-7l-4.5 3.5V17H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z"/>',
     reply: '<path d="M9 7l-5 5 5 5"/><path d="M4 12h10a6 6 0 0 1 6 6v1"/>',
     clock: '<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
+    bell: '<path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 1.5h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/>',
+    calendar: '<rect x="3.5" y="5" width="17" height="15" rx="2.5"/><path d="M3.5 10h17"/><path d="M8 3v4"/><path d="M16 3v4"/>',
     image: '<rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="9.5" r="1.8"/><path d="M21 15.5l-5-5-9 9.5"/>',
     back: '<path d="M15 5l-7 7 7 7"/>',
     rotate: '<path d="M20 12a8 8 0 1 1-2.35-5.65"/><path d="M20 4v5h-5"/>',
@@ -793,6 +795,219 @@
     const s = fixed.join(" ");
     return searchRooms(rooms, s).length ? s : "";
   }
+  // ---------- scheduled shows ----------
+  // A host puts a show on the schedule; it waits in an "upcoming" row with a
+  // countdown. "remind me" asks this browser for a notification at start time
+  // (and when the host goes live); "add to calendar" gives a calendar file.
+  // Nothing is sent anywhere but a count of who wants a reminder.
+  const SHOW_EARLY = 30 * 60000;
+  const store = (k) => { try { return JSON.parse(localStorage.getItem(k) || "{}") || {}; } catch { return {}; } };
+  const keep = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
+  async function showOp(op, body) {
+    const res = await fetch(HTTP + "/shows/" + op, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || "that didn't work. try again");
+    return data;
+  }
+  async function scheduleShow(title, category, at) {
+    const d = await showOp("create", { title, category, at });
+    const mine = store("rc_shows"); mine[d.id] = d.token; keep("rc_shows", mine);
+    try { pollLobby(); } catch {}
+    return d;
+  }
+  const DAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
+  const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+  function clockOf(d) {
+    let h = d.getHours(); const m = d.getMinutes(), pm = h >= 12;
+    h = h % 12 || 12;
+    try {
+      // follow this device's own clock style (24 hour where people use it)
+      if (!/[ap]m/i.test(new Intl.DateTimeFormat(undefined, { hour: "numeric" }).format(d))) return `${String(d.getHours()).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+    } catch {}
+    return `${h}${m ? ":" + String(m).padStart(2, "0") : ""} ${pm ? "pm" : "am"}`;
+  }
+  function whenOf(at) {
+    const d = new Date(at), now = new Date(Date.now() + skew);
+    const day = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+    const diff = Math.round((day(d) - day(now)) / 86400000);
+    const dname = diff === 0 ? "today" : diff === 1 ? "tomorrow" : diff < 7 ? DAYS[d.getDay()] : `${DAYS[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]}`;
+    return `${dname}, ${clockOf(d)}`;
+  }
+  function countdown(at) {
+    let s = Math.round((at - (Date.now() + skew)) / 1000);
+    if (s <= 0) return "starting now";
+    const d = Math.floor(s / 86400); s -= d * 86400;
+    const h = Math.floor(s / 3600); s -= h * 3600;
+    const m = Math.floor(s / 60); s -= m * 60;
+    if (d) return `in ${d}d ${h}h`;
+    if (h) return `in ${h}h ${String(m).padStart(2, "0")}m`;
+    return `in ${m}m ${String(s).padStart(2, "0")}s`;
+  }
+  function icsFor(s) {
+    const z = (t) => new Date(t).toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
+    const esc = (t) => String(t).replace(/[\;,]/g, (c) => "\\" + c).replace(/\n/g, " ");
+    const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//radiochan//shows//EN", "CALSCALE:GREGORIAN", "BEGIN:VEVENT",
+      `UID:${s.id}@radiochan.com`, `DTSTAMP:${z(Date.now())}`, `DTSTART:${z(s.at)}`, `DTEND:${z(s.at + 3600000)}`,
+      `SUMMARY:${esc(s.title)} on radiochan`, `DESCRIPTION:${esc("a live show on radiochan. it shows up at the top of the channel list when it starts.")}`,
+      "URL:https://www.radiochan.com/channels/", "BEGIN:VALARM", "TRIGGER:-PT10M", "ACTION:DISPLAY", `DESCRIPTION:${esc(s.title)} starts in 10 minutes`, "END:VALARM", "END:VEVENT", "END:VCALENDAR"];
+    const blob = new Blob([lines.join("\r\n") + "\r\n"], { type: "text/calendar" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = (slugOfShow(s.title) || "show") + ".ics";
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  }
+  const slugOfShow = (t) => String(t || "").toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40);
+  const chanHref = (s) => `/channel/${s.code}/${slugOfShow(s.title)}`;
+  // reminders: kept in this browser only
+  function notify(title, body, href) {
+    if (!("Notification" in window) || Notification.permission !== "granted") return false;
+    try {
+      const n = new Notification(title, { body, icon: "/assets/icon3-192.png", tag: "rc-show-" + href });
+      n.onclick = () => { window.focus(); if (href) location.href = href; n.close(); };
+      return true;
+    } catch { return false; }
+  }
+  function checkReminders() {
+    const rem = store("rc_remind");
+    if (!Object.keys(rem).length) return;
+    const now = Date.now() + skew;
+    const up = (lastLobby && lastLobby.upcoming) || [];
+    let changed = false;
+    for (const [id, r] of Object.entries(rem)) {
+      const s = up.find((x) => x.id === id);
+      if (s && s.live && r.fired !== "live") {
+        notify(`${s.title} is live`, "tap to tune in on radiochan", chanHref(s));
+        r.fired = "live"; changed = true;
+      } else if (!r.fired && now >= r.at - 60000) {
+        notify(`${r.title} is starting`, "on radiochan", "/channels/");
+        r.fired = "time"; changed = true;
+      }
+      if (now > r.at + 3 * 3600000 || (lastLobby && !s && now > r.at)) { delete rem[id]; changed = true; }
+    }
+    if (changed) keep("rc_remind", rem);
+  }
+  setInterval(checkReminders, 15000);
+  onLobby(() => checkReminders());
+
+  function renderUpcoming(el, opts = {}) {
+    let data = [];
+    const draw = () => {
+      const q = opts.search ? opts.search.value.trim() : "";
+      const cat = opts.category ? opts.category() : "";
+      let xs = data.filter((s) => !cat || s.category === cat);
+      if (q) xs = searchRooms(xs.map((s) => ({ ...s, code: "show:" + s.id, people: [] })), q).map((x) => data.find((s) => s.id === x.id));
+      el.hidden = !xs.length;
+      if (!xs.length) { el.textContent = ""; return; }
+      const mine = store("rc_shows"), rem = store("rc_remind");
+      const head = document.createElement("div");
+      head.className = "up-head";
+      head.innerHTML = '<span class="up-label">upcoming</span>';
+      const strip = document.createElement("div");
+      strip.className = "up-strip";
+      for (const s of xs) strip.appendChild(showCard(s, !!mine[s.id], !!rem[s.id]));
+      const was = el.querySelector(".up-strip");
+      const scroll = was ? was.scrollLeft : 0;
+      el.replaceChildren(head, strip);
+      strip.scrollLeft = scroll;
+      tick();
+    };
+    function showCard(s, own, reminded) {
+      const c = document.createElement(s.live ? "a" : "div");
+      c.className = "up-card" + (s.live ? " live" : "") + (own ? " own" : "");
+      c.dataset.id = s.id;
+      if (s.live) c.href = chanHref(s);
+      const when = document.createElement("div");
+      when.className = "up-when";
+      const t = document.createElement("span"); t.className = "up-time"; t.textContent = s.live ? "live now" : whenOf(s.at);
+      const n = document.createElement("span"); n.className = "up-count"; n.dataset.at = s.at;
+      if (!s.live) n.textContent = countdown(s.at);
+      when.append(t, n);
+      const title = document.createElement("div");
+      title.className = "up-title";
+      emojify(title, s.title);
+      title.title = s.title;
+      const foot = document.createElement("div");
+      foot.className = "up-foot";
+      if (s.category) foot.appendChild(catChip(s.category));
+      if (s.reminders) { const w = document.createElement("span"); w.className = "up-waiting"; w.textContent = `${s.reminders} waiting`; foot.appendChild(w); }
+      const acts = document.createElement("div");
+      acts.className = "up-acts";
+      const btn = (cls, ico, label, title, fn) => {
+        const b = document.createElement("button");
+        b.type = "button"; b.className = "up-btn " + cls; b.title = title; b.setAttribute("aria-label", title);
+        b.append(icon(ico, 14));
+        if (label) b.append(document.createTextNode(label));
+        b.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); fn(b); });
+        return b;
+      };
+      if (s.live) {
+        const go = document.createElement("span"); go.className = "up-btn primary"; go.textContent = "tune in"; acts.appendChild(go);
+      } else if (own) {
+        const early = s.at - SHOW_EARLY;
+        const go = btn("primary go", "radio", "go live", "go live now", (b) => goLive(s, b));
+        go.dataset.from = early;
+        acts.append(go, btn("ghost x", "x", "", "cancel this show", (b) => cancel(s, b)));
+      } else {
+        acts.append(
+          btn("remind" + (reminded ? " on" : ""), reminded ? "check" : "bell", reminded ? "reminding you" : "remind me", reminded ? "stop the reminder" : "remind me when it starts", (b) => remind(s, b)),
+          btn("ghost cal", "calendar", "", "add to calendar", () => icsFor(s)),
+        );
+      }
+      foot.appendChild(acts);
+      c.append(when, title, foot);
+      return c;
+    }
+    async function remind(s, b) {
+      const rem = store("rc_remind");
+      const on = !rem[s.id];
+      if (on) {
+        if ("Notification" in window && Notification.permission === "default") { try { await Notification.requestPermission(); } catch {} }
+        rem[s.id] = { title: s.title, at: s.at };
+      } else delete rem[s.id];
+      keep("rc_remind", rem);
+      if (on && (!("Notification" in window) || Notification.permission === "denied")) {
+        // no notifications here, so the calendar does the reminding
+        icsFor(s);
+      }
+      draw();
+      try { await showOp("remind", { id: s.id, on }); } catch {}
+    }
+    async function goLive(s, b) {
+      if (Date.now() + skew < s.at - SHOW_EARLY) return;
+      b.disabled = true;
+      try {
+        const room = await createRoom(s.title, s.category, false);
+        try { await showOp("live", { id: s.id, token: store("rc_shows")[s.id], code: room.code }); } catch {}
+        location.href = `/channel/${room.code}/`;
+      } catch (err) { b.disabled = false; b.title = err.message; alert(err.message); }
+    }
+    async function cancel(s, b) {
+      b.disabled = true;
+      try {
+        await showOp("cancel", { id: s.id, token: store("rc_shows")[s.id] });
+        const mine = store("rc_shows"); delete mine[s.id]; keep("rc_shows", mine);
+        data = data.filter((x) => x.id !== s.id); draw();
+      } catch (err) { b.disabled = false; alert(err.message); }
+    }
+    function tick() {
+      const now = Date.now() + skew;
+      for (const n of el.querySelectorAll(".up-count[data-at]")) if (n.textContent) n.textContent = countdown(+n.dataset.at);
+      for (const g of el.querySelectorAll(".up-btn.go")) {
+        const ok = now >= +g.dataset.from;
+        g.disabled = !ok;
+        g.title = ok ? "go live now" : `you can go live from ${clockOf(new Date(+g.dataset.from))}`;
+      }
+    }
+    setInterval(() => { if (!el.hidden && !document.hidden) tick(); }, 1000);
+    onLobby((m) => {
+      const next = m.upcoming || [];
+      const sig = JSON.stringify(next);
+      if (sig === el._sig) return;
+      el._sig = sig; data = next; draw();
+    });
+    if (opts.search) opts.search.addEventListener("input", draw);
+  }
   // opts: { search: <input>, sortEl: <div>, current: () => code of the channel this tab is in, onCurrent: fn }
   // everything a card shows, so an unchanged channel keeps its card
   const cardSig = (r, here) => JSON.stringify([r.code, r.title, r.fm, r.category, r.theme, r.isNew, r.why, r.liveSince, r.flags, r.people, r.crowd, r.audience, r.listeners, here]);
@@ -1272,7 +1487,7 @@
   const outside = (d, e) => { const r = d.getBoundingClientRect(); return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom; };
   document.addEventListener("pointerdown", (e) => { const d = e.target; downOut = d instanceof HTMLDialogElement && d.open && outside(d, e) ? d : null; }, true);
   document.addEventListener("click", (e) => { const d = e.target; if (d instanceof HTMLDialogElement && d === downOut && d.open && outside(d, e)) d.close(); downOut = null; }, true);
-  window.RC = { RINGS, RING_DEFAULT, ringOk, ringColors, ringVars, ringCss, mascot, hasLink, embedsIn, LINK_RE, catHref, catFromPath, staticRadio, tosAccepted, WS, HTTP, uptime, fmBadge, catChip, CATEGORIES, icon, hydrateIcons, picUrl, picOk, picParts, picName, framePic, BANNERS, bannerOk, bannerFill, isOv, themeUrl, THEME_IDS, flagEl, countryName, FLAGS, avatar, nameLine, onLobby, renderRooms, createRoom, roll, emojiImg, emojify, EMOJI_RE, emojiWake, setEmojiStill, emojiStill };
+  window.RC = { RINGS, RING_DEFAULT, ringOk, ringColors, ringVars, ringCss, mascot, hasLink, embedsIn, LINK_RE, catHref, catFromPath, staticRadio, tosAccepted, WS, HTTP, uptime, fmBadge, catChip, CATEGORIES, icon, hydrateIcons, picUrl, picOk, picParts, picName, framePic, BANNERS, bannerOk, bannerFill, isOv, themeUrl, THEME_IDS, flagEl, countryName, FLAGS, avatar, nameLine, onLobby, renderRooms, renderUpcoming, scheduleShow, createRoom, roll, emojiImg, emojify, EMOJI_RE, emojiWake, setEmojiStill, emojiStill };
   let keyCtx = null;
   // every other button gets a soft tap; the round stage buttons have their own sounds
   const OWN_SOUND = "#hand-btn, #stage-btn, #leave-stage-btn, #mute-btn, #code-btn, #chat-toggle, #mini-mute";
