@@ -2185,49 +2185,39 @@ label .req { text-shadow: 0 0 10px rgba(200,29,37,.55); }
 .pfp-wrap canvas.viz { transform: perspective(380px) translate(var(--tx, 0px), var(--ty, 0px)) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)); transition: transform .5s cubic-bezier(.2,.9,.25,1.25); }
 .pfp-wrap.tilting canvas.viz { transition: transform .09s linear; }
 
-/* mild liquid glass on buttons (low specificity, so every variant keeps its own colours) */
+/* glass on buttons: barely there. a hint of the page behind shows through,
+   and the light comes from wherever the pointer is */
 :where(.btn:not(.dock)) { position: relative; isolation: isolate; }
-.btn { -webkit-backdrop-filter: blur(10px) saturate(1.4); backdrop-filter: blur(10px) saturate(1.4); background-image: linear-gradient(180deg, rgba(255,255,255,.06), rgba(255,255,255,.008)); box-shadow: inset 0 1px 0 rgba(255,255,255,.07), inset 0 -1px 0 rgba(0,0,0,.25); }
-.btn:hover { background-image: linear-gradient(180deg, rgba(255,255,255,.09), rgba(255,255,255,.015)); }
-.btn.primary, .btn.primary:hover { background-image: linear-gradient(180deg, rgba(255,255,255,.16), rgba(255,255,255,0) 55%); }
-.btn.dock, .btn.dock:hover { background-image: none; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
-.btn:not(.dock)::after {
-  content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; z-index: -1;
-  background: radial-gradient(120px 60px at var(--gx, 50%) -20%, rgba(255,255,255,.14), transparent 70%);
-  opacity: 0; transition: opacity .25s;
+.btn { -webkit-backdrop-filter: blur(8px) saturate(1.25); backdrop-filter: blur(8px) saturate(1.25); box-shadow: inset 0 1px 0 rgba(255,255,255,.045); }
+.btn.dock, .btn.dock:hover { box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+.btn:not(.dock)::after, .btn.dock .ico::after {
+  content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+  background: radial-gradient(90px circle at var(--gx, 50%) var(--gy, 0%), rgba(255,255,255,.11), transparent 70%);
+  opacity: 0; transition: opacity .3s ease;
 }
-.btn:not(.dock):hover::after { opacity: 1; }
-.btn:not(.dock):active { transform: scale(.965); }
-.icon-btn { transition: background .15s, transform .3s cubic-bezier(.25,1.6,.45,1); }
-.icon-btn:hover { box-shadow: inset 0 1px 0 rgba(255,255,255,.08); }
-.icon-btn:active { transform: scale(.9); transition-duration: .06s; }
+.btn:not(.dock)::after { z-index: -1; }
+.btn:not(.dock):hover::after, .btn.dock:hover .ico::after { opacity: 1; }
+.btn.primary:not(.dock)::after { background: radial-gradient(90px circle at var(--gx, 50%) var(--gy, 0%), rgba(255,255,255,.2), transparent 70%); }
+.btn:not(.dock):active { transform: scale(.97); }
+.icon-btn { transition: background .15s, transform .2s ease; }
+.icon-btn:active { transform: scale(.92); }
 
-/* the round controls under the stage: glass discs with a soft press squish */
+/* the round controls under the stage: a quiet glass disc, lit by the pointer */
 .btn.dock .ico {
-  overflow: hidden; isolation: isolate;
-  background: linear-gradient(180deg, rgba(255,255,255,.09), rgba(255,255,255,.015) 60%), rgba(30,27,30,.78);
-  -webkit-backdrop-filter: blur(14px) saturate(1.6); backdrop-filter: blur(14px) saturate(1.6);
-  box-shadow: inset 0 1px 0 rgba(255,255,255,.16), inset 0 -2px 6px rgba(0,0,0,.35), 0 8px 20px -10px rgba(0,0,0,.8);
-  transition: background .2s, color .2s, box-shadow .25s, transform .45s cubic-bezier(.25,1.6,.45,1);
+  isolation: isolate;
+  background: rgba(30,27,30,.66);
+  -webkit-backdrop-filter: blur(12px) saturate(1.3); backdrop-filter: blur(12px) saturate(1.3);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.07), inset 0 0 0 1px rgba(255,255,255,.05);
+  transition: background .2s, color .2s, box-shadow .25s, transform .18s ease;
 }
-.btn.dock .ico::before {
-  content: ""; position: absolute; left: 14%; right: 14%; top: 5%; height: 42%; border-radius: 50%; pointer-events: none; z-index: 1;
-  background: linear-gradient(180deg, rgba(255,255,255,.22), rgba(255,255,255,0));
-  transition: opacity .3s, transform .45s cubic-bezier(.25,1.6,.45,1);
-}
-.btn.dock .ico svg { position: relative; z-index: 2; transition: transform .45s cubic-bezier(.25,1.6,.45,1); }
-.btn.dock:hover .ico { transform: translateY(-2px) scale(1.05); box-shadow: inset 0 1px 0 rgba(255,255,255,.2), inset 0 -2px 6px rgba(0,0,0,.35), 0 14px 26px -12px rgba(0,0,0,.9); }
-.btn.dock:hover .ico::before { transform: translateY(1px) scaleX(1.06); }
-.btn.dock:hover .ico svg { transform: scale(1.06); }
-.btn.dock:active .ico { transform: scale(.9, .86); transition-duration: .08s; }
-.btn.dock:active .ico svg { transform: scale(.92); transition-duration: .08s; }
-.btn.dock.on .ico { background: linear-gradient(180deg, rgba(255,255,255,.18), rgba(255,255,255,0) 60%), var(--blood); box-shadow: inset 0 1px 0 rgba(255,255,255,.25), inset 0 -2px 8px rgba(60,0,0,.45), 0 10px 26px -10px rgba(200,29,37,.85); }
-.btn.dock.on:hover .ico { background: linear-gradient(180deg, rgba(255,255,255,.2), rgba(255,255,255,0) 60%), var(--blood-hi); }
-.btn.dock.live .ico, .btn.dock.raised .ico { background: linear-gradient(180deg, #fff, #e9e4e6); color: #111; }
-.btn.dock .ico.flip { animation: dock-flip .55s cubic-bezier(.25,1.5,.45,1); }
-@keyframes dock-flip { 0% { transform: scale(1); } 35% { transform: scale(.86, .82); } 70% { transform: scale(1.08, 1.1); } 100% { transform: scale(1); } }
-.btn.dock .ico .ripple { position: absolute; border-radius: 50%; width: 10px; height: 10px; margin: -5px 0 0 -5px; pointer-events: none; z-index: 1; background: rgba(255,255,255,.35); animation: dock-ripple .6s ease-out forwards; }
-@keyframes dock-ripple { to { transform: scale(9); opacity: 0; } }
+.btn.dock .ico svg { position: relative; z-index: 2; }
+.btn.dock:hover .ico { transform: none; box-shadow: inset 0 1px 0 rgba(255,255,255,.1), inset 0 0 0 1px rgba(255,255,255,.12); }
+.btn.dock:active .ico { transform: scale(.94); }
+.btn.dock.on .ico { background: var(--blood); box-shadow: inset 0 1px 0 rgba(255,255,255,.14), 0 6px 20px -10px rgba(200,29,37,.8); }
+.btn.dock.on:hover .ico { background: var(--blood-hi); }
+.btn.dock.live .ico, .btn.dock.raised .ico { background: #f4f1f2; color: #111; }
+.btn.dock.live .ico::after, .btn.dock.raised .ico::after { background: radial-gradient(60px circle at var(--gx, 50%) var(--gy, 0%), rgba(255,255,255,.9), transparent 70%); }
+.btn.dock .ico.emo-hit::after { opacity: 1; }
 @media (prefers-reduced-motion: reduce) {
   .btn.dock .ico, .btn.dock .ico svg, .dd-list, .dd-opt { animation: none !important; transition: none !important; }
 }
@@ -2296,3 +2286,6 @@ body.arriving .chat { animation: arr-fade .7s .25s both; }
 .hv-4:hover .rc-fx::before { opacity: 1; }
 .hv-4 .rc-fx::after, .hv-4:hover .rc-fx::after { display: none; }
 .room-card:hover { border-color: rgba(255,255,255,.16); }
+
+/* the "is typing" line sits above the reply bar when there is one */
+.typing { top: calc(-1.45rem - var(--reply-h, 0px)); }
