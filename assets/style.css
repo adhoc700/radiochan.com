@@ -1289,8 +1289,9 @@ body.browsing .toast { bottom: calc(118px + env(safe-area-inset-bottom, 0px)); }
 .md-s { text-decoration: line-through; }
 .md-u .md-s, .md-s .md-u { text-decoration: underline line-through; }
 .box-tools { display: flex; align-items: center; gap: 0; flex: none; height: 36px; }
-.chat-box:has(#chat-input:not(:placeholder-shown)) .box-tools { display: none; }
-.chat-box:has(#chat-input:not(:placeholder-shown)) #chat-input, .chat-box:has(#chat-input:not(:placeholder-shown)) .chat-mirror { padding-right: 1rem; }
+/* while you type, the sticker and send buttons step aside; the emoji button stays so you can keep adding */
+.chat-box:has(#chat-input:not(:placeholder-shown)) .box-tools > :not(#emoji-btn) { display: none; }
+.chat-box:has(#chat-input:not(:placeholder-shown)) #chat-input, .chat-box:has(#chat-input:not(:placeholder-shown)) .chat-mirror { padding-right: .2rem; }
 .chat-form .emoji-btn { width: 32px; height: 32px; margin: 0; }
 .chat-form .emoji-btn + .emoji-btn { margin-left: 0; }
 .chat-form .send, .chat-form .send:hover { width: 32px; height: 32px; margin: 0 0 0 2px; background: var(--panel-2); color: var(--muted); border-radius: 50%; }
