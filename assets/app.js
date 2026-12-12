@@ -1426,9 +1426,10 @@
       inp.value = inp.value.slice(0, a) + em + inp.value.slice(b);
       inp.setSelectionRange(a + em.length, a + em.length);
       paintCount(); growInput();
-      requestAnimationFrame(placePicker);
+      // the picker closes once you pick; you're back in the box, ready to type on
+      inp.focus({ preventScroll: true });
+      inp.setSelectionRange(a + em.length, a + em.length);
     };
-    cb.keepOpen = true;
     openPicker(e.currentTarget, cb);
   });
 
