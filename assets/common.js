@@ -60,6 +60,7 @@
     user: '<circle cx="12" cy="8.5" r="3.8"/><path d="M4.5 20a7.5 7.5 0 0 1 15 0"/>',
     expand: '<path d="M14 4h6v6"/><path d="M20 4l-7 7"/><path d="M10 20H4v-6"/><path d="M4 20l7-7"/>',
     check: '<path d="M20 6L9 17l-5-5"/>',
+    chevron: '<path d="M6 9l6 6 6-6"/>',
     sliders: '<path d="M4 6h9"/><path d="M17 6h3"/><circle cx="15" cy="6" r="2"/><path d="M4 12h3"/><path d="M11 12h9"/><circle cx="9" cy="12" r="2"/><path d="M4 18h10"/><path d="M18 18h2"/><circle cx="16" cy="18" r="2"/>',
     chat: '<path d="M5 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-7l-4.5 3.5V17H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z"/>',
     reply: '<path d="M9 7l-5 5 5 5"/><path d="M4 12h10a6 6 0 0 1 6 6v1"/>',
@@ -535,6 +536,9 @@
         e.className = "rooms-empty";
         e.textContent = q.trim() ? "nothing matches that. try a frequency, a title or a host's name" : "no channels live right now, start one and it shows up here";
         el.appendChild(e);
+        // the last channel to end still signs off before the note shows
+        const outs = settleCards(before);
+        if (outs) { e.style.opacity = "0"; e.animate([{ opacity: 0, transform: "translateY(6px)" }, { opacity: 1, transform: "none" }], { duration: 500, delay: outs, easing: "ease-out", fill: "forwards" }).finished.then(() => { e.style.opacity = ""; }, () => {}); }
         return;
       }
       const cur = opts.current ? opts.current() : "";
@@ -578,28 +582,48 @@
       }
       return m;
     }
+    // A channel that ends signs off where it stood: its colour drains, a
+    // little static rolls over it and "off air" shows, then it folds away.
+    // The other cards wait for that, then glide into the space. Cards that
+    // only leave because of a search or a tab just fade.
+    const OFF_HOLD = 950, OFF_TOTAL = 1500;
     function settleCards(before) {
-      if (!before.size) return;
+      if (!before.size) return 0;
       const base = el.getBoundingClientRect();
+      const live = new Set(last ? last.rooms.map((r) => r.code) : []);
       const now = new Set();
-      for (const c of el.querySelectorAll(":scope > .room-card")) {
-        now.add(c.dataset.code);
+      for (const c of el.querySelectorAll(":scope > .room-card")) now.add(c.dataset.code);
+      let ended = 0;
+      for (const [code, o] of before) {
+        if (now.has(code) || base.top + o.y > innerHeight + 200 || base.top + o.y + o.h < -200) continue;
+        const g = o.el;
+        const gone = !live.has(code);
+        if (gone) ended++;
+        g.classList.remove("rc-in", "enter");
+        g.classList.add(gone ? "rc-off" : "rc-out");
+        g.removeAttribute("href");
+        g.setAttribute("aria-hidden", "true");
+        Object.assign(g.style, { position: "absolute", left: o.x + "px", top: o.y + "px", width: o.w + "px", height: o.h + "px", margin: "0", pointerEvents: "none", animationDelay: "" });
+        if (gone && !g.querySelector(".rc-offair")) {
+          const t = document.createElement("span"); t.className = "rc-offair"; t.textContent = "off air";
+          const z = document.createElement("span"); z.className = "rc-static";
+          g.append(z, t);
+        }
+        el.appendChild(g);
+        setTimeout(() => g.remove(), gone ? OFF_TOTAL + 50 : 560);
+      }
+      const wait = ended ? OFF_HOLD : 0;
+      for (const c of el.querySelectorAll(":scope > .room-card:not(.rc-out):not(.rc-off)")) {
         const o = before.get(c.dataset.code);
         if (!o) continue;
         const b = c.getBoundingClientRect();
         const dx = o.x - (b.left - base.left), dy = o.y - (b.top - base.top);
         if (Math.abs(dx) < 1 && Math.abs(dy) < 1) continue;
-        c.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "none" }], { duration: 520, easing: "cubic-bezier(.2,.9,.25,1)" });
+        c.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "none" }], { duration: 620, delay: wait, fill: "backwards", easing: "cubic-bezier(.2,.9,.25,1)" });
       }
-      for (const [code, o] of before) {
-        if (now.has(code) || o.y > innerHeight + 200) continue;
-        const g = o.el;
-        g.classList.add("rc-out");
-        g.removeAttribute("href");
-        Object.assign(g.style, { position: "absolute", left: o.x + "px", top: o.y + "px", width: o.w + "px", height: o.h + "px", margin: "0", pointerEvents: "none" });
-        el.appendChild(g);
-        setTimeout(() => g.remove(), 560);
-      }
+      // a new card that lands where an ended one is signing off waits too
+      if (wait) for (const c of el.querySelectorAll(":scope > .room-card.rc-in")) c.style.animationDelay = (parseFloat(c.style.animationDelay) || 0) + wait + "ms";
+      return ended ? OFF_TOTAL : 0;
     }
     // a light that follows the pointer, for the cards that use it
     let mvRaf = 0, mvE = null;
@@ -676,6 +700,145 @@
     w.appendChild(screen);
     return w;
   }
+
+  // ---------- the site's own dropdown ----------
+  // Every <select> on the site is drawn as a button and a floating list in the
+  // site's style. The real select stays underneath, so forms, values and change
+  // events work exactly as before. Keys: arrows, home, end, enter, escape, and
+  // typing the start of an option jumps to it.
+  const ddOpen = { cur: null };
+  function closeDd() { if (ddOpen.cur) ddOpen.cur(); }
+  function enhanceSelect(sel) {
+    if (sel.dataset.dd || sel.multiple || sel.hasAttribute("data-native")) return;
+    sel.dataset.dd = "1";
+    const btn = document.createElement("button");
+    btn.type = "button"; btn.className = "dd-btn" + (sel.classList.contains("cat-select") ? " small" : "");
+    btn.setAttribute("aria-haspopup", "listbox"); btn.setAttribute("aria-expanded", "false");
+    if (sel.id) { btn.id = "dd-" + sel.id; for (const l of document.querySelectorAll(`label[for="${CSS.escape(sel.id)}"]`)) { l.htmlFor = btn.id; } }
+    const lab = sel.getAttribute("aria-label"); if (lab) btn.setAttribute("aria-label", lab);
+    const txt = document.createElement("span"); txt.className = "dd-text";
+    const chev = document.createElement("span"); chev.className = "dd-chev"; chev.appendChild(icon("chevron", 14));
+    btn.append(txt, chev);
+    sel.classList.add("dd-native"); sel.tabIndex = -1; sel.setAttribute("aria-hidden", "true");
+    sel.after(btn);
+    const paint = () => {
+      const o = sel.options[sel.selectedIndex];
+      txt.textContent = o ? o.textContent : "";
+      btn.disabled = sel.disabled; btn.hidden = sel.hidden;
+      btn.classList.toggle("empty", !o || o.value === "");
+    };
+    // values set from code show up too
+    const proto = HTMLSelectElement.prototype;
+    for (const k of ["value", "selectedIndex"]) {
+      const d = Object.getOwnPropertyDescriptor(proto, k);
+      Object.defineProperty(sel, k, { configurable: true, get() { return d.get.call(this); }, set(v) { d.set.call(this, v); paint(); } });
+    }
+    new MutationObserver(paint).observe(sel, { childList: true, subtree: true, attributes: true, attributeFilter: ["disabled", "hidden"] });
+    sel.addEventListener("change", paint);
+    paint();
+    let list = null, act = -1, typed = "", typedAt = 0;
+    const opts = () => [...sel.options].filter((o) => !o.hidden);
+    function mark(i) {
+      act = i;
+      [...list.children].forEach((c, k) => c.classList.toggle("act", k === i));
+      const c = list.children[i]; if (c) c.scrollIntoView({ block: "nearest" });
+    }
+    function choose(i) {
+      const o = opts()[i];
+      if (o && sel.value !== o.value) { sel.value = o.value; sel.dispatchEvent(new Event("input", { bubbles: true })); sel.dispatchEvent(new Event("change", { bubbles: true })); }
+      close(true);
+    }
+    function close(refocus) {
+      if (!list) return;
+      const l = list; list = null; ddOpen.cur = null;
+      btn.setAttribute("aria-expanded", "false"); btn.classList.remove("open");
+      l.classList.add("out");
+      setTimeout(() => l.remove(), 180);
+      removeEventListener("resize", place); removeEventListener("scroll", place, true);
+      if (refocus) btn.focus();
+    }
+    function place() {
+      if (!list) return;
+      const r = btn.getBoundingClientRect();
+      const below = innerHeight - r.bottom - 12, above = r.top - 12;
+      const up = below < 180 && above > below;
+      list.style.minWidth = r.width + "px";
+      list.style.left = Math.max(8, Math.min(r.left, innerWidth - list.offsetWidth - 8)) + "px";
+      list.style.maxHeight = Math.max(120, Math.min(320, up ? above : below)) + "px";
+      if (up) { list.style.top = ""; list.style.bottom = innerHeight - r.top + 6 + "px"; list.classList.add("up"); }
+      else { list.style.bottom = ""; list.style.top = r.bottom + 6 + "px"; list.classList.remove("up"); }
+    }
+    function open() {
+      if (list || sel.disabled) return;
+      closeDd();
+      list = document.createElement("div");
+      list.className = "dd-list"; list.setAttribute("role", "listbox");
+      opts().forEach((o, i) => {
+        const it = document.createElement("div");
+        it.className = "dd-opt" + (o.selected ? " on" : "") + (o.disabled ? " off" : "");
+        it.setAttribute("role", "option"); it.setAttribute("aria-selected", o.selected ? "true" : "false");
+        it.style.setProperty("--i", i);
+        const t = document.createElement("span"); t.textContent = o.textContent;
+        const ck = document.createElement("span"); ck.className = "dd-ck"; if (o.selected) ck.appendChild(icon("check", 14));
+        it.append(t, ck);
+        it.addEventListener("pointerdown", (e) => e.preventDefault());
+        it.addEventListener("click", (e) => { e.stopPropagation(); if (!o.disabled) choose(i); });
+        it.addEventListener("pointermove", () => { if (act !== i) mark(i); });
+        list.appendChild(it);
+      });
+      // inside a dialog the list has to live in the dialog, or it would sit under it
+      (btn.closest("dialog") || document.body).appendChild(list);
+      btn.setAttribute("aria-expanded", "true"); btn.classList.add("open");
+      place();
+      mark(Math.max(0, opts().findIndex((o) => o.selected)));
+      ddOpen.cur = () => close(false);
+      addEventListener("resize", place); addEventListener("scroll", place, true);
+    }
+    btn.addEventListener("click", (e) => { e.stopPropagation(); list ? close(false) : open(); });
+    btn.addEventListener("keydown", (e) => {
+      const n = opts().length;
+      if (!list) {
+        if (["ArrowDown", "ArrowUp", "Enter", " "].includes(e.key)) { e.preventDefault(); open(); }
+        return;
+      }
+      if (e.key === "ArrowDown") { e.preventDefault(); mark(Math.min(n - 1, act + 1)); }
+      else if (e.key === "ArrowUp") { e.preventDefault(); mark(Math.max(0, act - 1)); }
+      else if (e.key === "Home") { e.preventDefault(); mark(0); }
+      else if (e.key === "End") { e.preventDefault(); mark(n - 1); }
+      else if (e.key === "Enter" || e.key === " ") { e.preventDefault(); choose(act); }
+      else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(true); }
+      else if (e.key === "Tab") close(false);
+      else if (e.key.length === 1) {
+        const now = Date.now(); typed = (now - typedAt < 700 ? typed : "") + e.key.toLowerCase(); typedAt = now;
+        const k = opts().findIndex((o) => o.textContent.toLowerCase().startsWith(typed));
+        if (k >= 0) mark(k);
+      }
+    });
+    btn.addEventListener("blur", () => setTimeout(() => { if (list && !list.contains(document.activeElement)) close(false); }, 120));
+  }
+  document.addEventListener("click", closeDd);
+  // buttons: the glass sheen follows the pointer, round controls squish and ripple on press
+  document.addEventListener("pointermove", (e) => {
+    const b = e.target.closest && e.target.closest(".btn:not(.dock)");
+    if (!b) return;
+    const r = b.getBoundingClientRect();
+    b.style.setProperty("--gx", Math.round(((e.clientX - r.left) / r.width) * 100) + "%");
+  }, { passive: true });
+  document.addEventListener("pointerdown", (e) => {
+    const b = e.target.closest && e.target.closest(".btn.dock");
+    if (!b || b.disabled) return;
+    const ico = b.querySelector(":scope > .ico"); if (!ico) return;
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const r = ico.getBoundingClientRect();
+    const d = document.createElement("span"); d.className = "ripple";
+    d.style.left = (e.clientX - r.left) + "px"; d.style.top = (e.clientY - r.top) + "px";
+    ico.appendChild(d); setTimeout(() => d.remove(), 650);
+    ico.classList.remove("flip"); void ico.offsetWidth; ico.classList.add("flip");
+    setTimeout(() => ico.classList.remove("flip"), 600);
+  }, { passive: true });
+  const enhanceAll = (root) => { if (root.querySelectorAll) for (const s of root.querySelectorAll("select")) enhanceSelect(s); if (root.tagName === "SELECT") enhanceSelect(root); };
+  new MutationObserver((ms) => { for (const m of ms) for (const n of m.addedNodes) if (n.nodeType === 1) enhanceAll(n); }).observe(document.documentElement, { childList: true, subtree: true });
+  if (document.body) enhanceAll(document.body); else addEventListener("DOMContentLoaded", () => enhanceAll(document.body));
 
   async function createRoom(title, category, priv) {
     const res = await fetch(HTTP + "/rooms", {

@@ -4,7 +4,10 @@
   RC.renderRooms($("rooms-list"), $("cat-tabs"), { search: $("room-search"), sortEl: $("sort-tabs") });
 
   const dlg = $("create-dialog");
-  const open = () => { $("create-error").hidden = true; $("room-title").value = ""; dlg.showModal(); };
+  // create stays dimmed until there's a name, so it's clear when it will work
+  const ready = () => { $("create-go").disabled = !$("room-title").value.trim(); };
+  $("room-title").addEventListener("input", ready);
+  const open = () => { $("create-error").hidden = true; $("room-title").value = ""; ready(); dlg.showModal(); };
   $("create-btn").addEventListener("click", open);
   $("room-private").addEventListener("click", () => {
     const b = $("room-private");
@@ -33,7 +36,7 @@
       $("create-error").textContent = err.message;
       $("create-error").hidden = false;
     } finally {
-      $("create-go").disabled = false;
+      ready();
     }
   });
 })();
