@@ -957,7 +957,7 @@ body.browsing .app { display: block; height: auto; min-height: 100%; }
 .mini-title .rc-fm { flex: none; }
 .mini-sub { font-size: .74rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mini-btn { width: 38px; height: 38px; flex: none; border-radius: 50%; }
-.mini-btn.off { color: #ff9c9f; }
+.mini-btn.off { color: var(--muted); }
 @media (max-width: 720px) {
   .mini { bottom: calc(14px + env(safe-area-inset-bottom, 0px)); }
   .mini-title .rc-fm { display: none; }
@@ -2162,7 +2162,7 @@ label .req { text-shadow: 0 0 10px rgba(200,29,37,.55); }
 }
 .dd-btn:hover { border-color: #463e42; }
 .dd-btn:focus-visible { outline: 2px solid rgba(255,255,255,.4); outline-offset: 1px; }
-.dd-btn.open { border-color: var(--blood); box-shadow: 0 0 0 3px rgba(164,22,26,.18), inset 0 1px 0 rgba(255,255,255,.05); }
+.dd-btn.open { border-color: rgba(255,255,255,.22); box-shadow: inset 0 1px 0 rgba(255,255,255,.05); }
 .dd-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dd-chev { flex: none; display: grid; place-items: center; width: 22px; height: 22px; margin-right: .1rem; border-radius: 50%; color: var(--muted); transition: transform .32s cubic-bezier(.3,1.5,.5,1), color .18s, background .18s; }
 .dd-chev svg { width: 15px; height: 15px; }
@@ -2757,7 +2757,7 @@ img.wordmark { display: block; width: auto; user-select: none; -webkit-user-drag
 /* hosts rename the channel in place */
 #room-title.editable { cursor: pointer; border-radius: 6px; padding: .05rem .3rem; margin: 0 -.3rem; text-decoration: underline dotted transparent; text-decoration-thickness: 1px; text-underline-offset: 4px; transition: background .18s, box-shadow .18s, text-decoration-color .18s; }
 #room-title.editable:hover, #room-title.editable:focus-visible { background: rgba(255,255,255,.05); box-shadow: inset 0 0 0 1px rgba(255,255,255,.08); text-decoration-color: rgba(255,255,255,.35); outline: none; }
-.title-edit { all: unset; box-sizing: border-box; min-width: 8ch; width: min(100%, 34ch); field-sizing: content; max-width: 100%; font: inherit; font-family: "Twemoji", "Inter Variable", system-ui, sans-serif; font-size: 1.05rem; font-weight: 700; color: var(--text); padding: .1rem .45rem; margin: 0 -.3rem; border-radius: 6px; background: rgba(164,22,26,.1); box-shadow: inset 0 0 0 1px var(--blood), 0 0 0 3px rgba(164,22,26,.16); text-transform: none; }
+.title-edit { all: unset; box-sizing: border-box; min-width: 8ch; width: min(100%, 34ch); field-sizing: content; max-width: 100%; font: inherit; font-family: "Twemoji", "Inter Variable", system-ui, sans-serif; font-size: 1.05rem; font-weight: 700; color: var(--text); padding: .1rem .45rem; margin: 0 -.3rem; border-radius: 6px; background: rgba(255,255,255,.06); box-shadow: inset 0 0 0 1px rgba(255,255,255,.2); text-transform: none; }
 .title-edit.bad { animation: title-shake .4s; }
 @keyframes title-shake { 20%, 60% { transform: translateX(-4px); } 40%, 80% { transform: translateX(4px); } }
 @media (max-width: 860px) { .title-edit { font-size: .98rem; } }
@@ -2807,3 +2807,38 @@ img.wordmark { display: block; width: auto; user-select: none; -webkit-user-drag
 .msg.vanish { overflow: hidden; opacity: 0; height: 0 !important; padding-top: 0; padding-bottom: 0; margin-top: 0; margin-bottom: 0; border-color: transparent; transition: height .24s var(--ease-out), opacity .16s ease-out, padding .24s var(--ease-out), margin .24s var(--ease-out); pointer-events: none; }
 .msg .quote.dead, .msg .quote.dead:hover { cursor: default; background: none; color: var(--muted); }
 .msg .quote.dead i { font-style: italic; opacity: .85; }
+
+/* v96: every round control is the same glass disc. one size, one edge, one
+   light that follows the pointer; colour only tints the glass. muted is the
+   plain grey disc, live is white. */
+.btn.dock .ico, .btn.dock:hover .ico, .btn.dock.on .ico, .btn.dock.hang .ico, .btn.dock.go .ico, .btn.dock.live .ico, .btn.dock.raised .ico, #hand-btn .ico, #hand-btn.raised .ico {
+  --tint: rgba(36,32,35,.62); --edge: rgba(255,255,255,.09); --light: rgba(255,255,255,.16);
+  width: 52px; height: 52px; border: 0; color: #fff;
+  background: radial-gradient(120% 90% at 50% -10%, rgba(255,255,255,.14), rgba(255,255,255,0) 55%), var(--tint);
+  -webkit-backdrop-filter: blur(14px) saturate(1.5); backdrop-filter: blur(14px) saturate(1.5);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.16), inset 0 -1px 0 rgba(0,0,0,.25), inset 0 0 0 1px var(--edge), 0 8px 22px -14px rgba(0,0,0,.9);
+  transition: background .2s, color .2s, box-shadow .25s, transform .18s ease;
+}
+.btn.dock:hover .ico { --edge: rgba(255,255,255,.16); }
+.btn.dock .ico::after { background: radial-gradient(70px circle at var(--gx, 50%) var(--gy, 0%), var(--light), transparent 70%); }
+.btn.dock.live .ico, #hand-btn .ico { --tint: rgba(246,243,244,.9); --edge: rgba(255,255,255,.55); --light: rgba(255,255,255,.95); color: #0b0a0b; }
+.btn.dock.live:hover .ico, #hand-btn:hover .ico { --tint: rgba(255,255,255,.96); }
+#hand-btn.raised .ico { --tint: rgba(36,32,35,.62); --edge: rgba(255,255,255,.7); --light: rgba(255,255,255,.16); color: #fff; }
+.btn.dock.hang .ico { --tint: rgba(186,24,32,.74); --edge: rgba(255,140,145,.28); --light: rgba(255,210,212,.38); }
+.btn.dock.hang:hover .ico { --tint: rgba(208,32,41,.82); }
+.btn.dock.go .ico { --tint: rgba(26,146,72,.74); --edge: rgba(140,255,180,.26); --light: rgba(210,255,225,.38); }
+.btn.dock.go:hover .ico { --tint: rgba(31,166,82,.82); }
+.btn.dock.on .ico { --tint: rgba(186,24,32,.74); --edge: rgba(255,140,145,.28); --light: rgba(255,210,212,.38); }
+.btn.dock.on:hover .ico { --tint: rgba(208,32,41,.82); }
+.btn.dock.muted .ico { color: var(--text-2, #cfc8cb); }
+.btn.dock.muted:hover .ico { color: #fff; }
+.btn.dock:disabled .ico { opacity: .7; }
+.btn.dock:active .ico { transform: scale(.94); }
+.btn.dock .ico svg { stroke-width: 1.8; }
+.btn.dock .ico { --ico-bg: rgb(40,36,39); }
+.btn.dock.live .ico, #hand-btn:not(.raised) .ico { --ico-bg: #f4f1f2; }
+.btn.dock.hang .ico, .btn.dock.on .ico { --ico-bg: rgb(186,24,32); }
+.btn.dock.go .ico { --ico-bg: rgb(26,146,72); }
+@media (max-width: 720px) {
+  .controls .btn.dock .ico, .controls .btn.dock.live .ico, .controls #hand-btn .ico { width: 48px; height: 48px; }
+}
