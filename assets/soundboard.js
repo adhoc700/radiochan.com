@@ -164,8 +164,6 @@
           }
         }
       }, 2);
-      pipe(filt(c, "highpass", 500, 0.7), filt(c, "peaking", 1900, 0.8, 5), filt(c, "highshelf", 7000, 0.7, -4), gain(c, 0.16), out);
-      src(c, b, 0, out.context ? out : out);
       const s = c.createBufferSource(); s.buffer = b;
       const chainIn = filt(c, "highpass", 500, 0.7);
       pipe(s, chainIn, filt(c, "peaking", 1900, 0.8, 5), filt(c, "highshelf", 7000, 0.7, -4), out);
