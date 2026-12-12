@@ -4514,7 +4514,7 @@
     if (!defs.length && !roleEdit) {
       const e = document.createElement("div");
       e.className = "set-hint";
-      e.textContent = "make up to 6 roles like guest, judge or dj. they show on the bottom of a person's picture";
+      e.textContent = "make up to 6 roles like guest, judge, or dj. they show on the bottom of a person's picture";
       list.appendChild(e);
     }
     body.appendChild(list);
