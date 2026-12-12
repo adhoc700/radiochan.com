@@ -250,12 +250,20 @@
   root.RadiochanPolish = Polish;
 
   // ---------- anonymous voice ----------
-  // A phase vocoder that moves the pitch and the vocal-tract shape (formants)
-  // by separate amounts, so the result is a different natural-sounding person
-  // and not a sped-up or slowed-down copy. The spectral envelope is taken from
-  // the cepstrum, the pitch is moved on the flattened spectrum, then a warped
-  // envelope is put back. Costs one 2048-sample window of delay (43 ms).
-  const N = 2048, HOP = 512, HALF = N / 2, OS = N / HOP, LIFT = 56;
+  // A phase vocoder that rebuilds the voice as a different person rather than
+  // shifting it by a fixed amount (a fixed shift can simply be shifted back).
+  //  - Pitch: each frame's pitch is found, then mapped onto a new average
+  //    that is half the speaker's own (moved 3 to 8 semitones) and half a
+  //    level picked at random for this visit, with the rise and fall squeezed
+  //    by a random amount. The speaker's pitch level and range are not kept
+  //    as they were, so a fixed shift back doesn't recover them.
+  //  - Vocal tract: the spectral envelope is smoothed (fine personal detail
+  //    is dropped, not moved), stretched by two different random amounts
+  //    below and above about 1.4 kHz, tilted and given two random resonances.
+  //  - Phases are locked to the nearest spectral peak, which keeps the voice
+  //    clear and present instead of the usual phasey, underwater sound.
+  // Costs one 2048-sample window of delay (43 ms).
+  const N = 2048, HOP = 512, HALF = N / 2, OS = N / HOP, LIFT = 40;
   const COS = new Float64Array(HALF), SIN = new Float64Array(HALF), REV = new Uint16Array(N), WIN = new Float64Array(N);
   for (let i = 0; i < HALF; i++) { COS[i] = Math.cos((2 * Math.PI * i) / N); SIN[i] = Math.sin((2 * Math.PI * i) / N); }
   for (let i = 0; i < N; i++) { let r = 0; for (let b = 0; b < 11; b++) r |= ((i >> b) & 1) << (10 - b); REV[i] = r; WIN[i] = 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / N); }
@@ -273,60 +281,131 @@
       }
     }
   }
+  const TWO_PI = 2 * Math.PI;
+  const wrap = (x) => x - TWO_PI * Math.round(x / TWO_PI);
 
   class Changer {
     constructor(fs) {
-      this.fs = fs; this.pitch = 1; this.formant = 1;
+      this.fs = fs;
+      this.dir = 1; this.semis = 4; this.abs = 180; this.comp = 0.6; this.lo = 0.88; this.hi = 0.9; this.tilt = 0; this.bumps = [];
       this.inBuf = new Float32Array(N); this.outAcc = new Float64Array(N + HOP); this.outBuf = new Float32Array(HOP);
       this.pos = 0;
       this.re = new Float64Array(N); this.im = new Float64Array(N);
       this.cr = new Float64Array(N); this.ci = new Float64Array(N);
-      this.mag = new Float64Array(HALF + 1); this.frq = new Float64Array(HALF + 1); this.env = new Float64Array(HALF + 1);
-      this.sMag = new Float64Array(HALF + 1); this.sFrq = new Float64Array(HALF + 1);
-      this.last = new Float64Array(HALF + 1); this.sum = new Float64Array(HALF + 1);
+      const H = HALF + 1;
+      this.mag = new Float64Array(H); this.frq = new Float64Array(H); this.ph = new Float64Array(H); this.env = new Float64Array(H);
+      this.sMag = new Float64Array(H); this.sFrq = new Float64Array(H); this.src = new Int32Array(H);
+      this.last = new Float64Array(H); this.sum = new Float64Array(H); this.outM = new Float64Array(H);
+      this.peak = new Int32Array(H); this.shape = new Float64Array(H); this.map = new Float64Array(H);
+      this.spk = 0; this.spkN = 0; this.hist = [0, 0, 0]; this.ratio = 1; this.voiced = false;
+      this.build();
+    }
+    // the new vocal tract: where each output bin reads the old envelope from,
+    // and what is added to it
+    set(o) {
+      this.dir = o.dir < 0 ? -1 : 1;
+      if (o.semis >= 2 && o.semis <= 8) this.semis = o.semis;
+      if (o.abs > 60 && o.abs < 400) this.abs = o.abs;
+      if (o.comp > 0.2 && o.comp <= 1) this.comp = o.comp;
+      if (o.lo > 0.6 && o.lo < 1.5) this.lo = o.lo;
+      if (o.hi > 0.6 && o.hi < 1.5) this.hi = o.hi;
+      this.tilt = +o.tilt || 0;
+      this.bumps = Array.isArray(o.bumps) ? o.bumps.slice(0, 4) : [];
+      // until a pitch has been heard, move by the visit's plain amount
+      if (!this.spkN) this.ratio = Math.pow(2, (this.dir * Math.max(this.semis, 3)) / 12);
+      this.build();
+    }
+    build() {
+      const bin = this.fs / N, split = 1400 / bin, lo = this.lo, hi = this.hi;
+      for (let k = 0; k <= HALF; k++) {
+        // output bin k reads the input envelope at x: one stretch below the
+        // split, another above it, joined without a step
+        const x = k <= split * lo ? k / lo : split + (k - split * lo) / hi;
+        this.map[k] = Math.min(x, HALF);
+        const hz = k * bin;
+        let add = this.tilt * Math.log2(Math.max(hz, 200) / 1000) * 0.115;
+        for (const b of this.bumps) { const d = (hz - b[0]) / b[2]; add += b[1] * 0.115 * Math.exp(-0.5 * d * d); }
+        this.shape[k] = add;
+      }
     }
     frame() {
-      const { re, im, cr, ci, mag, frq, env, sMag, sFrq, last, sum } = this;
-      const bin = this.fs / N, expct = (2 * Math.PI * HOP) / N;
-      for (let i = 0; i < N; i++) { re[i] = this.inBuf[i] * WIN[i]; im[i] = 0; }
+      const { re, im, cr, ci, mag, frq, ph, env, sMag, sFrq, src, last, sum, outM, peak } = this;
+      const fs = this.fs, bin = fs / N, expct = (TWO_PI * HOP) / N;
+      let pow = 0;
+      for (let i = 0; i < N; i++) { const v = this.inBuf[i]; pow += v * v; re[i] = v * WIN[i]; im[i] = 0; }
       fft(re, im, false);
       for (let k = 0; k <= HALF; k++) {
-        const m = Math.hypot(re[k], im[k]), ph = Math.atan2(im[k], re[k]);
-        let d = ph - last[k] - k * expct;
-        last[k] = ph;
-        let q = (d / Math.PI) | 0;
-        if (q >= 0) q += q & 1; else q -= q & 1;
-        d -= Math.PI * q;
+        const m = Math.hypot(re[k], im[k]), p = Math.atan2(im[k], re[k]);
+        const d = wrap(p - last[k] - k * expct);
+        last[k] = p; ph[k] = p;
         mag[k] = m;
-        frq[k] = k * bin + ((OS * d) / (2 * Math.PI)) * bin;
+        frq[k] = k * bin + ((OS * d) / TWO_PI) * bin;
       }
-      // spectral envelope: low-quefrency part of the cepstrum
+      // cepstrum: its low part is the spectral envelope, its peak is the pitch
       for (let k = 0; k <= HALF; k++) { cr[k] = Math.log(mag[k] + 1e-7); ci[k] = 0; }
       for (let k = 1; k < HALF; k++) { cr[N - k] = cr[k]; ci[N - k] = 0; }
       fft(cr, ci, true);
+      const qLo = Math.floor(fs / 420), qHi = Math.min(HALF - 1, Math.ceil(fs / 65));
+      let best = 0, bq = 0;
+      for (let i = qLo; i <= qHi; i++) { const v = cr[i] / N; if (v > best) { best = v; bq = i; } }
+      const rms = Math.sqrt(pow / N);
+      const voiced = rms > 0.003 && best > 0.085;
       for (let i = 0; i < N; i++) { cr[i] /= N; ci[i] = 0; if (i > LIFT && i < N - LIFT) cr[i] = 0; }
       fft(cr, ci, false);
       for (let k = 0; k <= HALF; k++) env[k] = cr[k];
+      // the frame's pitch ratio: speaker pitch -> this visit's voice
+      if (voiced) {
+        const f0 = fs / bq, h = this.hist;
+        h[0] = h[1]; h[1] = h[2]; h[2] = f0;
+        const med = h[0] && h[1] ? Math.max(Math.min(h[0], h[1]), Math.min(Math.max(h[0], h[1]), h[2])) : f0;
+        // the speaker's usual pitch, learned over the first few seconds
+        this.spkN = Math.min(this.spkN + 1, 300);
+        this.spk = this.spk ? this.spk * Math.exp(Math.log(med / this.spk) / this.spkN) : med;
+        // the new average: half relative, half this visit's own level, kept
+        // between 3 and 8 semitones away from the speaker in the chosen way
+        const base = this.spk * Math.pow(2, (this.dir * this.semis) / 12);
+        let st = 12 * Math.log2(Math.sqrt(base * this.abs) / this.spk);
+        st = this.dir > 0 ? Math.max(3, Math.min(8, st)) : Math.max(-8, Math.min(-3, st));
+        const out = this.spk * Math.pow(2, st / 12) * Math.pow(med / this.spk, this.comp);
+        let r = out / med;
+        r = Math.max(0.5, Math.min(2, r));
+        this.ratio += (r - this.ratio) * 0.4;
+      }
+      this.voiced = voiced;
       // move the pitch on the flattened spectrum
-      sMag.fill(0); sFrq.fill(0);
-      const p = this.pitch, f = this.formant;
+      sMag.fill(0); sFrq.fill(0); src.fill(-1);
+      const p = this.ratio;
       for (let k = 0; k <= HALF; k++) {
         const j = Math.round(k * p);
         if (j > HALF) break;
         const flat = mag[k] * Math.exp(-env[k]);
-        if (flat > sMag[j]) sFrq[j] = frq[k] * p;
+        if (flat > sMag[j]) { sFrq[j] = frq[k] * p; src[j] = k; }
         sMag[j] += flat;
       }
-      // put a warped envelope back (the new vocal tract)
+      // the new vocal tract
       for (let k = 0; k <= HALF; k++) {
-        const x = k / f, i0 = x | 0;
-        const e = i0 >= HALF ? env[HALF] - (x - HALF) * 0.02 : env[i0] + (env[i0 + 1] - env[i0]) * (x - i0);
-        const m = sMag[k] * Math.exp(e);
-        let d = sFrq[k] - k * bin;
-        d = (2 * Math.PI * (d / bin)) / OS + k * expct;
-        sum[k] += d;
-        if (sum[k] > 1e6) sum[k] %= 2 * Math.PI;
-        re[k] = m * Math.cos(sum[k]); im[k] = m * Math.sin(sum[k]);
+        const x = this.map[k], i0 = x | 0;
+        const e = i0 >= HALF ? env[HALF] : env[i0] + (env[i0 + 1] - env[i0]) * (x - i0);
+        outM[k] = sMag[k] * Math.exp(e + this.shape[k]);
+      }
+      // phase: peaks run on, the bins around a peak keep their shape to it
+      let np = 0;
+      for (let k = 1; k < HALF; k++) if (outM[k] > outM[k - 1] && outM[k] >= outM[k + 1] && src[k] >= 0) peak[np++] = k;
+      for (let n = 0; n < np; n++) {
+        const k = peak[n];
+        sum[k] = wrap(sum[k] + (TWO_PI * (sFrq[k] - k * bin) / bin) / OS + k * expct);
+      }
+      let pi = 0;
+      for (let k = 0; k <= HALF; k++) {
+        if (np) {
+          while (pi < np - 1 && Math.abs(peak[pi + 1] - k) <= Math.abs(peak[pi] - k)) pi++;
+          const pk = peak[pi];
+          if (k !== pk) {
+            if (src[k] >= 0 && src[pk] >= 0) sum[k] = wrap(sum[pk] + ph[src[k]] - ph[src[pk]]);
+            else sum[k] = wrap(sum[k] + (TWO_PI * (sFrq[k] - k * bin) / bin) / OS + k * expct);
+          }
+        } else sum[k] = wrap(sum[k] + k * expct);
+        re[k] = outM[k] * Math.cos(sum[k]); im[k] = outM[k] * Math.sin(sum[k]);
       }
       for (let k = HALF + 1; k < N; k++) { re[k] = 0; im[k] = 0; }
       fft(re, im, true);
@@ -364,7 +443,7 @@
           if (d.opts) Object.assign(this.p.opts, d.opts);
           if ("anon" in d) {
             if (!d.anon) this.ch = null;
-            else { this.ch = this.ch || new Changer(sampleRate); this.ch.pitch = d.anon.pitch; this.ch.formant = d.anon.formant; }
+            else { this.ch = this.ch || new Changer(sampleRate); this.ch.set(d.anon); }
           }
         };
       }
