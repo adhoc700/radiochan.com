@@ -244,6 +244,31 @@
     }
     return el;
   }
+  // ---------- speaking rings: green unless someone picked their own ----------
+  // A ring is one hex colour, or two joined by "-" for a gradient. Any colour
+  // is lifted until it shows against the dark page, so no ring disappears.
+  const RING_RE = /^#[0-9a-f]{6}(?:-#[0-9a-f]{6})?$/i;
+  const RING_DEFAULT = "#2ec866";
+  const RINGS = ["", "#e5383b", "#ff7a45", "#ffd166", "#3ab7ff", "#7b6cff", "#ff5fa2", "#f4f1f2", "#ff5fa2-#7b6cff", "#3ab7ff-#2ec866", "#ffd166-#e5383b", "#7b6cff-#3ab7ff", "#ff7a45-#ff5fa2"];
+  function hexToHsl(h) {
+    const n = parseInt(h.slice(1), 16), r = (n >> 16 & 255) / 255, g = (n >> 8 & 255) / 255, b = (n & 255) / 255;
+    const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2, d = mx - mn;
+    let hh = 0, ss = 0;
+    if (d) { ss = d / (1 - Math.abs(2 * l - 1)); hh = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4; hh *= 60; if (hh < 0) hh += 360; }
+    return [hh, ss, l];
+  }
+  function hslToHex(hh, ss, l) {
+    const c = (1 - Math.abs(2 * l - 1)) * ss, x = c * (1 - Math.abs((hh / 60) % 2 - 1)), m = l - c / 2;
+    const [r, g, b] = hh < 60 ? [c, x, 0] : hh < 120 ? [x, c, 0] : hh < 180 ? [0, c, x] : hh < 240 ? [0, x, c] : hh < 300 ? [x, 0, c] : [c, 0, x];
+    return "#" + [r, g, b].map((v) => Math.round((v + m) * 255).toString(16).padStart(2, "0")).join("");
+  }
+  // lift dark or washed-out colours so the ring always reads on black
+  function ringReadable(h) { const [hh, ss, l] = hexToHsl(h); return l >= 0.5 ? h : hslToHex(hh, ss, Math.max(l, ss < 0.2 ? 0.72 : 0.55)); }
+  const ringOk = (r) => typeof r === "string" && RING_RE.test(r);
+  function ringColors(r) { if (!ringOk(r)) return [RING_DEFAULT, RING_DEFAULT]; const [a, b] = r.toLowerCase().split("-"); return [ringReadable(a), ringReadable(b || a)]; }
+  // put a ring's colours on an element as --ring and --ring2 for css to use
+  function ringVars(el, r) { const [a, b] = ringColors(r); el.style.setProperty("--ring", a); el.style.setProperty("--ring2", b); return el; }
+  const ringCss = (r) => { const [a, b] = ringColors(r); return a === b ? a : `linear-gradient(135deg, ${a}, ${b})`; };
   function avatar(name, cls = "", pic = "") {
     const a = document.createElement("div");
     a.className = "pfp " + cls;
@@ -426,29 +451,54 @@
     }
     info.append(top, t, meta);
 
-    // Who's talking: the host with their name, other speakers as a small stack.
+    // Who's talking: a few listeners' pictures stacked on the left, then the
+    // host (or hosts, side by side as one group, names joined with "&"),
+    // then the other speakers as a small stack.
     const cast = document.createElement("div");
     cast.className = "room-cast";
     const ppl = r.people || [];
     const host = ppl.find((p) => p.owner) || ppl.find((p) => p.host);
     const cohosts = ppl.filter((p) => p.host && p !== host).slice(0, 2);
     const others = ppl.filter((p) => p !== host && !cohosts.includes(p) && p.stage);
-    for (const hp of host ? [host, ...cohosts] : []) {
+    const crowd = (r.crowd || []).slice(0, 3);
+    const face = (p, cls) => { const av = avatar(p.name, cls + (p.talk ? " talking" : ""), p.pic); if (p.talk) ringVars(av, p.ring); av.title = p.name; return av; };
+    if (host) {
+      const hosts = [host, ...cohosts];
       const h = document.createElement("div");
-      h.className = "cast-host";
+      h.className = "cast-host" + (hosts.length > 1 ? " many" : "");
+      if (crowd.length) {
+        const cr = document.createElement("div");
+        cr.className = "cast-crowd";
+        cr.title = `${r.audience ?? r.listeners} listening`;
+        crowd.forEach((p) => cr.appendChild(avatar(p.name, "cast-pfp crowd", p.pic)));
+        h.appendChild(cr);
+      }
+      const pics = document.createElement("div");
+      pics.className = "cast-hosts";
+      hosts.forEach((p) => pics.appendChild(face(p, "cast-pfp big")));
       const who = document.createElement("div");
       who.className = "cast-who";
+      let names;
+      if (hosts.length === 1) names = nameLine(host);
+      else {
+        names = document.createElement("div");
+        names.className = "nameline cast-names";
+        hosts.forEach((p, i) => {
+          if (i) { const amp = document.createElement("span"); amp.className = "cast-amp"; amp.textContent = i === hosts.length - 1 ? " & " : ", "; names.appendChild(amp); }
+          const n = document.createElement("span"); n.className = "uname"; n.textContent = p.name; names.appendChild(n);
+        });
+      }
       const role = document.createElement("span");
       role.className = "cast-role";
-      role.textContent = hp === host ? "host" : "co-host";
-      who.append(nameLine(hp), role);
-      h.append(avatar(hp.name, "cast-pfp big" + (hp.talk ? " talking" : ""), hp.pic), who);
+      role.textContent = hosts.length > 1 ? "hosts" : "host";
+      who.append(names, role);
+      h.append(pics, who);
       cast.appendChild(h);
     }
     if (others.length) {
       const row = document.createElement("div");
       row.className = "cast-others";
-      others.slice(0, 5).forEach((p) => { const av = avatar(p.name, "cast-pfp" + (p.talk ? " talking" : ""), p.pic); av.title = p.name; row.appendChild(av); });
+      others.slice(0, 5).forEach((p) => row.appendChild(face(p, "cast-pfp")));
       cast.appendChild(row);
     }
 
@@ -990,7 +1040,7 @@
   const outside = (d, e) => { const r = d.getBoundingClientRect(); return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom; };
   document.addEventListener("pointerdown", (e) => { const d = e.target; downOut = d instanceof HTMLDialogElement && d.open && outside(d, e) ? d : null; }, true);
   document.addEventListener("click", (e) => { const d = e.target; if (d instanceof HTMLDialogElement && d === downOut && d.open && outside(d, e)) d.close(); downOut = null; }, true);
-  window.RC = { mascot, hasLink, embedsIn, LINK_RE, catHref, catFromPath, staticRadio, tosAccepted, WS, HTTP, uptime, fmBadge, catChip, CATEGORIES, icon, hydrateIcons, picUrl, picOk, picParts, picName, framePic, BANNERS, bannerOk, bannerFill, isOv, themeUrl, THEME_IDS, flagEl, countryName, FLAGS, avatar, nameLine, onLobby, renderRooms, createRoom, roll, emojiImg, emojify, EMOJI_RE, emojiWake, setEmojiStill, emojiStill };
+  window.RC = { RINGS, RING_DEFAULT, ringOk, ringColors, ringVars, ringCss, mascot, hasLink, embedsIn, LINK_RE, catHref, catFromPath, staticRadio, tosAccepted, WS, HTTP, uptime, fmBadge, catChip, CATEGORIES, icon, hydrateIcons, picUrl, picOk, picParts, picName, framePic, BANNERS, bannerOk, bannerFill, isOv, themeUrl, THEME_IDS, flagEl, countryName, FLAGS, avatar, nameLine, onLobby, renderRooms, createRoom, roll, emojiImg, emojify, EMOJI_RE, emojiWake, setEmojiStill, emojiStill };
   let keyCtx = null;
   // every other button gets a soft tap; the round stage buttons have their own sounds
   const OWN_SOUND = "#hand-btn, #stage-btn, #leave-stage-btn, #mute-btn, #code-btn, #chat-toggle, #mini-mute";
