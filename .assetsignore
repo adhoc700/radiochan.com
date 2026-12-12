@@ -1,0 +1,9 @@
+# kept in the repository, never published to the site
+.git
+.github
+.assetsignore
+.wrangler
+node_modules
+wrangler.jsonc
+CNAME
+_tools

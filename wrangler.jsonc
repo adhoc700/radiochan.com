@@ -1,0 +1,16 @@
+{
+  // radiochan.com is served from Cloudflare as plain files: there is no
+  // build step and no code runs per visit. Cloudflare reads this file when
+  // main changes and publishes the folder.
+  "name": "radiochan-site",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "assets": {
+    "directory": "./",
+    // /channels serves /channels/index.html at /channels/, and an address
+    // with no file gets 404.html, as before
+    "html_handling": "auto-trailing-slash",
+    "not_found_handling": "404-page"
+  }
+}
