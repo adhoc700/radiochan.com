@@ -1473,6 +1473,7 @@
     if (q.length < 2 || OV_BLOCK.test(q)) return { list: [], more: false };
     const key = q + "|" + page;
     if (ovCache.has(key)) return ovCache.get(key);
+    try { const kept = JSON.parse(sessionStorage.getItem("rc_ov|" + key) || "null"); if (kept && Array.isArray(kept.list)) { ovCache.set(key, kept); return kept; } } catch {}
     const r = await fetch(`https://api.openverse.org/v1/images/?q=${encodeURIComponent(q)}&page_size=20&page=${page}&mature=false`, { headers: { Accept: "application/json" }, referrerPolicy: "no-referrer", credentials: "omit" });
     if (r.status === 429) throw new Error("busy");
     if (!r.ok) throw new Error("failed");
@@ -1481,12 +1482,40 @@
       .map((x) => ({ n: "ov-" + x.id, title: `${x.title || "picture"}${x.creator ? " by " + x.creator : ""}` }));
     const out = { list, more: page < Math.min(j.page_count || 1, 10) };
     ovCache.set(key, out);
+    try { sessionStorage.setItem("rc_ov|" + key, JSON.stringify(out)); } catch {}
     return out;
   }
   // The picture picker: a search of the web's openly licensed pictures, with a
   // few starter subjects. Used for profile pictures, stickers and custom themes.
   const PIC_IDEAS = ["cats", "dogs", "nature", "space", "food", "cars", "flowers", "ocean", "art", "sunset"];
   const THEME_IDEAS = ["city night", "forest", "mountains", "ocean", "space", "red curtain", "ruins", "desert", "rain", "library"];
+  // searches you typed come back first, so the row of subjects is yours
+  const picRecent = (kind) => { try { return JSON.parse(localStorage.getItem("rc_pic_recent_" + kind) || "[]").filter((x) => typeof x === "string").slice(0, 4); } catch { return []; } };
+  function picRemember(kind, q) {
+    q = q.trim().toLowerCase().slice(0, 40);
+    if (q.length < 2 || OV_BLOCK.test(q)) return;
+    try { localStorage.setItem("rc_pic_recent_" + kind, JSON.stringify([q, ...picRecent(kind).filter((x) => x !== q)].slice(0, 4))); } catch {}
+  }
+  // one tile: a soft shimmer until the picture has arrived, then it fades in.
+  // Pictures are resized on first request, so a slow or failed one gets one
+  // more try before its tile quietly folds away.
+  function picTile(x, i) {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "pic web loading"; b.dataset.n = x.n; b.title = x.title;
+    const im = document.createElement("img");
+    im.alt = x.title; im.draggable = false; im.decoding = "async";
+    if (i < 10) im.fetchPriority = "high"; else im.loading = "lazy";
+    let tries = 0;
+    im.addEventListener("load", () => { b.classList.remove("loading"); b.classList.add("ready"); });
+    im.addEventListener("error", () => {
+      if (++tries < 2) return void setTimeout(() => { im.src = RC.picUrl(x.n) + "?r=" + tries; }, 1200);
+      b.classList.add("gone");
+      setTimeout(() => b.remove(), 260);
+    });
+    im.src = RC.picUrl(x.n);
+    b.appendChild(im);
+    return b;
+  }
   function picPanel(onPick, opts = {}) {
     const wrap = document.createElement("div"); wrap.className = "pic-panel";
     const search = document.createElement("input");
@@ -1495,13 +1524,15 @@
     const grid = document.createElement("div"); grid.className = "pic-grid";
     const by = document.createElement("div"); by.className = "pic-by"; by.textContent = "pictures via openverse";
     wrap.append(search, tabs, grid, by);
+    const kind = opts.onlineOnly ? "theme" : "pic";
     const ideas = opts.onlineOnly ? THEME_IDEAS : PIC_IDEAS;
-    let q = "", page = 0, more = false, busy = false, seq = 0, timer = 0;
+    let q = "", page = 0, more = false, busy = false, seq = 0, timer = 0, typedQ = false;
     const note = (text) => { const e = document.createElement("div"); e.className = "pic-empty"; e.textContent = text; grid.appendChild(e); return e; };
+    const skeletons = (n) => { const f = document.createDocumentFragment(), out = []; for (let i = 0; i < n; i++) { const d = document.createElement("div"); d.className = "pic skel"; d.style.animationDelay = (i % 6) * 60 + "ms"; out.push(d); f.appendChild(d); } grid.appendChild(f); return { remove: () => out.forEach((d) => d.remove()) }; };
     async function load() {
       if (busy || !more) return;
       busy = true;
-      const mine = seq, wait = page === 0 ? note("searching") : null;
+      const mine = seq, wait = skeletons(page === 0 ? 12 : 6);
       let res = null, err = "";
       try { res = await ovSearch(q, page + 1); } catch (e) { err = e.message === "busy" ? "too many searches, try again in a minute" : "picture search isn't reachable right now"; }
       busy = false;
@@ -1511,38 +1542,41 @@
       page++; more = res.more;
       if (!res.list.length && page === 1) return void note("nothing matches that");
       const frag = document.createDocumentFragment();
-      for (const x of res.list) {
-        const b = document.createElement("button");
-        b.type = "button"; b.className = "pic web"; b.dataset.n = x.n; b.title = x.title;
-        const im = document.createElement("img"); im.alt = x.title; im.loading = "lazy"; im.draggable = false; im.src = RC.picUrl(x.n);
-        im.addEventListener("error", () => b.remove());
-        b.appendChild(im); frag.appendChild(b);
-      }
+      const base = grid.querySelectorAll(".pic.web").length;
+      res.list.forEach((x, i) => frag.appendChild(picTile(x, base + i)));
       grid.appendChild(frag);
+      // fetch the next page's list ahead, so scrolling down never waits on it
+      if (more) ovSearch(q, page + 1).catch(() => {});
       // a short first page still fills the box
       if (more && grid.scrollHeight <= grid.clientHeight + 40) load();
     }
-    function run(text) {
+    function run(text, typed) {
       clearTimeout(timer);
-      q = text.trim() || ideas[0];
+      q = (text.trim() || picRecent(kind)[0] || ideas[0]).toLowerCase();
+      typedQ = !!(typed && text.trim());
       seq++; page = 0; more = true; busy = false;
       grid.textContent = ""; grid.scrollTop = 0;
       for (const t of tabs.children) t.classList.toggle("active", t.textContent === q);
       if (OV_BLOCK.test(q)) { more = false; return void note("nothing matches that"); }
       load();
     }
-    for (const name of ideas) {
-      const t = document.createElement("button");
-      t.type = "button"; t.className = "pic-tab"; t.textContent = name;
-      t.addEventListener("click", () => { search.value = ""; run(name); });
-      tabs.appendChild(t);
+    function drawTabs() {
+      tabs.textContent = "";
+      const recent = picRecent(kind);
+      for (const name of [...recent, ...ideas.filter((x) => !recent.includes(x))]) {
+        const t = document.createElement("button");
+        t.type = "button"; t.className = "pic-tab" + (recent.includes(name) ? " recent" : ""); t.textContent = name;
+        t.addEventListener("click", () => { search.value = ""; run(name); t.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" }); });
+        tabs.appendChild(t);
+      }
     }
-    search.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(() => run(search.value), 500); });
-    search.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); const f = grid.querySelector(".pic"); if (f) f.click(); else run(search.value); } });
+    drawTabs();
+    search.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(() => run(search.value, true), 450); });
+    search.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); const f = grid.querySelector(".pic.web.ready") || grid.querySelector(".pic.web"); if (f && search.value.trim().toLowerCase() === q) f.click(); else run(search.value, true); } });
     grid.addEventListener("scroll", () => { if (grid.scrollTop + grid.clientHeight > grid.scrollHeight - 160) load(); });
-    grid.addEventListener("click", (e) => { const b = e.target.closest(".pic"); if (b) onPick(b.dataset.n); });
+    grid.addEventListener("click", (e) => { const b = e.target.closest(".pic.web"); if (!b) return; if (typedQ) { picRemember(kind, q); typedQ = false; } onPick(b.dataset.n); });
     let started = false;
-    wrap.reset = () => { if (started && !search.value) return; started = true; search.value = ""; run(""); };
+    wrap.reset = () => { if (started && !search.value) return; started = true; search.value = ""; drawTabs(); run(""); };
     wrap.search = search;
     return wrap;
   }
@@ -1561,6 +1595,8 @@
     else send({ t: "chat", text: v, replyTo: rid });
     cancelReply();
   }
+  // the list of pictures is fetched as soon as a pointer heads for the button
+  $("sticker-btn").addEventListener("pointerenter", () => { ovSearch(picRecent("pic")[0] || PIC_IDEAS[0]).catch(() => {}); }, { once: true });
   $("sticker-btn").addEventListener("click", (e) => {
     e.stopPropagation();
     if (!stickerPop.hidden) return closeStickers();

@@ -1834,3 +1834,47 @@ body.browsing .toast { bottom: calc(118px + env(safe-area-inset-bottom, 0px)); }
 }
 .set-card > .btn { margin: .55rem .8rem .7rem; border: 1px solid var(--line); }
 .set-card > .net-line, .sound-body > .net-line { padding: .2rem .7rem 0; }
+
+/* ---------- v63 picture picker: shimmer tiles, quiet subject row ---------- */
+.pic-panel input[type="search"] {
+  background: rgba(0,0,0,.35); border: 1px solid rgba(255,255,255,.08); border-radius: 12px;
+  padding: .55rem .8rem; color: var(--text); transition: border-color .15s, box-shadow .15s;
+}
+.pic-panel input[type="search"]:focus { outline: none; border-color: rgba(164,22,26,.8); box-shadow: 0 0 0 3px rgba(164,22,26,.18); }
+.pic-tabs {
+  gap: 0; padding: .1rem .1rem .25rem; scroll-snap-type: x proximity;
+  -webkit-mask-image: linear-gradient(90deg, #000 85%, transparent); mask-image: linear-gradient(90deg, #000 85%, transparent);
+}
+.pic-tab {
+  position: relative; border: 0; border-radius: 0; background: none; color: #8d8387;
+  padding: .3rem .05rem; margin-right: .95rem; font-size: .78rem; font-weight: 500; letter-spacing: .01em;
+  scroll-snap-align: start; transition: color .15s;
+}
+.pic-tab:hover { color: #e6dfe2; background: none; }
+.pic-tab.recent { color: #b9afb3; }
+.pic-tab.active { color: #fff; background: none; border: 0; }
+.pic-tab::after {
+  content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 2px; border-radius: 2px;
+  background: var(--blood); transform: scaleX(0); transform-origin: left; transition: transform .25s cubic-bezier(.3,1,.4,1);
+}
+.pic-tab.active::after { transform: scaleX(1); }
+.pic-grid { gap: .35rem; }
+.pic.web, .pic.skel { padding: 0; border-radius: 11px; overflow: hidden; background: rgba(255,255,255,.04); aspect-ratio: 1; }
+.theme-picker .pic.web, .theme-picker .pic.skel { aspect-ratio: 16 / 10; }
+.pic.skel, .pic.web.loading {
+  background: linear-gradient(100deg, rgba(255,255,255,.035) 30%, rgba(255,255,255,.085) 50%, rgba(255,255,255,.035) 70%);
+  background-size: 300% 100%; animation: pic-shimmer 1.4s ease-in-out infinite;
+}
+.pic.web.loading { animation-delay: inherit; }
+@keyframes pic-shimmer { from { background-position: 100% 0; } to { background-position: -50% 0; } }
+.pic.web img { width: 100%; height: 100%; object-fit: cover; border-radius: 11px; opacity: 0; transform: scale(1.06); filter: blur(6px); transition: opacity .4s ease, transform .6s cubic-bezier(.2,.8,.2,1), filter .4s ease; }
+.pic.web.ready img { opacity: 1; transform: none; filter: none; }
+.pic.web.ready:hover img { transform: scale(1.06); }
+.pic.web:hover { transform: none; }
+.pic.web:focus-visible { outline: 2px solid var(--blood); outline-offset: 1px; }
+.pic.web.gone { opacity: 0; transform: scale(.85); transition: opacity .25s, transform .25s; }
+.pic-empty { text-align: center; padding: 1.6rem .4rem; }
+@media (prefers-reduced-motion: reduce) {
+  .pic.skel, .pic.web.loading { animation: none; }
+  .pic.web img { transition: opacity .2s; transform: none; filter: none; }
+}
