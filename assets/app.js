@@ -507,6 +507,7 @@
         if (e2ee) for (const c of chat) openChat(c, false);
         setState(m);
         startListening();
+        setTimeout(rolePrompt, 1200);
         break;
       case "state":
         setState(m);
@@ -908,7 +909,7 @@
     $("info-flags-wrap").hidden = !flags.length;
     const up = $("info-uptime");
     if (liveSince) { up.dataset.since = liveSince; up.textContent = RC.uptime(liveSince); }
-    RC.roll($("info-count"), users.length);
+    RC.roll($("info-count"), users.filter((u) => !u.host).length);
     const chip = $("cat-chip");
     chip.textContent = "";
     if (category) chip.appendChild(RC.catChip(category));
@@ -966,7 +967,7 @@
 
     if (u.id === me) {
       add("user", "Profile", openProfile);
-      if (amHost) roleChips(u, menu);
+      roleChips(u, menu);
       if (u.stage) add("down", "Leave stage", () => send({ t: "leaveStage" }));
       else if (amHost || amMod) add("up", "Join stage", () => send({ t: "joinStage" }));
       else add("hand", u.hand ? "Lower hand" : "Raise hand", () => send({ t: "hand", up: !u.hand }));
@@ -999,7 +1000,7 @@
         if (u.stage) add("down", "Take off stage", host("remove"));
         add(u.chatMuted ? "chat" : "chatOff", u.chatMuted ? "Unmute in chat" : "Mute in chat", host(u.chatMuted ? "chatUnmute" : "chatMute"));
         if (amHost && !u.host) add("shield", u.mod ? "Remove mod" : "Make mod", host(u.mod ? "unmod" : "mod"));
-        if (amHost) roleChips(u, menu);
+        roleChips(u, menu);
         if (amOwner && u.mod) add("star", "Make co-host", host("cohost"));
         if (amOwner && u.host) add("star", "Remove co-host", host("uncohost"));
         if (amOwner) add("key", "Make host", () => { if (confirmInline(`Hand the channel to ${u.name}?`, "Make host")) host("transfer")(); });
@@ -1015,9 +1016,12 @@
     menu.style.top = Math.max(8, Math.min(ev.clientY, innerHeight - r.height - 8)) + "px";
   }
 
-  // hosts give people one of the channel's roles straight from their menu
+  // Roles from a person's menu. Anyone can pick a role for themselves unless
+  // it's mod assign only; hosts, co-hosts and mods give roles to others.
   function roleChips(u, menu) {
-    const defs = settings.roles || [];
+    const self = u.id === me, staff = amHost || amMod;
+    const defs = (settings.roles || []).filter((r) => staff || (self && (!r.modOnly || u.tag === r.id)));
+    if (!defs.length && !amHost) return;
     const box = document.createElement("div");
     box.className = "menu-roles";
     const h = document.createElement("div");
@@ -1030,18 +1034,22 @@
       const b = rolePill(r.name, r.color, "custom pick" + (u.tag === r.id ? " on" : ""));
       b.setAttribute("role", "button");
       b.tabIndex = 0;
-      b.title = u.tag === r.id ? "take this role away" : "give " + u.name + " this role";
-      const go = (e) => { e.stopPropagation(); closeMenu(); send({ t: "host", action: "tag", target: u.id, role: u.tag === r.id ? "" : r.id }); };
+      const role = u.tag === r.id ? "" : r.id;
+      b.title = self ? (role ? "take this role" : "drop this role") : role ? "give " + u.name + " this role" : "take this role away";
+      const go = (e) => { e.stopPropagation(); closeMenu(); send(self ? { t: "myRole", role } : { t: "host", action: "tag", target: u.id, role }); };
       b.addEventListener("click", go);
       b.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") go(e); });
       row.appendChild(b);
     }
+    if (amHost) {
     const mk = document.createElement("button");
     mk.type = "button";
     mk.className = "role-new-chip";
     mk.append(icon("plus", 12), document.createTextNode(defs.length ? "new" : "make a role"));
+    mk.disabled = (settings.roles || []).length >= ROLES_MAX;
     mk.addEventListener("click", (e) => { e.stopPropagation(); closeMenu(); roleEdit = { id: "", name: "", color: ROLE_SWATCHES[0], forUser: u.id }; openSound(false); setChat(false); openChannel(true); });
     row.appendChild(mk);
+    }
     box.appendChild(row);
     box.addEventListener("click", (e) => e.stopPropagation());
     menu.appendChild(box);
@@ -2712,7 +2720,7 @@
   let miniTalker = "";
   function paintMiniSub() {
     const u = miniTalker && users.find((x) => x.id === miniTalker);
-    const n = users.length;
+    const n = users.filter((x) => !x.host).length;
     $("mini-sub").textContent = u ? `${u.name} is talking` : `${n} listening`;
   }
   // Called every frame while browsing: each speaker's picture swells with
@@ -3472,7 +3480,8 @@
   }
   // ---------- roles: made by hosts, a name and a colour each ----------
   const ROLE_SWATCHES = ["#c81d25", "#e5484d", "#f76b15", "#ffb224", "#f5d90a", "#46a758", "#12a594", "#05a2c2", "#3e63dd", "#6e56cf", "#ab4aba", "#e93d82", "#ffffff", "#8b8d98"];
-  let roleEdit = null; // { id, name, color, forUser } while the editor is open
+  const ROLES_MAX = 6;
+  let roleEdit = null; // { id, name, color, modOnly, forUser } while the editor is open
   function rolesSection(body, set) {
     const h = document.createElement("div");
     h.className = "set-sec";
@@ -3490,17 +3499,21 @@
       cnt.textContent = n ? (n === 1 ? "1 person" : n + " people") : "";
       const ed = document.createElement("button");
       ed.type = "button"; ed.className = "icon-btn"; ed.title = "edit"; ed.appendChild(icon("pencil", 14));
-      ed.addEventListener("click", (e) => { e.stopPropagation(); roleEdit = { id: r.id, name: r.name, color: r.color }; renderChannel(true); });
+      ed.addEventListener("click", (e) => { e.stopPropagation(); roleEdit = { id: r.id, name: r.name, color: r.color, modOnly: !!r.modOnly }; renderChannel(true); });
       const del = document.createElement("button");
       del.type = "button"; del.className = "icon-btn"; del.title = "delete"; del.appendChild(icon("trash", 14));
       del.addEventListener("click", (e) => { e.stopPropagation(); if (confirmInline(`delete the role ${r.name}?`, "delete")) send({ t: "host", action: "roleDel", id: r.id }); });
-      row.append(rolePill(r.name, r.color, "custom"), cnt, ed, del);
+      const how = document.createElement("span");
+      how.className = "role-how";
+      if (r.modOnly) { how.append(icon("lock", 11), document.createTextNode("mod assign only")); how.title = "only hosts and mods can give this role"; }
+      else how.textContent = "anyone can pick";
+      row.append(rolePill(r.name, r.color, "custom"), how, cnt, ed, del);
       list.appendChild(row);
     }
     if (!defs.length && !roleEdit) {
       const e = document.createElement("div");
       e.className = "set-hint";
-      e.textContent = "make roles like guest, judge or dj. they show on the bottom of a person's picture";
+      e.textContent = "make up to 6 roles like guest, judge or dj. they show on the bottom of a person's picture";
       list.appendChild(e);
     }
     body.appendChild(list);
@@ -3509,9 +3522,11 @@
       add.type = "button";
       add.className = "btn slim ghost role-add";
       add.append(icon("plus", 14), document.createTextNode(" new role"));
-      add.disabled = defs.length >= 12;
-      add.addEventListener("click", (e) => { e.stopPropagation(); roleEdit = { id: "", name: "", color: ROLE_SWATCHES[(defs.length) % ROLE_SWATCHES.length] }; renderChannel(true); });
+      add.disabled = defs.length >= ROLES_MAX;
+      if (add.disabled) add.title = `a channel can have up to ${ROLES_MAX} roles`;
+      add.addEventListener("click", (e) => { e.stopPropagation(); roleEdit = { id: "", name: "", color: ROLE_SWATCHES[(defs.length) % ROLE_SWATCHES.length], modOnly: false }; renderChannel(true); });
       body.appendChild(add);
+      if (defs.some((r) => !r.modOnly)) body.appendChild(switchRow("ask new people to pick a role", "when someone tunes in, they're asked which role they'd like. they can skip it", settings.rolePrompt !== false, (v) => set({ rolePrompt: v })));
       return;
     }
     // the editor: a name, a live preview on a picture, and the colour picker
@@ -3540,6 +3555,7 @@
       pill.style.setProperty("--role", c);
       pill.style.setProperty("--role-ink", inkFor(c));
     }));
+    box.appendChild(switchRow("mod assign only", "only hosts and mods can give this role. when it's off, anyone can pick it for themselves", !!roleEdit.modOnly, (v) => { roleEdit.modOnly = v; renderChannel(true); }));
     const acts = document.createElement("div");
     acts.className = "role-ed-acts";
     const cancel = document.createElement("button");
@@ -3554,7 +3570,7 @@
     function save() {
       const nm = roleEdit.name.trim();
       if (!nm) { name.focus(); name.classList.remove("shake"); void name.offsetWidth; name.classList.add("shake"); return; }
-      send({ t: "host", action: "roleSave", id: roleEdit.id, name: nm, color: roleEdit.color });
+      send({ t: "host", action: "roleSave", id: roleEdit.id, name: nm, color: roleEdit.color, modOnly: !!roleEdit.modOnly });
       // made from someone's menu: they get it as soon as it exists
       if (!roleEdit.id && roleEdit.forUser) pendingRole = { name: nm, user: roleEdit.forUser, until: Date.now() + 8000 };
       roleEdit = null;
@@ -3562,6 +3578,46 @@
     }
     if (!roleEdit.id && !roleEdit.name) setTimeout(() => name.focus());
   }
+  // Tuning in to a channel with roles people can pick: ask once which one
+  // they'd like. The host can switch this off in the roles settings.
+  function rolePrompt() {
+    const mine = myUser();
+    const picks = (settings.roles || []).filter((r) => !r.modOnly);
+    const key = "rc_rp_" + CODE;
+    if (!mine || mine.tag || !picks.length || settings.rolePrompt === false || localStorage.getItem(key)) return;
+    localStorage.setItem(key, "1");
+    const card = document.createElement("div");
+    card.className = "role-ask";
+    card.setAttribute("role", "dialog");
+    card.setAttribute("aria-label", "pick a role");
+    const h = document.createElement("div");
+    h.className = "role-ask-h";
+    h.textContent = "pick a role";
+    const sub = document.createElement("div");
+    sub.className = "role-ask-sub";
+    sub.textContent = "it shows on your picture. you can change it any time from your own menu";
+    const row = document.createElement("div");
+    row.className = "role-ask-row";
+    const close = () => { card.classList.add("out"); setTimeout(() => card.remove(), 260); };
+    for (const r of picks) {
+      const b = rolePill(r.name, r.color, "custom pick");
+      b.setAttribute("role", "button");
+      b.tabIndex = 0;
+      const go = (e) => { e.stopPropagation(); send({ t: "myRole", role: r.id }); close(); };
+      b.addEventListener("click", go);
+      b.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") go(e); });
+      row.appendChild(b);
+    }
+    const skip = document.createElement("button");
+    skip.type = "button";
+    skip.className = "role-ask-skip";
+    skip.textContent = "not now";
+    skip.addEventListener("click", (e) => { e.stopPropagation(); close(); });
+    card.append(h, sub, row, skip);
+    card.addEventListener("click", (e) => e.stopPropagation());
+    document.body.appendChild(card);
+  }
+
   let pendingRole = null;
   function givePendingRole() {
     if (!pendingRole || Date.now() > pendingRole.until) { pendingRole = null; return; }
