@@ -1165,6 +1165,7 @@
     const menu = $("menu");
     menu.textContent = "";
     menu.classList.add("pcard-menu");
+    profTint(menu, u.id === me ? myRing() : u.ring);
     // the card: banner on top, picture beside the name with the bio in quotes
     // under it, your volume for them on the far right, then the actions
     const card = document.createElement("div");
@@ -1254,6 +1255,19 @@
     menu.style.top = Math.max(8, Math.min(ev.clientY, innerHeight - r.height - 8)) + "px";
   }
 
+  // A profile card wears its person's colour: their colour or gradient is
+  // the whole card's background, with dark or light words to suit it.
+  function profTint(el, ring) {
+    el.classList.remove("tinted", "light");
+    el.style.removeProperty("--pc1"); el.style.removeProperty("--pc2");
+    if (!RC.ringOk(ring)) return;
+    const [a, b = a] = ring.toLowerCase().split("-");
+    const lum = (h) => { const n = parseInt(h.slice(1), 16); const f = (v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }; return 0.2126 * f(n >> 16 & 255) + 0.7152 * f(n >> 8 & 255) + 0.0722 * f(n & 255); };
+    el.style.setProperty("--pc1", a); el.style.setProperty("--pc2", b);
+    el.classList.add("tinted");
+    if ((lum(a) + lum(b)) / 2 > 0.33) el.classList.add("light");
+  }
+
   // Roles from a person's menu. Anyone can pick a role for themselves unless
   // it's mod assign only; hosts, co-hosts and mods give roles to others.
   function roleChips(u, menu) {
@@ -1270,6 +1284,7 @@
     row.className = "menu-roles-row";
     for (const r of defs) {
       const b = rolePill(r.name, r.color, "custom pick" + (u.tag === r.id ? " on" : ""));
+      if (u.tag === r.id) b.prepend(icon("check", 11));
       b.setAttribute("role", "button");
       b.tabIndex = 0;
       const role = u.tag === r.id ? "" : r.id;
@@ -1283,14 +1298,15 @@
     const mk = document.createElement("button");
     mk.type = "button";
     mk.className = "role-new-chip";
-    mk.append(icon("plus", 12), document.createTextNode(defs.length ? "new" : "make a role"));
+    mk.append(icon("plus", 12), document.createTextNode(defs.length ? "new role" : "make a role"));
     mk.disabled = (settings.roles || []).length >= ROLES_MAX;
     mk.addEventListener("click", (e) => { e.stopPropagation(); closeMenu(); roleEdit = { id: "", name: "", color: ROLE_SWATCHES[0], forUser: u.id }; openSound(false); setChat(false); openChannel(true); });
     row.appendChild(mk);
     }
     box.appendChild(row);
     box.addEventListener("click", (e) => e.stopPropagation());
-    menu.appendChild(box);
+    const list = menu.querySelector(".pcard-list");
+    if (list) menu.insertBefore(box, list); else menu.appendChild(box);
   }
 
   let armed = null;
@@ -3517,13 +3533,17 @@
     bioCount(); bioGrow();
   });
 
-  // the speaking ring: green, a preset colour or gradient, or any hex typed in
+  // your colour: green, a preset, or your own colour or two-colour gradient,
+  // picked on a colour square or typed as hex. It's your speaking ring and
+  // the background of your profile card.
+  let ringSlot = 0;
   function paintRings() {
     const w = $("pe-rings"); w.textContent = "";
     const custom = prof.ring && !RC.RINGS.includes(prof.ring);
+    const open = !$("pe-ring-custom").hidden;
     for (const r of RC.RINGS) {
       const b = document.createElement("button");
-      b.type = "button"; b.className = "ring-sw" + (prof.ring === r ? " on" : "");
+      b.type = "button"; b.className = "ring-sw" + (prof.ring === r && !open ? " on" : "");
       b.style.background = RC.ringCss(r);
       b.setAttribute("role", "radio"); b.setAttribute("aria-checked", String(prof.ring === r));
       b.title = r ? r.replace("-", " to ") : "green (default)";
@@ -3531,28 +3551,58 @@
       w.appendChild(b);
     }
     const h = document.createElement("button");
-    h.type = "button"; h.className = "ring-sw hex" + (custom || !$("pe-ring-custom").hidden ? " on" : "");
-    h.textContent = "#"; h.title = "type a hex colour";
-    if (custom) h.style.background = RC.ringCss(prof.ring);
-    h.addEventListener("click", () => { const c = $("pe-ring-custom"); c.hidden = !c.hidden; if (!c.hidden) { $("pe-ring-hex").value = prof.ring; hexDot(); $("pe-ring-hex").focus(); } paintRings(); });
+    h.type = "button"; h.className = "ring-sw own" + (custom || open ? " on" : "");
+    h.title = "your own colour or gradient";
+    h.setAttribute("aria-expanded", String(open));
+    if (custom) h.style.background = RC.ringCss(prof.ring); else h.appendChild(icon("plus", 12));
+    h.addEventListener("click", () => {
+      const c = $("pe-ring-custom");
+      c.hidden = !c.hidden;
+      if (!c.hidden) { ringSlot = 0; if (!prof.ring) prof.ring = RC.RING_DEFAULT; paintProf(); paintOwnColour(); } else paintRings();
+    });
     w.appendChild(h);
   }
-  // typed colours: "#f35" style short forms and missing "#" are fine
-  function cleanHex(t, two) {
-    const parts = String(t || "").toLowerCase().replace(/\s+/g, "").split(/[-,>]|to/).filter(Boolean).slice(0, two ? 2 : 1);
-    const out = [];
-    for (let p of parts) {
-      p = p.replace(/^#/, "");
-      if (/^[0-9a-f]{3}$/.test(p)) p = p.split("").map((c) => c + c).join("");
-      if (!/^[0-9a-f]{6}$/.test(p)) return "";
-      out.push("#" + p);
+  function paintOwnColour() {
+    const c = $("pe-ring-custom");
+    if (c.hidden) return;
+    c.textContent = "";
+    const parts = (prof.ring || RC.RING_DEFAULT).split("-");
+    if (ringSlot >= parts.length) ringSlot = 0;
+    const slots = document.createElement("div");
+    slots.className = "own-slots";
+    const setRing = (arr) => {
+      prof.ring = arr.join("-");
+      const box = $("profile-pic").firstChild; if (box) RC.ringVars(box, prof.ring);
+      const own = $("pe-rings").querySelector(".ring-sw.own"); if (own) { own.textContent = ""; own.style.background = RC.ringCss(prof.ring); }
+    };
+    parts.forEach((col, i) => {
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "own-slot" + (i === ringSlot ? " on" : "");
+      const dot = document.createElement("span"); dot.className = "own-dot"; dot.style.background = col;
+      b.append(dot, document.createTextNode(parts.length > 1 ? (i ? "second" : "first") : "colour"));
+      b.addEventListener("click", (e) => { e.stopPropagation(); ringSlot = i; paintOwnColour(); });
+      slots.appendChild(b);
+    });
+    const two = document.createElement("button");
+    two.type = "button"; two.className = "own-slot add";
+    if (parts.length > 1) {
+      two.append(icon("x", 12), document.createTextNode("one colour"));
+      two.title = "use just the first colour";
+      two.addEventListener("click", (e) => { e.stopPropagation(); ringSlot = 0; setRing([parts[0]]); paintOwnColour(); });
+    } else {
+      two.append(icon("plus", 12), document.createTextNode("gradient"));
+      two.title = "add a second colour for a gradient";
+      two.addEventListener("click", (e) => { e.stopPropagation(); ringSlot = 1; setRing([parts[0], parts[0] === "#e5383b" ? "#3ab7ff" : "#e5383b"]); paintOwnColour(); });
     }
-    return out.join("-");
+    slots.appendChild(two);
+    c.appendChild(slots);
+    c.appendChild(colorPicker(parts[ringSlot], (col) => {
+      const arr = (prof.ring || RC.RING_DEFAULT).split("-");
+      arr[ringSlot] = col;
+      setRing(arr);
+      const d = slots.children[ringSlot] && slots.children[ringSlot].querySelector(".own-dot"); if (d) d.style.background = col;
+    }, { compact: true, open: true }));
   }
-  function hexDot() { const v = cleanHex($("pe-ring-hex").value, true); const d = $("pe-ring-custom").querySelector(".hex-dot"); d.style.background = v ? RC.ringCss(v) : ""; $("pe-ring-custom").classList.toggle("bad", !!$("pe-ring-hex").value.trim() && !v); }
-  $("pe-ring-hex").addEventListener("input", () => { hexDot(); const v = cleanHex($("pe-ring-hex").value, true); if (v) { prof.ring = v; const box = $("profile-pic").firstChild; if (box) RC.ringVars(box, v); } });
-  $("pe-ring-hex").addEventListener("change", () => paintProf());
-  $("pe-ring-hex").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); e.target.blur(); } });
 
   // the chooser: library pictures for your picture, colours or wide photos for the banner
   function openPick(kind) {
@@ -3671,7 +3721,8 @@
     profKept = null;
     $("profile-error").hidden = true;
     $("pe-ring-custom").hidden = !(prof.ring && !RC.RINGS.includes(prof.ring));
-    $("pe-ring-hex").value = prof.ring;
+    ringSlot = 0;
+    paintOwnColour();
     $("profile-name").value = prof.name;
     $("profile-bio").value = prof.bio;
     bioCount();
@@ -4988,6 +5039,7 @@
       const full = document.createElement("div"); full.className = "cp-full";
       full.append(sv, hue);
       el.append(sw, line, full);
+      if (opt.open) { el.classList.add("open"); more.setAttribute("aria-expanded", "true"); }
     } else el.append(sv, hue, sw, hexRow);
     function paint(emit, fromHex) {
       const c = hsvToHex(hsv);
