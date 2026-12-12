@@ -1,12 +1,13 @@
 // radiochan voice. Everything here runs on the speaker's own device:
 // mic -> browser echo cancel -> 80 Hz rumble filter -> RNNoise noise removal
-// -> polish (auto level, auto tone, pop guard, de-esser, compressor,
-// limiter) -> out. Whisper mode retunes the chain for soft, close voices.
+// -> polish (denoise depth matched to the room, auto level, auto tone, pop
+// guard, de-esser, compressor, silence gate, limiter) -> out. Whisper mode
+// retunes the chain for soft, close voices.
 // No servers, no accounts, nothing metered.
 (() => {
   "use strict";
   const BASE = "/assets/voice/";
-  const VER = "?v=6";
+  const VER = "?v=7";
   const DEFAULTS = { ns: true, level: true, polish: true, echo: true, anon: false, clarity: false, night: false, headphones: false, whisper: false, ptt: false, micId: "", outId: "" };
   const settings = Object.assign({}, DEFAULTS);
   try { Object.assign(settings, JSON.parse(localStorage.getItem("rc_voice") || "{}")); } catch {}
@@ -99,29 +100,28 @@
       const src = ctx.createMediaStreamSource(raw);
       const hp = ctx.createBiquadFilter();
       hp.type = "highpass"; hp.frequency.value = 80; hp.Q.value = 0.707;
-      const polish = new AudioWorkletNode(ctx, "radiochan-polish", { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1], channelCount: 1, channelCountMode: "explicit" });
+      const polish = new AudioWorkletNode(ctx, "radiochan-polish", { numberOfInputs: 2, numberOfOutputs: 1, outputChannelCount: [1], channelCount: 1, channelCountMode: "explicit" });
       const dest = ctx.createMediaStreamDestination();
       dest.channelCount = 1;
       let ns = null;
+      // the untouched mic, time-aligned with the denoised voice: polish keeps
+      // a trace of it and blends more back in while you talk in a quiet room
       const dry = ctx.createDelay(0.1);
       dry.delayTime.value = 992 / 48000; // the denoiser's own delay
-      const dryGain = ctx.createGain();
-      dryGain.gain.value = 0.063;
       const wire = () => {
-        try { hp.disconnect(); dryGain.disconnect(); } catch {}
+        try { hp.disconnect(); dry.disconnect(); } catch {}
         if (ns) { try { ns.disconnect(); } catch {} }
-        // whispers get lifted a long way, so the room trace goes down to match
-        dryGain.gain.value = settings.whisper ? 0.02 : 0.063;
         if (settings.ns && hasNs) {
           if (!ns) ns = new AudioWorkletNode(ctx, "@sapphi-red/web-noise-suppressor/rnnoise", { processorOptions: { maxChannels: 1, wasmBinary: wasm }, channelCount: 1, channelCountMode: "explicit", outputChannelCount: [1] });
           hp.connect(ns); ns.connect(polish);
           // A trace of the room (24 dB down, time-aligned with the cleaned
           // voice) stays in: total digital silence between words sounds like
           // the line dropped, and the trace masks the denoiser's artefacts.
-          hp.connect(dry); dry.connect(dryGain); dryGain.connect(polish);
+          hp.connect(dry); dry.connect(polish, 0, 1);
         } else hp.connect(polish);
         if (anonOn() && !disguise) roll();
-        polish.port.postMessage({ opts: { level: !!settings.level, polish: !!settings.polish, whisper: !!settings.whisper }, anon: anonOn() ? disguise : null });
+        // whispers get lifted a long way, so the room trace goes down to match
+        polish.port.postMessage({ opts: { level: !!settings.level, polish: !!settings.polish, whisper: !!settings.whisper }, trace: settings.whisper ? 0.02 : 0.063, anon: anonOn() ? disguise : null });
       };
       src.connect(hp);
       wire();
@@ -139,7 +139,7 @@
         live.delete(cap);
         raw.getTracks().forEach((t) => t.stop());
         dest.stream.getTracks().forEach((t) => t.stop());
-        try { src.disconnect(); hp.disconnect(); dry.disconnect(); dryGain.disconnect(); polish.disconnect(); } catch {}
+        try { src.disconnect(); hp.disconnect(); dry.disconnect(); polish.disconnect(); } catch {}
         if (ns) { try { ns.port.postMessage("destroy"); ns.disconnect(); } catch {} }
         polish.port.onmessage = null;
         if (!live.size && ctx) ctx.suspend().catch(() => {});

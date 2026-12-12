@@ -17,6 +17,10 @@
   const STAGE_MAX = 6;
   // Audio: mono Opus at 64 kbps with in-band FEC, DTX for silence, full 48 kHz band.
   const AUDIO_KBPS = 64;
+  // What you send goes out in 40 ms packets: half the packets of the usual
+  // 20 ms, so about 14% less data per voice (each packet carries ~60 bytes of
+  // addressing) with the same sound, for 20 ms more delay.
+  const SEND_PTIME = 40;
 
   const CODE = ((location.pathname.match(/^\/(?:room|channel)\/([a-z0-9]{3,12})/) || [])[1] || "main").toLowerCase();
   // Private channels: the key is the #k=... part of the invite link.
@@ -3275,18 +3279,28 @@
   }
 
   // Opus tuning: speech-optimised full-band mono with forward error correction,
-  // DTX (near-zero traffic in silence) and a 64 kbps target.
-  function tuneOpus(sdp) {
+  // DTX (near-zero traffic in silence) and a 64 kbps target. `ptime` (only on
+  // the answer to what you send) sets the packet length your browser uses.
+  function tuneOpus(sdp, ptime) {
     const m = sdp.match(/a=rtpmap:(\d+) opus\/48000/i);
     if (!m) return sdp;
     const pt = m[1];
     const want = { minptime: 10, useinbandfec: 1, usedtx: 1, stereo: 0, "sprop-stereo": 0, maxplaybackrate: 48000, "sprop-maxcapturerate": 48000, maxaveragebitrate: AUDIO_KBPS * 1000, cbr: 0 };
-    return sdp.replace(new RegExp(`a=fmtp:${pt} ([^\\r\\n]*)`), (line, params) => {
+    let out = sdp.replace(new RegExp(`a=fmtp:${pt} ([^\\r\\n]*)`), (line, params) => {
       const kv = {};
       params.split(";").forEach((p) => { const [k, v] = p.trim().split("="); if (k) kv[k] = v; });
       Object.assign(kv, want);
       return `a=fmtp:${pt} ` + Object.entries(kv).map(([k, v]) => `${k}=${v}`).join(";");
     });
+    if (ptime) {
+      const nl = out.includes("\r\n") ? "\r\n" : "\n";
+      out = out.split(/(?=\r?\nm=)/).map((sec) => {
+        if (!new RegExp(`a=rtpmap:${pt} opus/48000`, "i").test(sec)) return sec;
+        sec = sec.replace(/\r?\na=(?:max)?ptime:\d+/g, "");
+        return sec.replace(new RegExp(`(a=fmtp:${pt} [^\\r\\n]*)`), `$1${nl}a=ptime:${ptime}`);
+      }).join("");
+    }
+    return out;
   }
 
   // `reuse` is a mic that is already open (when a dropped connection is being
@@ -3318,7 +3332,9 @@
       await pc.setLocalDescription(await pc.createOffer());
       const res = await rtc("push", { sdp: { type: "offer", sdp: pc.localDescription.sdp }, mid: tr.mid });
       if (pubPC !== pc) return;
-      await pc.setRemoteDescription({ type: "answer", sdp: tuneOpus(res.sdp.sdp) });
+      // 40 ms packets; if a browser refuses that answer, the plain one still works
+      try { await pc.setRemoteDescription({ type: "answer", sdp: tuneOpus(res.sdp.sdp, SEND_PTIME) }); }
+      catch (e) { console.warn("40 ms packets refused", e); await pc.setRemoteDescription({ type: "answer", sdp: tuneOpus(res.sdp.sdp) }); }
     } catch (err) {
       console.warn("publish failed", err);
       const denied = err && (err.name === "NotAllowedError" || err.name === "NotFoundError");
@@ -3433,9 +3449,50 @@
     return subReady;
   }
 
+  // ---------- forgotten tabs ----------
+  // Every voice you hear is data the channel pays for. After two hours with
+  // no tap, key or look at the page, a listener (not someone on stage) is
+  // asked whether they're still there; five minutes later, with no answer,
+  // the sound pauses until they tap. Chat and everything else stay live.
+  const STILL_ASK_MS = 2 * 3600 * 1000, STILL_PAUSE_MS = 5 * 60 * 1000;
+  let activeAt = Date.now(), stillAskedAt = 0, soundPaused = false;
+  const baseTitle = () => document.title.replace(/^still listening\? · /, "");
+  function stillHere() {
+    activeAt = Date.now();
+    if (stillAskedAt) { stillAskedAt = 0; $("still-btn").hidden = true; document.title = baseTitle(); }
+    if (soundPaused) {
+      soundPaused = false;
+      $("still-btn").hidden = true;
+      document.title = baseTitle();
+      if (me) startListening();
+    }
+  }
+  for (const ev of ["pointerdown", "keydown", "wheel", "touchstart"]) document.addEventListener(ev, stillHere, { capture: true, passive: true });
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) stillHere(); });
+  setInterval(() => {
+    const mine = myUser();
+    if (!me || (mine && mine.stage) || soundPaused) { if (mine && mine.stage) activeAt = Date.now(); return; }
+    const now = Date.now();
+    if (!stillAskedAt && now - activeAt > STILL_ASK_MS) {
+      stillAskedAt = now;
+      const b = $("still-btn");
+      b.lastChild.textContent = " still listening? tap to keep the sound on";
+      b.hidden = false;
+      document.title = "still listening? · " + baseTitle();
+    } else if (stillAskedAt && now - stillAskedAt > STILL_PAUSE_MS) {
+      stillAskedAt = 0;
+      soundPaused = true;
+      resetSub();
+      const b = $("still-btn");
+      b.lastChild.textContent = " sound paused while you were away. tap to listen";
+      b.hidden = false;
+    }
+  }, 15000);
+  $("still-btn").addEventListener("click", stillHere);
+
   let syncRetry = 0;
   function syncSubscriptions() {
-    if (!me) return;
+    if (!me || soundPaused) return;
     subChain = subChain.then(doSync).then(
       () => { syncRetry = 0; },
       (e) => {
