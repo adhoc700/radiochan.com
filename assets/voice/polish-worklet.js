@@ -102,7 +102,7 @@
       // speech gate
       this.floorDb = -70; this.speech = false; this.hang = 0; this.vad = false; this.vadHang = 0;
       // auto level
-      this.msK = 0; this.msFast = 0; this.loudRun = 0; this.quietRun = 0; this.speechFrames = 0; this.gainDb = 0; this.gain = 1; this.gainTarget = 1;
+      this.msK = 0; this.msFast = 0; this.loudRun = 0; this.quietRun = 0; this.speechFrames = 0; this.memFrames = 0; this.gainDb = 0; this.gain = 1; this.gainTarget = 1;
       // auto tone
       this.an = BANDS.map((b) => new Biquad().set("band", fs, b.f, b.type === "hishelf" ? 1.2 : 1.4));
       this.anAcc = BANDS.map(() => 0); this.anMs = BANDS.map(() => 0);
@@ -165,6 +165,7 @@
 
       if (isSpeech) {
         this.speechFrames++;
+        if (this.speechFrames % 1000 === 500 && this.report && this.opts.polish && this.opts.level && !whisper) this.report({ profile: this.snapshot() });
         // level: quick to settle in the first second of speech, steady after.
         // A short loud moment (a laugh, a shout) is left to the compressor and
         // barely moves the level, so the voice is not left turned down after
@@ -187,7 +188,7 @@
         const up = (this.quietRun > 30 || this.gainDb < want - 6 ? 0.2 : 0.05) * settle, down = 0.14 * settle; // dB per 10 ms
         this.gainDb += clamp(want - this.gainDb, -down, up);
         // tone: long-term band levels of this voice
-        const ta = Math.max(1 / this.speechFrames, FRAME_MS / 5000);
+        const ta = Math.max(1 / (this.speechFrames + this.memFrames), FRAME_MS / 5000);
         for (let i = 0; i < BANDS.length; i++) this.anMs[i] += ta * (this.anAcc[i] / this.frameLen - this.anMs[i]);
       } else if (!this.opts.level) {
         this.gainDb += clamp(0 - this.gainDb, -0.2, 0.2);
@@ -196,7 +197,7 @@
 
       if (++this.eqTick >= 10) {
         this.eqTick = 0;
-        if (this.speechFrames > 80) {
+        if (this.speechFrames + this.memFrames > 80) {
           const ref = (10 * Math.log10(this.anMs[2] + 1e-12) + 10 * Math.log10(this.anMs[3] + 1e-12)) / 2;
           for (let i = 0; i < BANDS.length; i++) {
             const b = BANDS[i];
@@ -246,6 +247,46 @@
       this.peakOut = 0;
       this.fi = 0; this.fms = 0; this.fk = 0;
       for (let i = 0; i < BANDS.length; i++) this.anAcc[i] = 0;
+    }
+
+    // Mic memory: what this voice has learnt about a mic (its level, its tone
+    // and whether its top end is missing) is kept on the device, so the next
+    // time the same mic opens, the voice sounds right from the first word
+    // instead of settling over the first few seconds. It keeps adapting from
+    // there, so a different room or distance is followed as before.
+    snapshot() {
+      return {
+        v: 1, g: +this.gainDb.toFixed(2), k: this.msK,
+        eq: this.eqDb.map((d) => +d.toFixed(2)), an: this.anMs.slice(),
+        bwe: this.bwe && this.bwe.mode && this.bwe.mix > 0.5 ? this.bwe.mode : null,
+      };
+    }
+    restore(p) {
+      const nb = BANDS.length, ok = (x) => typeof x === "number" && isFinite(x);
+      if (!p || p.v !== 1 || !ok(p.g) || !ok(p.k) || !(p.k > 0)) return false;
+      if (!Array.isArray(p.eq) || p.eq.length !== nb || !p.eq.every(ok)) return false;
+      if (!Array.isArray(p.an) || p.an.length !== nb || !p.an.every((x) => ok(x) && x > 0)) return false;
+      this.gainDb = clamp(p.g, -14, 30); this.gain = this.gainTarget = lin(this.gainDb);
+      this.msK = this.msFast = p.k;
+      // the level still starts its quick first-second check, so a mic that
+      // is now further away or louder is matched within a fraction of a second;
+      // the tone counts what it remembers as 1.5 s already heard
+      this.memFrames = 150;
+      for (let i = 0; i < nb; i++) {
+        const b = BANDS[i];
+        this.anMs[i] = p.an[i];
+        this.eqDb[i] = clamp(p.eq[i], b.lo, b.hi);
+        const g = this.opts.polish ? this.eqDb[i] : 0;
+        this.eqSet[i] = g;
+        this.eq[i].set(b.type, this.fs, b.f, b.q, g);
+      }
+      if (p.bwe && BWE_MODES[p.bwe] && this.opts.bwe !== false) {
+        // on from the start; judged again on this session's own sound after
+        // 2.5 s of talking, and faded out if the top end is there after all
+        if (!this.bwe) this.bwe = new Bwe(this.fs);
+        this.bwe.setup(p.bwe); this.bwe.mode = p.bwe; this.bwe.mix = 1; this.bwe.frames = 0;
+      }
+      return true;
     }
 
     // raw: the untouched mic, time-aligned. clip: your own soundboard clip,
@@ -661,6 +702,7 @@
         let tick = 0, last = null;
         this.p.report = (m) => {
           if (m.meter) { last = m.meter; if (++tick % 5) return; }
+          if (m.profile && this.ch) return; // never remember a disguised voice
           this.port.postMessage(m);
         };
         this.ch = null;
@@ -668,6 +710,7 @@
           const d = e.data || {};
           if (d.opts) Object.assign(this.p.opts, d.opts);
           if (typeof d.trace === "number") this.p.trace = d.trace;
+          if (d.profile && !this.ch) this.p.restore(d.profile);
           if ("anon" in d) {
             if (!d.anon) this.ch = null;
             else { this.ch = this.ch || new Changer(sampleRate); this.ch.set(d.anon); }
