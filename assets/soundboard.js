@@ -284,6 +284,12 @@
       tom(c, 0.66, 60, out, 0.7);
     }],
   ];
+  // Only the sounds that hold up as synthesized ones are offered. The rest
+  // (airhorn, applause, drumroll, rimshot, crickets, scratch, whoosh) are
+  // kept out until real recordings replace them.
+  const KEEP = ["tada", "sad trombone", "ding", "boing", "buzzer", "boom", "dun dun dun"];
+  for (let i = SOUNDS.length - 1; i >= 0; i--) if (!KEEP.includes(SOUNDS[i][0])) SOUNDS.splice(i, 1);
+  SOUNDS.sort((a, b) => KEEP.indexOf(a[0]) - KEEP.indexOf(b[0]));
   const NAMES = SOUNDS.map((s) => s[0]);
   const DEFAULT_KEYS = Object.fromEntries(NAMES.slice(0, 10).map((n, i) => [n, String((i + 1) % 10)]));
 
